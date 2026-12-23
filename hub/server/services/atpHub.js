@@ -3,7 +3,7 @@
 import * as atp from '../atp.js';
 import { getPool } from '../db/pool.js';
 import { httpErr } from '../lib/util.js';
-import { ATP_PACKS, ATP_SOFT_READS, BUCKET_ALL_MAX, CLOUD_SERVER, ENVIRONMENTS, PACK_COOLDOWN_MS, READ_CACHE_S, TYPE_LABEL } from '../config/constants.js';
+import { ATP_PACK_CACHE_MS, ATP_PACKS, ATP_SOFT_READS, BUCKET_ALL_MAX, CLOUD_SERVER, ENVIRONMENTS, PACK_COOLDOWN_MS, READ_CACHE_S, TYPE_LABEL } from '../config/constants.js';
 import { loadSchedule } from './collectorsConfig.js';
 import { envScoped, runLogClientIp } from './agentBus.js';
 import { ingestOneDb } from './ingest.js';
@@ -217,39 +217,62 @@ export async function readAtpBucketsAll(dbId, user) {
     } finally { bucketBusy.delete(dbId); }
   } finally { conn.release(); }
 }
-export async function readAtpPack(dbId, pack, user) {
+// Batch 84: the ATP tabs (Overview, Compute, Workload, Storage, Autonomous, Checks) each read one fixed pack.
+//  - a light read (no heavy sections) is cached for a minute per database + pack: opening a tab again does not ask the ATP again;
+//  - reads on one database run one after another (a queue, not a refusal: switching tabs quickly just waits a moment);
+//  - a bucket listing running on the same database still refuses (429), as before;
+//  - every real read is audited (ACT_RUN_LOG, summary only); a cached answer is not a new read.
+export const packCache = new Map();      // `${dbId}:${pack}` -> { at, value }
+const packChain = new Map();             // database id -> the promise of the last queued pack read
+export function packCacheKey(dbId, pack) { return Number(dbId) + ':' + String(pack); }
+export async function readAtpPack(dbId, pack, user, opts = {}) {
   dbId = Number(dbId); pack = String(pack || '');
   if (!Number.isInteger(dbId) || dbId <= 0) throw httpErr('database_id is required', 400);
-  if (!ATP_PACKS.has(pack)) throw httpErr('unknown monitoring pack', 400);
+  if (!ATP_PACKS.has(pack)) throw httpErr('unknown ATP read', 400);
+  const heavy = !!opts.heavy;
   const conn = await (await getPool()).getConnection();
+  let dbRow, aid, ver;
   try {
     const d = await regRepo.atpTarget(conn, dbId);   // D3c3
     if (!d) throw httpErr('unknown database', 404);
-    const dbRow = { id: d.id, name: d.name, environment: d.environment };
+    dbRow = { id: d.id, name: d.name, environment: d.environment };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.dbType || '') !== 'ATP') throw httpErr('these checks run through an ATP database — this one is not an ATP database', 400);
     const action = 'read_atp_' + pack;
     const ac = await actRepo.atpPackAction(conn, action);   // D3c3
-    if (!ac) throw httpErr(`read action not in catalog: ${action} (apply migration 042)`, 500);
-    const aid = ac.id, ver = ac.version;
-    if (bucketBusy.get(dbId)) throw httpErr('another read is already running on this database — wait for it to finish', 429);
-    if (Date.now() - (bucketLast.get(dbId) || 0) < PACK_COOLDOWN_MS) throw httpErr('please wait a moment before refreshing again', 429);
-    bucketBusy.set(dbId, true);
-    try {
-      const cip = await runLogClientIp(conn);
-      const jobId = await actRepo.startAtpJob(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: dbId, actionId: aid, version: ver,
-        paramsJson: JSON.stringify({ via: 'hub-atp', pack }) }, cip); await conn.commit();
-      let data;
-      try { data = await atp.runPack(dbId, pack); }
-      catch (e) { data = { ok: false, kind: 'other', message: String(e.message || e).slice(0, 300) }; }
-      data.queried_at = new Date().toISOString();
-      const secs = data.ok ? (data.sections || []) : [];
-      const summary = data.ok
-        ? JSON.stringify({ ok: true, pack, sections: secs.length, failed: secs.filter((x) => !x.ok).length, pending_grants: secs.filter((x) => x.pending_grants).length, duration_ms: data.duration_ms })
-        : JSON.stringify({ ok: false, pack, kind: data.kind, message: String(data.message || '').slice(0, 300) });
-      await actRepo.finishAtpJob(conn, jobId, data.ok ? 'COMPLETED' : 'FAILED', summary);
-      await conn.commit();
-      return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, pack, data };
-    } finally { bucketBusy.delete(dbId); bucketLast.set(dbId, Date.now()); }
+    if (!ac) throw httpErr(`read action not in catalog: ${action} (apply migration 058)`, 500);
+    aid = ac.id; ver = ac.version;
+  } finally { conn.release(); }
+  const key = packCacheKey(dbId, pack);
+  const hit = packCache.get(key);
+  if (!heavy && !opts.refresh && hit && Date.now() - hit.at < ATP_PACK_CACHE_MS) return { ...hit.value, cached: true };
+  if (bucketBusy.get(dbId)) throw httpErr('a bucket listing is running on this database — wait for it to finish', 429);
+  if (opts.refresh && hit && Date.now() - hit.at < PACK_COOLDOWN_MS) return { ...hit.value, cached: true };
+  const prev = packChain.get(dbId) || Promise.resolve();
+  const mine = prev.catch(() => {}).then(() => runPackAudited(dbId, dbRow, pack, heavy, aid, ver, user));
+  packChain.set(dbId, mine);
+  try {
+    const value = await mine;
+    if (value.data && value.data.ok) packCache.set(key, { at: Date.now(), value });
+    return value;
+  } finally { if (packChain.get(dbId) === mine) packChain.delete(dbId); bucketLast.set(dbId, Date.now()); }
+}
+async function runPackAudited(dbId, dbRow, pack, heavy, aid, ver, user) {
+  const conn = await (await getPool()).getConnection();
+  try {
+    const cip = await runLogClientIp(conn);
+    const jobId = await actRepo.startAtpJob(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: dbId, actionId: aid, version: ver,
+      paramsJson: JSON.stringify({ via: 'hub-atp', pack, heavy }) }, cip); await conn.commit();
+    let data;
+    try { data = await atp.runPack(dbId, pack, heavy); }
+    catch (e) { data = { ok: false, kind: 'other', message: String(e.message || e).slice(0, 300) }; }
+    data.queried_at = new Date().toISOString();
+    const secs = data.ok ? (data.sections || []) : [];
+    const summary = data.ok
+      ? JSON.stringify({ ok: true, pack, heavy, sections: secs.length, failed: secs.filter((x) => !x.ok && x.kind !== 'on_request').length, pending_grants: secs.filter((x) => x.pending_grants).length, duration_ms: data.duration_ms })
+      : JSON.stringify({ ok: false, pack, kind: data.kind, message: String(data.message || '').slice(0, 300) });
+    await actRepo.finishAtpJob(conn, jobId, data.ok ? 'COMPLETED' : 'FAILED', summary);
+    await conn.commit();
+    return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, pack, data };
   } finally { conn.release(); }
 }

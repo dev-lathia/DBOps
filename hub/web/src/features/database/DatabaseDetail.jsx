@@ -14,7 +14,7 @@ import { ExportCtx } from '../../design/components/card';
 import { useDbDetail } from '../../hooks/useDbDetail';
 import { StandbyMountedCard, UnavailableCard } from './states';
 import { MapButton, RelationMapModal } from '../maps/relations';
-import { AtpPackView } from '../atp/AtpPackView';
+import { AtpTab } from '../atp/AtpArea';   // Batch 84: the ATP area (Overview, Compute, Workload, Storage, Autonomous, Checks)
 import { BucketView } from '../bucket/BucketView';
 import { HealthTab } from './tabs/HealthTab';
 import { PdbsTab } from './tabs/PdbsTab';
@@ -181,7 +181,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const T = (id, label) => ({ id, label });
   let tabs;
   if (dbDown || pdbClosed) tabs = [T('health', 'Status')];
-  else if (isAtp) tabs = [T('health', 'Health'), ...(isCdb ? [T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`)] : []), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('resources', 'Resources'), T('analysis', 'Analysis'), T('backups', 'Backups'), T('bucket', 'Bucket'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];   // Batch 66: ATP tab parity (DEV hand-edit) + Bucket; tabs that cannot read are greyed out (atpCheck)
+  else if (isAtp) tabs = [T('overview', 'Overview'), T('compute', 'Compute'), T('workload', 'Workload'), T('storage', 'Storage'), T('autonomous', 'Autonomous'), T('checks', 'Checks'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('backups', 'Backups'), T('bucket', 'Bucket'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];   // Batch 84: the ATP area replaces Health / Resources / Analysis; Tablespaces sits under Storage; tabs that cannot read are greyed out (atpCheck, Batch 66)
   else if (isPdb) tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('privileges', 'Privileges'), T('backups', 'Backups'), T('downtime', 'Downtime')];
   else if (mountedStandby) tabs = [T('dataguard', 'Data Guard'), T('status', 'Status'), T('instance', 'Instance'), T('parameters', 'Parameters')];
   else if (standby) tabs = [T('health', 'Health'), ...(readable ? [T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('users', 'Users')] : []), T('dataguard', 'Data Guard'), ...(readable ? [T('archivelog', 'Archivelog'), T('redo', 'Redo')] : []), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log')];
@@ -300,7 +300,11 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {activeTab === 'redo' && !isPdb && !isAtp && <RedoTab c={c} dbId={dbId} dbName={db.name} env={db.environment} canRun={canRun} onRefresh={() => live && live.reload()} onChanged={() => live && live.reload()} data={live ? live.redo.data : null} loading={live ? live.redo.loading : true} error={live ? live.redo.error : null} />}
 
-      {(activeTab === 'resources' || activeTab === 'analysis') && isAtp && <AtpPackView key={activeTab + dbId} c={c} dbId={dbId} pack={activeTab} />}
+      {isAtp && ['overview', 'compute', 'workload', 'autonomous', 'checks'].includes(activeTab) && <AtpTab key={activeTab + dbId} c={c} dbId={dbId} tab={activeTab} onTab={setTab} />}
+      {isAtp && activeTab === 'storage' && (
+        <AtpTab key={'storage' + dbId} c={c} dbId={dbId} tab="storage" onTab={setTab}>
+          <TablespacesTab c={c} dbId={dbId} noCapacity={false} tick={tick} onRefresh={() => live && live.reload()} data={live ? live.tsl.data : null} loading={live ? live.tsl.loading : true} error={live ? live.tsl.error : null} />
+        </AtpTab>)}
       {activeTab === 'backups' && <BackupsTab c={c} live={live} dbId={dbId} pdbId={pdbId} isPdb={isPdb} isAtp={isAtp} dbName={db.name} canRun={canRun} onRefresh={() => live && live.reload()} />}
       {activeTab === 'bucket' && isAtp && <BucketView c={c} dbId={dbId} onlyDb={db.name} />}
       {activeTab === 'privileges' && <PrivilegesTab c={c} dbId={dbId} pdbId={pdbId} />}

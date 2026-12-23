@@ -167,10 +167,11 @@ async function listBucketObjects(dbId, bucket, limit = 500, timeoutMs = 90000) {
   return j || { ok: false, kind: 'other', message: 'the bucket listing could not run: ' + (r.stderr || 'no output').slice(0, 200) };
 }
 
-// Batch 31 — run a FIXED monitoring pack (resources | analysis) on an ATP database. Only the pack NAME crosses from the hub; the SELECTs are constants in atp_tools.py.
-async function runPack(dbId, pack, timeoutMs = 180000) {
-  if (!/^(resources|analysis)$/.test(String(pack))) throw httpErr('unknown monitoring pack', 400);
-  const r = await runPy(TOOLS, ['pack'], { spec: specForDb(dbId), pack }, timeoutMs);
+// Batch 31 / 84 — run a FIXED pack (one per ATP tab) on an ATP database. Only the pack NAME and the heavy flag cross from the hub; the SELECTs are
+// constants in atp_tools.py. heavy = also run the sections that scan the dictionary (only when the user asks on that card).
+async function runPack(dbId, pack, heavy = false, timeoutMs = 180000) {
+  if (!/^(overview|compute|workload|storage|autonomous|checks)$/.test(String(pack))) throw httpErr('unknown monitoring pack', 400);
+  const r = await runPy(TOOLS, ['pack'], { spec: specForDb(dbId), pack, heavy: !!heavy }, timeoutMs);
   let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
   return j || { ok: false, kind: 'other', message: 'the monitoring run could not start: ' + (r.stderr || 'no output').slice(0, 200) };
 }

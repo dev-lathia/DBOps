@@ -84,7 +84,7 @@ export const ATP_TAB_READS = { privileges: 'read_privileges', instance: 'read_in
 export const ATP_TAB_CHECK_TTL_MS = 6 * 3600 * 1000;
 // Batch 67 (versions in the app): the lowest schema (highest migration number recorded by dbops_migrate.sh) this hub needs, and the
 // lowest agent version it still accepts. Older -> a clear warning on the About page and in the hub log (the hub keeps running).
-export const MIN_SCHEMA = '054';   // Batch 78b: the ora_ignore_write action. 053 (Batch 78): alert-log events, stop hints, block corruption; 052: external notifications; 051: planned downtime; 050: alert workflow
+export const MIN_SCHEMA = '058';   // Batch 84: the ATP area reads (read_atp_overview … checks). 057 (Batch 81): start / stop; 054 (Batch 78b): the ora_ignore_write action. 053 (Batch 78): alert-log events, stop hints, block corruption; 052: external notifications; 051: planned downtime; 050: alert workflow
 export const MIN_AGENT_VERSION = '1.26.0';
 export const READ_WAIT_MS  = 20000;   // how long the hub holds the UI request waiting for the agent
 export const READ_CACHE_S  = 30;      // reuse a COMPLETED identical read newer than this. Non-fresh tab opens / DB-PDB switches re-show the
@@ -135,5 +135,6 @@ export const BUCKET_ALL_MAX = 20000;   // per bucket (atp_tools.py clamps to its
 // Batch 31 (F-2b) — ATP "Resources" / "Analysis" packs. Same safety contract as the bucket view: SELECT-only (constants in atp_tools.py),
 // MANUAL trigger, env-scoped, audited in ACT_RUN_LOG (summary only), and it shares the per-database busy lock + cooldown with the bucket view,
 // so at most ONE read of any kind is in flight on a critical ATP database.
-export const ATP_PACKS = new Set(['resources', 'analysis']);
+export const ATP_PACKS = new Set(['overview', 'compute', 'workload', 'storage', 'autonomous', 'checks']);   // Batch 84: one pack per ATP tab (were resources / analysis)
+export const ATP_PACK_CACHE_MS = 60000;   // Batch 84: a light pack read is reused for a minute (tabs load it on open; the ATP is not asked twice)
 export const PACK_COOLDOWN_MS = 5000;

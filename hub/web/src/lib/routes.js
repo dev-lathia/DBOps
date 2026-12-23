@@ -18,7 +18,8 @@ const TAB_RE = /^[a-z_]{2,24}$/;
 // Brand 2: every tab a database / PDB page can show (features/database/DatabaseDetail.jsx). A link to a tab that is not here is a 404.
 // When a new tab is added there, add its name here too (web/test/routes.test.mjs checks the two lists agree).
 export const DB_TABS = ['health', 'status', 'pdbs', 'tablespaces', 'sessions', 'objects', 'users', 'fragmentation', 'dataguard', 'archivelog', 'redo', 'backups',
-  'bucket', 'privileges', 'instance', 'parameters', 'alertlog', 'downtime', 'resources', 'analysis'];
+  'bucket', 'privileges', 'instance', 'parameters', 'alertlog', 'downtime', 'resources', 'analysis',
+  'overview', 'compute', 'workload', 'storage', 'autonomous', 'checks'];   // Batch 84: the ATP area (resources / analysis kept so old links open the ATP's first tab)
 const ID_RE = /^[1-9]\d{0,9}$/;
 
 export function stateToPath(id, tab) {

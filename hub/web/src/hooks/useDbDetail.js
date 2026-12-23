@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 
 // ---- Objects / Users tabs (shared demo dataset; see file header note) ----
-export const LIVE_BY_TAB = { health: ['health'], tablespaces: ['tablespaces'], sessions: ['sessions'], objects: ['objects'], users: ['users', 'profiles'], fragmentation: ['fragmentation'], dataguard: ['dataguard'], archivelog: ['archivelog'], redo: ['redo'], backups: ['backups'], instance: ['instance'], parameters: ['parameters'] };
+export const LIVE_BY_TAB = { health: ['health'], tablespaces: ['tablespaces'], storage: ['tablespaces'], sessions: ['sessions'], objects: ['objects'], users: ['users', 'profiles'], fragmentation: ['fragmentation'], dataguard: ['dataguard'], archivelog: ['archivelog'], redo: ['redo'], backups: ['backups'], instance: ['instance'], parameters: ['parameters'] };
 export const LIVE_INIT = { loading: true, refreshing: false, error: null, data: null };
 // 28C — last successful read per database + container + kind, kept for this browser session only (memory, cleared on sign-out). Opening a tab again shows
 // it at once and refreshes behind it; entries older than the TTL are ignored so an old picture is never presented as current.

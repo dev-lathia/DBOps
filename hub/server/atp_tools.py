@@ -6,7 +6,8 @@
   test                     STDIN {spec}: connect once and return the real database identity (or a classified error)
   collect                  STDIN {spec, database_id}: ONE uniform telemetry record — the SAME collector code the agent uses
                            (dbops_agent._collect_one), so a fact has one definition whether it came from a local agent or ATP
-  pack                     STDIN {spec, pack:'resources'|'analysis'}: run a FIXED, named list of SELECT-only monitoring queries on the ATP
+  pack                     STDIN {spec, pack:'overview'|'compute'|'workload'|'storage'|'autonomous'|'checks', heavy?}: run a FIXED, named
+                           list of SELECT-only queries on the ATP (Batch 84; heavy sections only when heavy is true)
                            (each one isolated: a missing grant empties one section, never the page)
   bucket                   STDIN {spec, bucket:{credential_name, location_uri}, limit}: list the backup objects of ONE Object-Storage
                            bucket with DBMS_CLOUD.LIST_OBJECTS (metadata only; a SELECT; nothing is written, nothing is downloaded)
@@ -287,54 +288,75 @@ def cmd_bucket(req):
             pass
 
 
-# ------------------------------------------------------------------ ATP monitoring packs (Batch 31, F-2b): Resources + Analysis
+# ------------------------------------------------------------------ ATP area packs (Batch 84; were the Resources / Analysis packs of Batch 31)
+# One pack per ATP tab: overview | compute | workload | storage | autonomous | checks. The browser shows each section as a card with a
+# verdict (web/src/lib/atpVerdicts.js); the raw rows stay one click away.
 # SAFETY: every statement below is a CONSTANT SELECT (checked at import by _check_packs: SELECT/WITH only, no ';', no DML/DDL/PLSQL
 # word). Nothing from the hub or the browser is ever spliced into SQL — the hub only names the pack. Each query runs alone, capped to
 # PACK_MAX_ROWS rows, inside one session with a call timeout, and a failure only marks THAT section (privilege => "pending grants").
+# "heavy": True = a section that scans the dictionary (segments, tables); it runs only when the user asks for it on its own card.
 PACK_MAX_ROWS = 200
 PACK_BUDGET_S = 120
 _OM = "(SELECT username FROM dba_users WHERE oracle_maintained = 'Y')"
-PACKS = {
-    "resources": [
-        {"id": "rsrc_pdb", "title": "Compute allocation & auto-scaling (last samples)", "desc": "V$RSRCPDBMETRIC — allocated CPUs, utilization vs the auto-scale ceiling, CPU / I/O throttling, queued sessions and parallel statements.",
-         "sql": "SELECT TO_CHAR(begin_time, 'YYYY-MM-DD HH24:MI:SS') AS sample_time, num_cpus AS allocated_cpus, ROUND(avg_cpu_utilization, 2) AS cpu_util_pct, ROUND(cpu_utilization_limit, 2) AS auto_scale_ceiling_pct, ROUND(cpu_wait_time / 100, 2) AS cpu_throttle_wait_sec, ROUND(avg_io_throttle, 2) AS io_throttle_ms, ROUND(avg_waiting_sessions, 2) AS avg_queued_sessions, ROUND(avg_queued_parallel_stmts, 2) AS queued_px_stmts FROM v$rsrcpdbmetric ORDER BY begin_time DESC FETCH FIRST 5 ROWS ONLY"},
-        {"id": "rsrc_mgr", "title": "Consumer groups — CPU, queuing and plan limits", "desc": "V$RSRCMGRMETRIC joined to the active resource plan (DBA_RSRC_PLAN_DIRECTIVES): per-service CPU share and parallel-degree limit.",
-         "sql": "SELECT m.consumer_group_name, ROUND(m.cpu_consumed_time / 1000, 2) AS cpu_sec, ROUND(m.cpu_wait_time / 1000, 2) AS cpu_wait_sec, ROUND(m.avg_running_sessions, 2) AS avg_running, ROUND(m.avg_waiting_sessions, 2) AS avg_queued, d.mgmt_p1 AS cpu_share_pct, d.parallel_degree_limit_p1 AS max_dop FROM v$rsrcmgrmetric m LEFT JOIN dba_rsrc_plan_directives d ON m.consumer_group_name = d.group_or_subplan AND d.plan = (SELECT value FROM v$parameter WHERE name = 'resource_manager_plan') ORDER BY m.cpu_consumed_time DESC"},
-        {"id": "sess_by_cg", "title": "Sessions by consumer group", "desc": "V$SESSION — which ATP service tier the applications actually connect to, and how many are queued.",
-         "sql": "SELECT NVL(resource_consumer_group, 'OTHER') AS consumer_group, COUNT(*) AS total_sessions, SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS active_sessions, SUM(CASE WHEN wait_class = 'Scheduler' THEN 1 ELSE 0 END) AS cpu_queued_sessions FROM v$session WHERE type = 'USER' GROUP BY resource_consumer_group ORDER BY active_sessions DESC"},
-        {"id": "limits", "title": "Instance limits", "desc": "V$PARAMETER — the limits this database runs under.",
-         "sql": "SELECT name, value FROM v$parameter WHERE name IN ('cpu_count', 'sessions', 'processes', 'sga_max_size', 'pga_aggregate_limit', 'resource_manager_plan') ORDER BY name"},
-        {"id": "osstat", "title": "CPU and memory the instance sees", "desc": "V$OSSTAT.",
-         "sql": "SELECT stat_name, CASE WHEN stat_name = 'PHYSICAL_MEMORY_BYTES' THEN ROUND(value / 1024 / 1024 / 1024, 2) ELSE value END AS value, CASE WHEN stat_name = 'PHYSICAL_MEMORY_BYTES' THEN 'GB' ELSE '' END AS unit FROM v$osstat WHERE stat_name IN ('NUM_CPUS', 'PHYSICAL_MEMORY_BYTES')"},
-        {"id": "sga", "title": "SGA", "desc": "V$SGA (MB).", "sql": "SELECT name, ROUND(value / 1024 / 1024, 0) AS mb FROM v$sga"},
-        {"id": "pga", "title": "PGA", "desc": "V$PGASTAT (MB).",
-         "sql": "SELECT name, ROUND(value / 1024 / 1024, 2) AS mb FROM v$pgastat WHERE unit = 'bytes' AND name IN ('aggregate PGA target parameter', 'total PGA allocated', 'total PGA inuse', 'maximum PGA allocated')"},
-        {"id": "storage_quota", "title": "Storage quota vs segments", "desc": "DBA_DATA_FILES maximum size against allocated segment space (DBA_SEGMENTS).",
-         "sql": "SELECT df.tablespace_name, ROUND(SUM(df.bytes) / 1024 / 1024 / 1024, 2) AS allocated_gb, ROUND(SUM(df.maxbytes) / 1024 / 1024 / 1024, 2) AS max_quota_gb, ROUND(NVL(seg.used_bytes, 0) / 1024 / 1024 / 1024, 2) AS segments_gb, ROUND((NVL(seg.used_bytes, 0) / NULLIF(SUM(df.maxbytes), 0)) * 100, 2) AS pct_of_quota FROM dba_data_files df LEFT JOIN (SELECT tablespace_name, SUM(bytes) AS used_bytes FROM dba_segments GROUP BY tablespace_name) seg ON df.tablespace_name = seg.tablespace_name GROUP BY df.tablespace_name, seg.used_bytes ORDER BY pct_of_quota DESC NULLS LAST"},
-        {"id": "temp", "title": "TEMP in use", "desc": "V$TEMPSEG_USAGE.", "empty": "No TEMP space is in use right now.",
-         "sql": "SELECT tablespace_name, ROUND(SUM(blocks * 8192) / 1024 / 1024 / 1024, 2) AS temp_used_gb, COUNT(DISTINCT session_addr) AS active_temp_sessions FROM v$tempseg_usage GROUP BY tablespace_name"},
-        {"id": "undo", "title": "UNDO — last 24 hours", "desc": "V$UNDOSTAT: tuned retention, ORA-01555 (snapshot too old) and undo-space errors.",
-         "sql": "SELECT ROUND(AVG(tuned_undoretention) / 60, 1) AS avg_tuned_retention_min, SUM(ssolderrcnt) AS ora_01555_count, SUM(nospaceerrcnt) AS undo_space_errors, ROUND(MAX(undoblks * 8192) / 1024 / 1024, 2) AS peak_undo_mb FROM v$undostat WHERE begin_time > SYSDATE - 1"},
-        {"id": "client_errors", "title": "Client connection errors — last 24 hours", "desc": "V$CLIENT_ERRORS grouped by error number (failed logins, wallet and network problems).", "empty": "No client errors in the last 24 hours.",
-         "sql": "SELECT error_number, COUNT(*) AS occurrences, MAX(TO_CHAR(timestamp, 'YYYY-MM-DD HH24:MI:SS')) AS last_seen, MAX(client_host) AS sample_client_host FROM v$client_errors WHERE timestamp > SYSTIMESTAMP - INTERVAL '24' HOUR GROUP BY error_number ORDER BY occurrences DESC"},
-        {"id": "auto_index_exec", "title": "Automatic indexing — executions", "desc": "DBA_AUTO_INDEX_EXECUTIONS (latest 5).", "empty": "No automatic-indexing executions recorded.",
-         "sql": "SELECT execution_name, status, TO_CHAR(execution_start, 'YYYY-MM-DD HH24:MI') AS started_at, error_message FROM dba_auto_index_executions ORDER BY execution_start DESC FETCH FIRST 5 ROWS ONLY"},
-        {"id": "auto_index_act", "title": "Automatic indexing — index actions", "desc": "DBA_AUTO_INDEX_IND_ACTIONS (latest 10).", "empty": "No automatic-index actions recorded.",
-         "sql": "SELECT table_owner, table_name, index_name, command, status, TO_CHAR(start_time, 'YYYY-MM-DD HH24:MI') AS action_time FROM dba_auto_index_ind_actions ORDER BY start_time DESC FETCH FIRST 10 ROWS ONLY"},
-        {"id": "cpu_history", "title": "Host CPU % — hourly, last 24 hours", "desc": "DBA_HIST_SYSMETRIC_SUMMARY (AWR history).",
-         "sql": "SELECT TO_CHAR(TRUNC(begin_time, 'HH24'), 'YYYY-MM-DD HH24:MI') AS hour_start, ROUND(AVG(average), 2) AS avg_cpu_pct, ROUND(MAX(maxval), 2) AS peak_cpu_pct FROM dba_hist_sysmetric_summary WHERE metric_name = 'Host CPU Utilization (%)' AND begin_time > SYSDATE - 1 GROUP BY TRUNC(begin_time, 'HH24') ORDER BY 1 DESC FETCH FIRST 24 ROWS ONLY"},
-    ],
-    "analysis": [
-        {"id": "seq_near_max", "title": "Sequences nearing their maximum", "desc": "DBA_SEQUENCES — more than 80% of MAX_VALUE used (application schemas only). A sequence that hits its maximum stops inserts.", "empty": "No sequence is above 80% of its maximum.",
-         "sql": "SELECT sequence_owner, sequence_name, last_number, max_value, ROUND(last_number / max_value * 100, 2) AS pct_used, cycle_flag FROM dba_sequences WHERE sequence_owner NOT IN " + _OM + " AND max_value > 0 AND last_number / max_value > 0.8 ORDER BY pct_used DESC FETCH FIRST 100 ROWS ONLY"},
-        {"id": "tables_no_pk", "title": "Tables without a primary key", "desc": "DBA_TABLES / DBA_CONSTRAINTS (application schemas, heap tables). Biggest first.", "empty": "Every application table has a primary key.",
-         "sql": "SELECT t.owner, t.table_name, t.num_rows, t.last_analyzed FROM dba_tables t WHERE t.owner NOT IN " + _OM + " AND t.temporary = 'N' AND t.nested = 'NO' AND t.iot_name IS NULL AND NOT EXISTS (SELECT 1 FROM dba_constraints c WHERE c.owner = t.owner AND c.table_name = t.table_name AND c.constraint_type = 'P') ORDER BY t.num_rows DESC NULLS LAST FETCH FIRST 100 ROWS ONLY"},
-        {"id": "reclaim_estimate", "title": "Space-reclaim candidates (estimate)", "desc": "Allocated segment size vs rows x average row length (needs fresh optimizer statistics). Tables over 100 MB with more than 25% estimated waste.", "empty": "No table over 100 MB looks more than 25% wasted.",
-         "sql": "SELECT owner, table_name, tablespace_name, allocated_gb, actual_data_gb, ROUND(allocated_gb - actual_data_gb, 2) AS wasted_gb, ROUND((allocated_gb - actual_data_gb) / allocated_gb * 100, 2) AS wasted_pct, num_rows FROM (SELECT ds.owner, ds.segment_name AS table_name, ds.tablespace_name, ROUND(ds.bytes / 1024 / 1024 / 1024, 2) AS allocated_gb, ROUND(dt.avg_row_len * dt.num_rows / 1024 / 1024 / 1024, 2) AS actual_data_gb, dt.num_rows FROM dba_segments ds JOIN dba_tables dt ON ds.owner = dt.owner AND ds.segment_name = dt.table_name WHERE ds.segment_type = 'TABLE' AND ds.owner NOT IN " + _OM + " AND ds.bytes > 100 * 1024 * 1024) WHERE allocated_gb > 0 AND (allocated_gb - actual_data_gb) / allocated_gb > 0.25 ORDER BY wasted_gb DESC FETCH FIRST 20 ROWS ONLY"},
-        {"id": "advisor", "title": "Segment Advisor findings", "desc": "DBA_ADVISOR_FINDINGS from the automatic space advisor (best effort).", "empty": "The Segment Advisor has no findings.",
-         "sql": "SELECT task_name, type, message FROM dba_advisor_findings WHERE task_name LIKE 'SYS_AUTO_SPCADV%' ORDER BY task_id DESC, finding_id FETCH FIRST 20 ROWS ONLY"},
-    ],
+_Q = {
+    "cpu_now": {"title": "CPU now", "desc": "V$RSRCPDBMETRIC — the last minute: CPUs this database may use, CPU used against its limit, sessions waiting for CPU.",
+        "sql": "SELECT TO_CHAR(begin_time, 'YYYY-MM-DD HH24:MI:SS') AS sample_time, num_cpus, ROUND(avg_cpu_utilization, 2) AS cpu_util_pct, ROUND(cpu_utilization_limit, 2) AS cpu_limit_pct, ROUND(avg_running_sessions, 2) AS running, ROUND(avg_waiting_sessions, 2) AS queued, ROUND(cpu_wait_time / 100, 2) AS throttle_wait_sec, ROUND(avg_io_throttle, 2) AS io_throttle_ms FROM v$rsrcpdbmetric ORDER BY begin_time DESC FETCH FIRST 1 ROWS ONLY"},
+    "cpu_hour": {"title": "CPU — the last hour", "desc": "V$RSRCPDBMETRIC_HISTORY — one row a minute, kept by Oracle for an hour.", "empty": "Oracle has no minute history yet.",
+        "sql": "SELECT TO_CHAR(begin_time, 'YYYY-MM-DD HH24:MI') AS minute, ROUND(avg_cpu_utilization, 1) AS cpu_util_pct, ROUND(avg_waiting_sessions, 2) AS queued, ROUND(avg_running_sessions, 2) AS running FROM v$rsrcpdbmetric_history WHERE begin_time > SYSDATE - 1 / 24 ORDER BY begin_time"},
+    "storage": {"title": "Storage against the limit", "desc": "V$PDBS — the space this database uses against the storage it is allowed (its provisioned storage).",
+        "sql": "SELECT ROUND(total_size / 1073741824, 2) AS used_gb, ROUND(max_size / 1073741824, 2) AS limit_gb FROM v$pdbs WHERE con_id = SYS_CONTEXT('USERENV', 'CON_ID')"},
+    "services": {"title": "Sessions by service", "desc": "V$SESSION — which ATP service (TPURGENT, TP, HIGH, MEDIUM, LOW) the applications connect to, how many are working and how many wait for CPU.", "empty": "No user sessions right now.",
+        "sql": "SELECT NVL(service_name, '?') AS service, NVL(resource_consumer_group, 'OTHER') AS consumer_group, COUNT(*) AS sessions, SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN wait_class = 'Scheduler' THEN 1 ELSE 0 END) AS queued FROM v$session WHERE type = 'USER' GROUP BY service_name, resource_consumer_group ORDER BY sessions DESC FETCH FIRST 20 ROWS ONLY"},
+    "programs": {"title": "Who uses which service", "desc": "V$SESSION by service, program and user (the 50 biggest).", "empty": "No user sessions right now.",
+        "sql": "SELECT NVL(service_name, '?') AS service, NVL(program, '?') AS program, NVL(username, '?') AS username, COUNT(*) AS sessions, SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS active, SUM(CASE WHEN wait_class = 'Scheduler' THEN 1 ELSE 0 END) AS queued FROM v$session WHERE type = 'USER' GROUP BY service_name, program, username ORDER BY sessions DESC FETCH FIRST 50 ROWS ONLY"},
+    "client_errors_sum": {"title": "Client errors — last 24 hours", "desc": "V$CLIENT_ERRORS — errors clients got while connecting or working (failed logins included).",
+        "sql": "SELECT COUNT(*) AS errors, SUM(CASE WHEN error_number IN (1017, 1005, 28000, 28001) THEN 1 ELSE 0 END) AS login_errors, MAX(TO_CHAR(timestamp, 'YYYY-MM-DD HH24:MI:SS')) AS last_seen FROM v$client_errors WHERE timestamp > SYSTIMESTAMP - INTERVAL '24' HOUR"},
+    "client_errors": {"title": "Client errors by kind — last 24 hours", "desc": "V$CLIENT_ERRORS grouped by error number.", "empty": "No client errors in the last 24 hours.",
+        "sql": "SELECT error_number, COUNT(*) AS occurrences, MAX(TO_CHAR(timestamp, 'YYYY-MM-DD HH24:MI:SS')) AS last_seen, MAX(client_host) AS sample_client_host FROM v$client_errors WHERE timestamp > SYSTIMESTAMP - INTERVAL '24' HOUR GROUP BY error_number ORDER BY occurrences DESC"},
+    "undo": {"title": "UNDO — last 24 hours", "desc": "V$UNDOSTAT: ORA-01555 (snapshot too old) and undo-space errors.",
+        "sql": "SELECT ROUND(AVG(tuned_undoretention) / 60, 1) AS avg_tuned_retention_min, SUM(ssolderrcnt) AS ora_01555_count, SUM(nospaceerrcnt) AS undo_space_errors, ROUND(MAX(undoblks * 8192) / 1024 / 1024, 2) AS peak_undo_mb FROM v$undostat WHERE begin_time > SYSDATE - 1"},
+    "temp": {"title": "TEMP in use", "desc": "V$TEMPSEG_USAGE.", "empty": "No TEMP space is in use right now.",
+        "sql": "SELECT tablespace_name, ROUND(SUM(blocks * 8192) / 1024 / 1024 / 1024, 2) AS temp_used_gb, COUNT(DISTINCT session_addr) AS sessions FROM v$tempseg_usage GROUP BY tablespace_name"},
+    "auto_index": {"title": "Automatic indexing", "desc": "DBA_AUTO_INDEX_CONFIG — whether Oracle creates indexes by itself.",
+        "sql": "SELECT parameter_name, parameter_value FROM dba_auto_index_config WHERE parameter_name IN ('AUTO_INDEX_MODE', 'AUTO_INDEX_RETENTION_FOR_AUTO', 'AUTO_INDEX_SCHEMA') ORDER BY parameter_name"},
+    "identity": {"title": "Identity", "desc": "V$INSTANCE.",
+        "sql": "SELECT version_full AS version, TO_CHAR(startup_time, 'YYYY-MM-DD HH24:MI:SS') AS started FROM v$instance"},
+    "rsrc_mgr": {"title": "Consumer groups — CPU and queuing", "desc": "V$RSRCMGRMETRIC with the active plan's limits (DBA_RSRC_PLAN_DIRECTIVES): CPU share and parallel limit per service.",
+        "sql": "SELECT m.consumer_group_name, ROUND(m.cpu_consumed_time / 1000, 2) AS cpu_sec, ROUND(m.cpu_wait_time / 1000, 2) AS cpu_wait_sec, ROUND(m.avg_running_sessions, 2) AS avg_running, ROUND(m.avg_waiting_sessions, 2) AS avg_queued, d.mgmt_p1 AS cpu_share_pct, d.parallel_degree_limit_p1 AS max_dop FROM v$rsrcmgrmetric m LEFT JOIN dba_rsrc_plan_directives d ON m.consumer_group_name = d.group_or_subplan AND d.plan = (SELECT value FROM v$parameter WHERE name = 'resource_manager_plan') ORDER BY m.cpu_consumed_time DESC"},
+    "limits": {"title": "Instance limits", "desc": "V$PARAMETER — the limits this database runs under.",
+        "sql": "SELECT name, value FROM v$parameter WHERE name IN ('cpu_count', 'sessions', 'processes', 'sga_target', 'pga_aggregate_limit', 'resource_manager_plan') ORDER BY name"},
+    "memory": {"title": "Memory", "desc": "V$SGA and V$PGASTAT (MB).",
+        "sql": "SELECT 'SGA ' || name AS item, ROUND(value / 1024 / 1024, 0) AS mb FROM v$sga UNION ALL SELECT 'PGA ' || name, ROUND(value / 1024 / 1024, 0) FROM v$pgastat WHERE unit = 'bytes' AND name IN ('aggregate PGA target parameter', 'total PGA allocated', 'maximum PGA allocated')"},
+    "cpu_day": {"title": "Host CPU — hourly, last 24 hours", "desc": "DBA_HIST_SYSMETRIC_SUMMARY (AWR; included on ATP).", "empty": "No AWR history yet.",
+        "sql": "SELECT TO_CHAR(TRUNC(begin_time, 'HH24'), 'YYYY-MM-DD HH24:MI') AS hour_start, ROUND(AVG(average), 1) AS avg_cpu_pct, ROUND(MAX(maxval), 1) AS peak_cpu_pct FROM dba_hist_sysmetric_summary WHERE metric_name = 'Host CPU Utilization (%)' AND begin_time > SYSDATE - 1 GROUP BY TRUNC(begin_time, 'HH24') ORDER BY 1"},
+    "ts_quota": {"title": "Tablespaces — segments against their maximum", "heavy": True, "desc": "DBA_DATA_FILES against DBA_SEGMENTS (scans the segment list; runs when you ask).",
+        "sql": "SELECT df.tablespace_name, ROUND(SUM(df.bytes) / 1073741824, 2) AS allocated_gb, ROUND(SUM(df.maxbytes) / 1073741824, 2) AS max_gb, ROUND(NVL(seg.used_bytes, 0) / 1073741824, 2) AS segments_gb, ROUND((NVL(seg.used_bytes, 0) / NULLIF(SUM(df.maxbytes), 0)) * 100, 2) AS pct_of_max FROM dba_data_files df LEFT JOIN (SELECT tablespace_name, SUM(bytes) AS used_bytes FROM dba_segments GROUP BY tablespace_name) seg ON df.tablespace_name = seg.tablespace_name GROUP BY df.tablespace_name, seg.used_bytes ORDER BY pct_of_max DESC NULLS LAST"},
+    "auto_index_exec": {"title": "Automatic indexing — recent runs", "desc": "DBA_AUTO_INDEX_EXECUTIONS (latest 5).", "empty": "No automatic-indexing runs recorded.",
+        "sql": "SELECT execution_name, status, TO_CHAR(execution_start, 'YYYY-MM-DD HH24:MI') AS started_at, error_message FROM dba_auto_index_executions ORDER BY execution_start DESC FETCH FIRST 5 ROWS ONLY"},
+    "auto_index_act": {"title": "Automatic indexing — what it did", "desc": "DBA_AUTO_INDEX_IND_ACTIONS (latest 10).", "empty": "No automatic-index actions recorded.",
+        "sql": "SELECT table_owner, table_name, index_name, command, status, TO_CHAR(start_time, 'YYYY-MM-DD HH24:MI') AS action_time FROM dba_auto_index_ind_actions ORDER BY start_time DESC FETCH FIRST 10 ROWS ONLY"},
+    "autotask": {"title": "Automatic maintenance tasks", "desc": "DBA_AUTOTASK_CLIENT — statistics, space advisor, SQL tuning.",
+        "sql": "SELECT client_name, status FROM dba_autotask_client ORDER BY client_name"},
+    "stats_ops": {"title": "Statistics — recent runs", "desc": "DBA_OPTSTAT_OPERATIONS (latest 10).", "empty": "No statistics runs recorded.",
+        "sql": "SELECT operation, target, TO_CHAR(start_time, 'YYYY-MM-DD HH24:MI') AS started_at, status FROM dba_optstat_operations ORDER BY start_time DESC FETCH FIRST 10 ROWS ONLY"},
+    "seq_near_max": {"title": "Sequences close to their maximum", "heavy": True, "desc": "DBA_SEQUENCES — more than 80% of MAX_VALUE used (application schemas only). A sequence that hits its maximum stops inserts.", "empty": "No sequence is above 80% of its maximum.",
+        "sql": "SELECT sequence_owner, sequence_name, last_number, max_value, ROUND(last_number / max_value * 100, 2) AS pct_used, cycle_flag FROM dba_sequences WHERE sequence_owner NOT IN " + _OM + " AND max_value > 0 AND last_number / max_value > 0.8 ORDER BY pct_used DESC FETCH FIRST 100 ROWS ONLY"},
+    "tables_no_pk": {"title": "Tables without a primary key", "heavy": True, "desc": "DBA_TABLES / DBA_CONSTRAINTS (application schemas, heap tables). Biggest first.", "empty": "Every application table has a primary key.",
+        "sql": "SELECT t.owner, t.table_name, t.num_rows, t.last_analyzed FROM dba_tables t WHERE t.owner NOT IN " + _OM + " AND t.temporary = 'N' AND t.nested = 'NO' AND t.iot_name IS NULL AND NOT EXISTS (SELECT 1 FROM dba_constraints c WHERE c.owner = t.owner AND c.table_name = t.table_name AND c.constraint_type = 'P') ORDER BY t.num_rows DESC NULLS LAST FETCH FIRST 100 ROWS ONLY"},
+    "reclaim_estimate": {"title": "Space that could be reclaimed (estimate)", "heavy": True, "desc": "Allocated segment size against rows x average row length (needs fresh optimizer statistics). Tables over 100 MB with more than 25% estimated waste.", "empty": "No table over 100 MB looks more than 25% wasted.",
+        "sql": "SELECT owner, table_name, tablespace_name, allocated_gb, actual_data_gb, ROUND(allocated_gb - actual_data_gb, 2) AS wasted_gb, ROUND((allocated_gb - actual_data_gb) / allocated_gb * 100, 2) AS wasted_pct, num_rows FROM (SELECT ds.owner, ds.segment_name AS table_name, ds.tablespace_name, ROUND(ds.bytes / 1024 / 1024 / 1024, 2) AS allocated_gb, ROUND(dt.avg_row_len * dt.num_rows / 1024 / 1024 / 1024, 2) AS actual_data_gb, dt.num_rows FROM dba_segments ds JOIN dba_tables dt ON ds.owner = dt.owner AND ds.segment_name = dt.table_name WHERE ds.segment_type = 'TABLE' AND ds.owner NOT IN " + _OM + " AND ds.bytes > 100 * 1024 * 1024) WHERE allocated_gb > 0 AND (allocated_gb - actual_data_gb) / allocated_gb > 0.25 ORDER BY wasted_gb DESC FETCH FIRST 20 ROWS ONLY"},
+    "advisor": {"title": "Segment Advisor findings", "heavy": True, "desc": "DBA_ADVISOR_FINDINGS from the automatic space advisor (best effort).", "empty": "The Segment Advisor has no findings.",
+        "sql": "SELECT task_name, type, message FROM dba_advisor_findings WHERE task_name LIKE 'SYS_AUTO_SPCADV%' ORDER BY task_id DESC, finding_id FETCH FIRST 20 ROWS ONLY"},
 }
+_PACK_IDS = {
+    "overview": ["cpu_now", "cpu_hour", "storage", "services", "client_errors_sum", "undo", "auto_index", "identity"],
+    "compute": ["cpu_now", "cpu_hour", "rsrc_mgr", "cpu_day", "limits", "memory"],
+    "workload": ["services", "programs", "client_errors"],
+    "storage": ["storage", "temp", "undo", "ts_quota"],
+    "autonomous": ["auto_index", "auto_index_exec", "auto_index_act", "autotask", "stats_ops"],
+    "checks": ["seq_near_max", "tables_no_pk", "reclaim_estimate", "advisor"],
+}
+PACKS = {name: [dict(_Q[i], id=i) for i in ids] for name, ids in _PACK_IDS.items()}
 _FORBIDDEN = re.compile(r"\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|GRANT|REVOKE|TRUNCATE|EXECUTE|BEGIN|COMMIT|ROLLBACK|CALL|LOCK)\b", re.I)
 
 
@@ -366,10 +388,13 @@ def classify_pack_error(e):
 
 def cmd_pack(req):
     import time
-    import _dbread
     name = str(req.get("pack") or "")
     if name not in PACKS:
         return {"ok": False, "kind": "other", "message": "unknown monitoring pack"}
+    if not req.get("heavy") and all(q.get("heavy") for q in PACKS[name]):     # nothing to run yet: no connection at all
+        return {"ok": True, "pack": name, "duration_ms": 0, "sections": [{"id": q["id"], "title": q["title"], "desc": q.get("desc", ""), "empty": q.get("empty", "No rows."),
+                "heavy": True, "ok": False, "kind": "on_request", "message": "Runs when you ask (it reads the whole dictionary)."} for q in PACKS[name]]}
+    import _dbread
     try:
         conn = _dbread.atp_connect(req.get("spec"))
     except Exception as e:
@@ -381,8 +406,12 @@ def cmd_pack(req):
             conn.call_timeout = 30000                       # no single query may hold the critical session longer than 30 s
         except Exception:
             pass
+        heavy = bool(req.get("heavy"))
         for q in PACKS[name]:
-            sec = {"id": q["id"], "title": q["title"], "desc": q.get("desc", ""), "empty": q.get("empty", "No rows.")}
+            sec = {"id": q["id"], "title": q["title"], "desc": q.get("desc", ""), "empty": q.get("empty", "No rows."), "heavy": bool(q.get("heavy"))}
+            if q.get("heavy") and not heavy:
+                sec.update(ok=False, kind="on_request", message="Runs when you ask (it reads the whole dictionary).")
+                sections.append(sec); continue
             if time.time() - t0 > PACK_BUDGET_S:
                 sec.update(ok=False, kind="skipped", message="Skipped — the time budget for this refresh was used up. Refresh again.")
                 sections.append(sec); continue

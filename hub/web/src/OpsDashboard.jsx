@@ -59,6 +59,7 @@ import { Overview } from './features/overview/Overview';
 import { AlertsPage } from './features/alerts/AlertsPage';
 import { ServersListPage } from './features/servers/ServersListPage';
 import { ServerDetail } from './features/servers/ServerDetail';
+import { AtpNodePage } from './features/atp/AtpNodePage';   // Batch 84
 import { CapacityPage } from './features/capacity/CapacityPage';
 import { AuditLogPage } from './features/audit/AuditLogPage';
 import { CronPage } from './features/cron/CronPage';
@@ -351,7 +352,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
     const m = /^(db|pdb|srv)-(\d+)$/.exec(String(key || '')); if (!m) return null; const id = Number(m[2]);
     for (const s of servers) {
       const env = s.environment || null;
-      if (m[1] === 'srv' && s.id === id) return serverItems({ id, host: s.hostname, env, cloud: !!s.isOci }, menuAct, menuCan);
+      if (m[1] === 'srv' && s.id === id) return serverItems({ id, host: s.hostname, env, cloud: s.connectionMethod === 'hub_direct' }, menuAct, menuCan);
       for (const d of s.databases || []) {
         if (m[1] === 'db' && d.id === id) { const f = fleetDb(id);
           return dbItems({ id, name: d.name, env: d.environment || env, host: s.hostname, atp: d.dbType === 'ATP', cdb: String(d.cdbMode || '').toUpperCase() === 'CDB' || (d.pdbs || []).length > 0, sid: d.sid, connectionRef: d.connectionRef, down: !!(f && isDownState(f.instance_status)) }, menuAct, menuCan); }
@@ -383,6 +384,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedId.startsWith('cron-')) content = <CronPage c={c} tick={tick} server={servers.find((x) => `cron-${x.id}` === selectedId)} canManage={(user && user.perms || []).includes('manage.crontab') && (user && user.perms || []).includes('run.actions')} />;
   else if (selectedPdb) content = <DatabaseDetail db={selectedPdb} tab={dbTab} setTab={setDbTab} c={c} scope="pdb" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} />;
   else if (selectedDb) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="DATABASE" id={selectedDb.id} canManage={canMaint} /><DatabaseDetail db={selectedDb} tab={dbTab} setTab={setDbTab} c={c} scope="root" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} onNavigate={navigateTo} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} canRun={(user && user.perms || []).includes('run.actions')} canMaint={canMaint} isAdmin={((user && user.roles) || []).some((r) => String(r).toLowerCase() === 'admin')} /></div>);
+  else if (selectedServer && selectedServer.connectionMethod === 'hub_direct') content = <AtpNodePage c={c} server={selectedServer} fleetDbs={fleet.data ? fleet.data.databases : null} onNavigate={navigateTo} />;   // Batch 84
   else if (selectedServer) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="SERVER" id={selectedServer.id} canManage={canMaint} /><ServerDetail server={selectedServer} c={c} canRun={(user && user.perms || []).includes('run.actions')} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} onNavigate={navigateTo} /></div>);
   else content = <Overview c={c} fleet={fleet} onNavigate={navigateTo} />;
 

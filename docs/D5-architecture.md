@@ -106,6 +106,13 @@
 - **Menu items call the pages' own functions**, never copies: `web/src/hooks/useHandoff.js` hands "open your Planned downtime form for X" (`dbops.plan`) or "open this alert on its Runbook part" (`dbops.alert`) to the page; alert actions use the same `POST /api/alerts/:id/<action>` as the panel (`features/alerts/alertMenu.js`); Start / stop opens the existing `InstanceDialog`.
 - **The browser keeps its own menu** in fields, links, code, on selected text and on Shift + right-click.
 
+### A.2m Added in Phase 3 by Batch 84 — the ATP area (migration 058; agent unchanged)
+- **The ATP node has its own page:** `web/src/features/atp/AtpNodePage.jsx` (the shell sends a `hub_direct` server there instead of `ServerDetail`): a card per ATP database from the stored fleet data, the buckets (`GET /api/atp/buckets`), and how the hub reaches them. Opening it runs no live read.
+- **Six ATP tabs** — Overview, Compute, Workload, Storage, Autonomous, Checks — replace Health / Resources / Analysis on an ATP database. Each is one **pack** in `server/atp_tools.py` (`_Q` statements grouped by `_PACK_IDS`; still checked at import: constant SELECT / WITH only). `features/atp/AtpArea.jsx` (`AtpTab`, `useAtpPack`) shows them; the pure `web/src/lib/atpVerdicts.js` turns each section into a **verdict** (tone + headline + a plain "why"), the Overview tiles, the service hints (which ATP service an application should use) and the Checks findings. Storage keeps the Tablespaces view underneath.
+- **What runs when:** light sections (V$ views) read when a tab opens; the hub keeps a pack's answer for **60 s** (`ATP_PACK_CACHE_MS`, `packCache` in `services/atpHub.js`) and runs one pack read at a time per database (`packChain`). **Heavy** sections (dictionary scans: sequences near their maximum, tables without a primary key, reclaimable space, Segment Advisor, tablespace quota) run only on "Run the checks" (`GET /api/atp/pack?…&heavy=1`); without it `atp_tools.py` answers "runs when you ask" without connecting.
+- **Audit:** each pack read is a READ action `read_atp_<pack>` (migration 058) in `ACT_RUN_LOG`; `MIN_SCHEMA` is 058.
+- **Fix:** the right-click menu of the ATP node now knows it is the cloud node (`connectionMethod === 'hub_direct'`; Batch 83 used a flag that is never set), so it offers Bucket.
+
 ### A.3 Rules every new feature follows
 - **One source of truth:** collected data is read only from the DBOps database; live views are labelled **Live**, stored ones **"as of <time>"**.
 - **Read and write are separate** (accounts, job lanes, permissions).
@@ -122,7 +129,7 @@
 |---|---|---|
 | 1 Foundations | **done (3.5.0)** — see A.2b. Carried over: one form layout for Admin pages and one chart style (with the page redesigns), the sidebar redesign (Phase 6, mock-ups in `references/`) | `features/about`, `design/`, `REG_DATABASES.ENGINE`, `CFG_*`, `REG_DG_GROUPS` (new), agent `provision_database.py` |
 | 2 Alerts & notifications | alert kinds, acknowledge / assign / snooze, planned downtime, notifications (email, Google Chat, webhook), reports, runbooks, broadcasts | `ALR_*`, `NTF_*`, `CFG_MAINT_WINDOWS` (new), `services/notify/`, a delivery worker in the hub |
-| 3 ATP | ATP Overview, stored ATP samples, auto-scaling timeline, jobs, audit, wallet expiry, dedicated account | `MET_ATP_*` (new), `atp_tools.py` packs → cards, `features/atp/` |
+| 3 ATP | ATP Overview + tabs (**Batch 84 built**), stored ATP samples, auto-scaling timeline, jobs, audit, wallet expiry, dedicated account | `MET_ATP_*` (new), `atp_tools.py` packs → cards, `features/atp/` |
 | 4 Performance | collectors with a cost table, Performance / SQL tabs (ASH only on ATP) | agent `scripts/sql/perf_*.sql`, `MET_PERF_*` |
 | 5 Objects & daily ops | DDL / data viewer, history & notes, hygiene, scheduler jobs, "full in N days" | `features/database/tabs/*`, `REG_NOTES` |
 | 6 Fleet & server page | sidebar redesign, Fleet (patches, compare, standards, map), server page, agent store-and-forward | `features/fleet`, `features/servers`, agent local queue |

@@ -100,7 +100,7 @@ export function pageItems(act) {
 // the tabs offered under "Open tab" (the page itself shows only those its database supports; an unknown one opens Health)
 export function dbTabsFor(db) {
   if (db.isPdb) return [['health', 'Health'], ['tablespaces', 'Tablespaces'], ['sessions', 'Sessions'], ['objects', 'Objects'], ['users', 'Users'], ['backups', 'Backups']];
-  if (db.atp) return [['health', 'Health'], ['tablespaces', 'Tablespaces'], ['sessions', 'Sessions'], ['objects', 'Objects'], ['users', 'Users'], ['backups', 'Backups']];
+  if (db.atp) return [['overview', 'Overview'], ['compute', 'Compute'], ['workload', 'Workload'], ['storage', 'Storage'], ['autonomous', 'Autonomous'], ['checks', 'Checks'], ['sessions', 'Sessions'], ['backups', 'Backups'], ['bucket', 'Bucket']];   // Batch 84
   return [['health', 'Health'], ...(db.cdb ? [['pdbs', 'PDBs']] : []), ['tablespaces', 'Tablespaces'], ['sessions', 'Sessions'], ['users', 'Users'], ['backups', 'Backups'],
     ['alertlog', 'Alert log'], ['dataguard', 'Data Guard'], ['instance', 'Instance'], ['parameters', 'Parameters']];
 }

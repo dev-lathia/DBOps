@@ -40,12 +40,13 @@ export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
     catch (e) { return send(e.status || 500, { error: e.message }); }
   }
 
-  // Batch 31 (F-2b): ATP Resources / Analysis packs — fixed SELECT-only queries, manual trigger, env-scoped, audited.
+  // Batch 31 / 84: the ATP tabs' packs — fixed SELECT-only queries, env-scoped, audited; light sections cached a minute, heavy=1 runs the
+  // dictionary scans of that tab (asked for on its card), refresh=1 skips the cache.
   if (pathname === '/api/atp/pack' && req.method === 'GET') {
     const guard = requirePerm(req, 'view.details');
     if (guard.err) return send(guard.err.code, guard.err);
     const sp = new URL(req.url, 'http://x').searchParams;
-    try { return send(200, await agent.readAtpPack(sp.get('database_id'), sp.get('pack'), guard.user)); }
+    try { return send(200, await agent.readAtpPack(sp.get('database_id'), sp.get('pack'), guard.user, { heavy: sp.get('heavy') === '1', refresh: sp.get('refresh') === '1' })); }
     catch (e) { return send(e.status || 500, { error: e.message }); }
   }
 

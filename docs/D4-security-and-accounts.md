@@ -83,6 +83,9 @@ Created by the agent, running as the OS user `oracle` with `sqlplus / as sysdba`
 ### 4.x Added in Batch 83 (no migration)
 - **The right-click menu adds no new power:** every item calls the same function and API as the page's own button, with the same permission (greyed with the reason when the role lacks it — run.actions, manage.maintenance, ack.alerts). "Copy connect address" copies `host:port/service` only; anything with a user, a password, `@` or a full descriptor is never offered. Nothing the menu does is kept in the browser beyond a one-shot hand-off in sessionStorage (which form or panel to open).
 
+### 4.x Added in Batch 84 (migration 058)
+- **The ATP tabs read nothing new and change nothing:** the same SELECT-only statements in `atp_tools.py`, regrouped into six packs (checked at import). Each read is audited as `read_atp_<pack>` (overview, compute, workload, storage, autonomous, checks) with who, which database and whether the heavy checks ran. The dictionary-wide checks run only when a person presses "Run the checks". A tab that cannot read a view because a grant is missing says "Waiting for a grant" and shows no error text from the database.
+
 ## 5. Rotation
 `CFG_CREDENTIAL_POLICY`: expiry **180** days, rotate after **150**, warn **14** days before; **RND / DEV / TEST rotate automatically**; **PROD only after an approval click** (and a notification). Rotation = new random password in a temp file → `ALTER USER` → test login → atomic swap of the file → audit row. ATP's account is not rotated by DBOps yet (to change with the dedicated account).
 

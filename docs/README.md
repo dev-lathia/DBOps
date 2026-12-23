@@ -7,8 +7,8 @@ The product docs live here, next to the code, and **every batch updates the ones
 | D1 | Overview | everyone | to write (Phase 1–2) |
 | D2 | User guide | DBAs using DBOps | written as each area is built |
 | D3 | Admin guide | DBOps admins | written as each area is built |
-| **D4** | [Security & accounts reference](D4-security-and-accounts.md) | you, your superior, auditors | **current at 3.6.0** |
-| **D5** | [Architecture (today and target)](D5-architecture.md) | developers, you | **current at 3.6.0** (Part A updated at each phase end) |
+| **D4** | [Security & accounts reference](D4-security-and-accounts.md) | you, your superior, auditors | **current at 3.6.0 + Batch 84** |
+| **D5** | [Architecture (today and target)](D5-architecture.md) | developers, you | **current at 3.6.0 + Batch 84** (Part A updated at each phase end) |
 | D6 | Data reference (every table) | developers, DBAs | to write |
 | D7 | Collection reference (every collector's SQL) | DBAs, auditors | to write (from `scripts/sql/`) |
 | D8 | Operations guide (DBOps' own runbook) | whoever runs DBOps | to write |
