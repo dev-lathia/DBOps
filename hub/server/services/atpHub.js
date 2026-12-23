@@ -1,14 +1,13 @@
 // services/atpHub.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 // ATP databases reached directly by the hub: register, collect, live reads, buckets, packs.
 import * as atp from '../atp.js';
-import oracledb from 'oracledb';
 import { getPool } from '../db/pool.js';
 import { httpErr } from '../lib/util.js';
 import { ATP_PACKS, BUCKET_ALL_MAX, CLOUD_SERVER, ENVIRONMENTS, PACK_COOLDOWN_MS, READ_CACHE_S, TYPE_LABEL } from '../config/constants.js';
 import { loadSchedule } from './collectorsConfig.js';
-import { envScoped, ipParts } from './agentBus.js';
+import { envScoped, runLogClientIp } from './agentBus.js';
 import { ingestOneDb } from './ingest.js';
-import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
@@ -97,26 +96,22 @@ export async function runReadAtp(actionName, aid, ver, target, user, opts) {
   let jobId;
   try {
     if (!opts.fresh) {
-      const r = await conn.execute(
-        ACT_SQL.RUN_READ_ATP_SELECT_RUN_LOG, { aid, tid: target.id, cs: READ_CACHE_S });
-      if (r.rows.length && r.rows[0][1]) { try { return { job_id: Number(r.rows[0][0]), data: JSON.parse(String(r.rows[0][1]).trim().split('\n').filter(Boolean).pop()) }; } catch (_) { /* re-run */ } }
+      const c = await actRepo.cachedAtpRead(conn, aid, target.id, READ_CACHE_S);   // D3c3
+      if (c && c.output) { try { return { job_id: Number(c.id), data: JSON.parse(String(c.output).trim().split('\n').filter(Boolean).pop()) }; } catch (_) { /* re-run */ } }
     }
-    const ipp3 = await ipParts(conn);
-    const ins = await conn.execute(
-      ACT_SQL.insertRunLogAtpRead(ipp3),
-      { actor: (user.userId != null ? user.userId : user.id), tid: target.id, aid, ver, ...ipp3.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
-    jobId = Number(ins.outBinds.rid); await conn.commit();
+    const cip = await runLogClientIp(conn);
+    jobId = await actRepo.startAtpRead(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: target.id, actionId: aid, version: ver }, cip); await conn.commit();
     const r = await atp.runReadScript(actionName, target.id);
     const lines = String(r.stdout || '').trim().split('\n').filter(Boolean);
     const okRun = r.code === 0 && lines.length;
     let data = null; if (okRun) { try { data = JSON.parse(lines[lines.length - 1]); } catch (_) { /* treated as failure */ } }
     if (data) {
-      await conn.execute(ACT_SQL.RUN_READ_ATP_UPDATE_RUN_LOG, { o: { val: lines[lines.length - 1].slice(0, 900000), type: oracledb.STRING }, id: jobId });
+      await actRepo.completeAtpRead(conn, jobId, lines[lines.length - 1].slice(0, 900000));
       await conn.commit();
       return { job_id: jobId, data };
     }
     const why = (String(r.stderr || '').trim().split('\n').filter(Boolean).pop() || 'no output').slice(0, 400);
-    await conn.execute(ACT_SQL.RUN_READ_ATP_UPDATE_RUN_LOG_2, { o: why, id: jobId });
+    await actRepo.failAtpRead(conn, jobId, why);
     await conn.commit();
     throw httpErr(`[error] ${actionName}: ${why}`, 502);
   } finally { conn.release(); }
@@ -158,19 +153,16 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
     try { bucket = await cfgRepo.getActiveBucket(conn, bucketId); }   // D3c3
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
     if (!bucket) throw httpErr('unknown bucket', 404);
-    const ac = await conn.execute(
-      ACT_SQL.READ_ATP_BUCKET_SELECT_CATALOG);
-    if (!ac.rows.length) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
-    const aid = Number(ac.rows[0][0]), ver = Number(ac.rows[0][1]);
+    const ac = await actRepo.atpBucketAction(conn);   // D3c3
+    if (!ac) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
+    const aid = ac.id, ver = ac.version;
     // protect the (critical) ATP: one listing at a time per database, and a short cooldown
     if (bucketBusy.get(dbId)) throw httpErr('a bucket listing is already running on this database — wait for it to finish', 429);
     bucketBusy.set(dbId, true);
     try {
-      const ipp = await ipParts(conn);
-      const ins = await conn.execute(
-        ACT_SQL.insertRunLogAtpJob(ipp),
-        { actor: (user.userId != null ? user.userId : user.id), tid: dbId, aid, ver, pj: JSON.stringify({ via: 'hub-atp', bucket_id: bucket.id, bucket: bucket.name, limit }), ...ipp.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
-      jobId = Number(ins.outBinds.rid); await conn.commit();
+      const cip = await runLogClientIp(conn);
+      jobId = await actRepo.startAtpJob(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: dbId, actionId: aid, version: ver,
+        paramsJson: JSON.stringify({ via: 'hub-atp', bucket_id: bucket.id, bucket: bucket.name, limit }) }, cip); await conn.commit();
       let data;
       try { data = await atp.listBucketObjects(dbId, { credential_name: bucket.credential_name, location_uri: bucket.location_uri }, limit); }
       catch (e) { data = { ok: false, kind: 'other', message: String(e.message || e).slice(0, 300) }; }
@@ -178,8 +170,7 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
       // the audit row keeps a SUMMARY only — never the listing itself (it can be large and is not secret-free)
       const summary = data.ok ? JSON.stringify({ ok: true, bucket: bucket.name, returned: data.returned, total: data.total, mode: data.mode })
                               : JSON.stringify({ ok: false, bucket: bucket.name, kind: data.kind, message: String(data.message || '').slice(0, 300) });
-      await conn.execute(ACT_SQL.READ_ATP_BUCKET_UPDATE_RUN_LOG,
-        { st: data.ok ? 'COMPLETED' : 'FAILED', o: { val: summary, type: oracledb.STRING }, id: jobId });
+      await actRepo.finishAtpJob(conn, jobId, data.ok ? 'COMPLETED' : 'FAILED', summary);
       await conn.commit();
       return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, bucket: { id: bucket.id, name: bucket.name, label: bucket.label }, data };
     } finally { bucketBusy.delete(dbId); }
@@ -198,18 +189,15 @@ export async function readAtpBucketsAll(dbId, user) {
     let buckets;
     try { buckets = await cfgRepo.listActiveBucketsFull(conn); }   // D3c3
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
-    const ac = await conn.execute(
-      ACT_SQL.READ_ATP_BUCKET_SELECT_CATALOG);
-    if (!ac.rows.length) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
-    const aid = Number(ac.rows[0][0]), ver = Number(ac.rows[0][1]);
+    const ac = await actRepo.atpBucketAction(conn);   // D3c3
+    if (!ac) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
+    const aid = ac.id, ver = ac.version;
     if (bucketBusy.get(dbId)) throw httpErr('another read is already running on this database — wait for it to finish', 429);
     bucketBusy.set(dbId, true);
     try {
-      const ipp = await ipParts(conn);
-      const ins = await conn.execute(
-        ACT_SQL.insertRunLogAtpJob(ipp),
-        { actor: (user.userId != null ? user.userId : user.id), tid: dbId, aid, ver, pj: JSON.stringify({ via: 'hub-atp', scope: 'all', buckets: buckets.map((b) => b.name), limit: BUCKET_ALL_MAX }), ...ipp.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
-      const jobId = Number(ins.outBinds.rid); await conn.commit();
+      const cip = await runLogClientIp(conn);
+      const jobId = await actRepo.startAtpJob(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: dbId, actionId: aid, version: ver,
+        paramsJson: JSON.stringify({ via: 'hub-atp', scope: 'all', buckets: buckets.map((b) => b.name), limit: BUCKET_ALL_MAX }) }, cip); await conn.commit();
       const out = [];
       for (const b of buckets) {
         let data;
@@ -223,8 +211,7 @@ export async function readAtpBucketsAll(dbId, user) {
       const summary = JSON.stringify({ ok: okN === out.length, scope: 'all', buckets: out.map((x) => (x.ok
         ? { bucket: x.name, returned: x.returned, total: x.total, truncated: !!x.truncated, mode: x.mode }
         : { bucket: x.name, kind: x.kind, message: String(x.message || '').slice(0, 200) })) });
-      await conn.execute(ACT_SQL.READ_ATP_BUCKET_UPDATE_RUN_LOG,
-        { st: okN > 0 || out.length === 0 ? 'COMPLETED' : 'FAILED', o: { val: summary, type: oracledb.STRING }, id: jobId });
+      await actRepo.finishAtpJob(conn, jobId, okN > 0 || out.length === 0 ? 'COMPLETED' : 'FAILED', summary);
       await conn.commit();
       return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, queried_at, buckets: out };
     } finally { bucketBusy.delete(dbId); }
@@ -242,19 +229,16 @@ export async function readAtpPack(dbId, pack, user) {
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('these checks run through an ATP database — this one is not an ATP database', 400);
     const action = 'read_atp_' + pack;
-    const ac = await conn.execute(
-      ACT_SQL.READ_ATP_PACK_SELECT_CATALOG, { n: action });
-    if (!ac.rows.length) throw httpErr(`read action not in catalog: ${action} (apply migration 042)`, 500);
-    const aid = Number(ac.rows[0][0]), ver = Number(ac.rows[0][1]);
+    const ac = await actRepo.atpPackAction(conn, action);   // D3c3
+    if (!ac) throw httpErr(`read action not in catalog: ${action} (apply migration 042)`, 500);
+    const aid = ac.id, ver = ac.version;
     if (bucketBusy.get(dbId)) throw httpErr('another read is already running on this database — wait for it to finish', 429);
     if (Date.now() - (bucketLast.get(dbId) || 0) < PACK_COOLDOWN_MS) throw httpErr('please wait a moment before refreshing again', 429);
     bucketBusy.set(dbId, true);
     try {
-      const ipp = await ipParts(conn);
-      const ins = await conn.execute(
-        ACT_SQL.insertRunLogAtpJob(ipp),
-        { actor: (user.userId != null ? user.userId : user.id), tid: dbId, aid, ver, pj: JSON.stringify({ via: 'hub-atp', pack }), ...ipp.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
-      const jobId = Number(ins.outBinds.rid); await conn.commit();
+      const cip = await runLogClientIp(conn);
+      const jobId = await actRepo.startAtpJob(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: dbId, actionId: aid, version: ver,
+        paramsJson: JSON.stringify({ via: 'hub-atp', pack }) }, cip); await conn.commit();
       let data;
       try { data = await atp.runPack(dbId, pack); }
       catch (e) { data = { ok: false, kind: 'other', message: String(e.message || e).slice(0, 300) }; }
@@ -263,8 +247,7 @@ export async function readAtpPack(dbId, pack, user) {
       const summary = data.ok
         ? JSON.stringify({ ok: true, pack, sections: secs.length, failed: secs.filter((x) => !x.ok).length, pending_grants: secs.filter((x) => x.pending_grants).length, duration_ms: data.duration_ms })
         : JSON.stringify({ ok: false, pack, kind: data.kind, message: String(data.message || '').slice(0, 300) });
-      await conn.execute(ACT_SQL.READ_ATP_BUCKET_UPDATE_RUN_LOG,
-        { st: data.ok ? 'COMPLETED' : 'FAILED', o: { val: summary, type: oracledb.STRING }, id: jobId });
+      await actRepo.finishAtpJob(conn, jobId, data.ok ? 'COMPLETED' : 'FAILED', summary);
       await conn.commit();
       return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, pack, data };
     } finally { bucketBusy.delete(dbId); bucketLast.set(dbId, Date.now()); }

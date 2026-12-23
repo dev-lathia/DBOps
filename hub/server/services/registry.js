@@ -8,7 +8,7 @@ import { invalidateAgentConfig } from './collectorsConfig.js';
 import { envScoped, runWriteAndWait } from './agentBus.js';
 import { runRead } from './reads.js';
 import { readLive } from './live.js';
-import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
@@ -155,9 +155,7 @@ export async function removeServer(serverId, user) {
       throw httpErr('This is the virtual "Oracle ATP (cloud)" server — it has no host. Remove its ATP databases instead; the entry itself stays.', 400);
     const d = await conn.execute(REG_SQL.REMOVE_SERVER_SELECT_DATABASES, [id]);
     dbNames = d.rows.map((x) => String(x[0]));
-    const j = await conn.execute(
-      ACT_SQL.REMOVE_SERVER_SELECT_RUN_LOG, [id]);
-    running = Number(j.rows[0][0]) || 0;
+    running = await actRepo.recentOpenServerJobs(conn, id);   // D3c3
   } finally { conn.release(); }
   if (dbNames.length) {
     const e = httpErr(`${host} still has ${dbNames.length} database${dbNames.length === 1 ? '' : 's'} registered (${dbNames.join(', ')}). ` +

@@ -1,13 +1,12 @@
 // services/reads.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 // Live READ actions (the database tabs) with their short cache, log tables, history reads.
-import oracledb from 'oracledb';
 import { logTableParams, logTableParamsAs, normalizeResolve, pdbKey } from '../logtables.js';
 import { getPool } from '../db/pool.js';
 import { httpErr, sleep } from '../lib/util.js';
 import { BEQUEATH_READS, DSN_RE, READ_CACHE_S, READ_WAIT_MS, ROOT_ONLY_READS, SID_RE } from '../config/constants.js';
-import { envScoped, ipParts, validateParams } from './agentBus.js';
+import { envScoped, runLogClientIp, validateParams } from './agentBus.js';
 import { runReadAtp } from './atpHub.js';
-import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
@@ -48,10 +47,9 @@ export async function runRead(actionName, target, user, opts = {}) {
     }
     if (isAtp) {   // agentless: no owning agent, no job queue — the hub runs the read itself (see runReadAtp)
       if (target.pdbId) throw httpErr('an ATP database has no registered PDBs', 400);
-      const ac = await conn.execute(
-        ACT_SQL.RUN_READ_SELECT_CATALOG, { n: actionName });
-      if (!ac.rows.length) throw httpErr('read action not in catalog: ' + actionName, 404);
-      atpAid = Number(ac.rows[0][0]); atpVer = Number(ac.rows[0][1]);
+      const ac = await actRepo.latestReadAction(conn, actionName, true);   // D3c3
+      if (!ac) throw httpErr('read action not in catalog: ' + actionName, 404);
+      atpAid = ac.id; atpVer = ac.version;
     } else {
     // PDB scope: the job runs in the CDB's agent with a validated --pdb NAME (the PDB must be
     // registered under THIS database; the name never comes from the browser).
@@ -76,23 +74,17 @@ export async function runRead(actionName, target, user, opts = {}) {
     if (!sv.rows.length || sv.rows[0][0] !== 'VERIFIED')
       throw httpErr('no live agent on the owning server (status: ' + (sv.rows[0] ? sv.rows[0][0] : 'unknown') + ')', 409);
 
-    const a = await conn.execute(
-      ACT_SQL.RUN_READ_SELECT_CATALOG_2, { n: actionName });
-    if (!a.rows.length) throw httpErr('read action not in catalog: ' + actionName + ' (apply migration 013)', 404);
-    const aid = Number(a.rows[0][0]), ver = Number(a.rows[0][1]);
+    const a = await actRepo.latestReadAction(conn, actionName);   // D3c3
+    if (!a) throw httpErr('read action not in catalog: ' + actionName + ' (apply migration 013)', 404);
+    const aid = a.id, ver = a.version;
 
     // reuse an in-flight or very recent identical read instead of queueing another
-    const reuse = await conn.execute(
-      ACT_SQL.RUN_READ_SELECT_RUN_LOG,
-      { aid, tt: target.type, tid: target.id, pj: paramsJson, cs: READ_CACHE_S, fresh: opts.fresh ? 1 : 0 });
-    if (reuse.rows.length) jobId = Number(reuse.rows[0][0]);
+    const reuse = await actRepo.reusableRead(conn, { actionId: aid, targetType: target.type, targetId: target.id, paramsJson, cacheS: READ_CACHE_S, fresh: opts.fresh });
+    if (reuse != null) jobId = reuse;
     else {
-      const ipp2 = await ipParts(conn);
-      const ins = await conn.execute(
-        ACT_SQL.insertRunLogRead(ipp2),
-        { actor: (user.userId != null ? user.userId : user.id), tt: target.type, tid: target.id,
-          aid, ver, pj: paramsJson, ...ipp2.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
-      jobId = Number(ins.outBinds.rid);
+      const cip = await runLogClientIp(conn);
+      jobId = await actRepo.queueRead(conn, { actorUserId: (user.userId != null ? user.userId : user.id), targetType: target.type, targetId: target.id,
+        actionId: aid, version: ver, paramsJson }, cip);
       await conn.commit();
     }
     }   // end of the agent-job branch (ATP returns below, after the connection is released)
@@ -107,21 +99,19 @@ export async function runRead(actionName, target, user, opts = {}) {
     const c2 = await (await getPool()).getConnection();
     let row;
     try {
-      row = (await c2.execute(
-        ACT_SQL.WAIT_JOB_SELECT_RUN_LOG,
-        { id: jobId }, { fetchInfo: { OUTPUT: { type: oracledb.STRING } } })).rows[0];
+      row = await actRepo.jobStatus(c2, jobId);   // D3c3
     } finally { c2.release(); }
-    const st = row && row[0];
+    const st = row && row.status;
     if (st === 'COMPLETED') {
       // the agent appends stderr as '\n[error] ...' even on success; parse only the stdout part
-      const raw = String(row[1] || '');
+      const raw = String(row.output || '');
       const cut = raw.indexOf('\n[error] ');
       const body = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
       try { return { job_id: jobId, data: JSON.parse(body || 'null') }; }
       catch (_) { throw httpErr('agent returned a non-JSON result for ' + actionName, 502); }
     }
     if (st === 'FAILED' || st === 'TIMED_OUT')
-      throw httpErr((row[1] || st).toString().slice(0, 500), 502);
+      throw httpErr((row.output || st).toString().slice(0, 500), 502);
     await sleep(400);
   }
   throw httpErr('the agent did not answer within ' + Math.round(waitMs / 1000) + 's (is it running?)', 504);

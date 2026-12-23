@@ -1,6 +1,5 @@
 // services/agentBus.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 // Jobs between hub and agents: catalog, queue, claim, results, sweeps, triggering actions.
-import oracledb from 'oracledb';
 import { currentCtx } from '../reqctx.js';
 import { runLogHasIp } from '../audit.js';
 import { getPool } from '../db/pool.js';
@@ -8,7 +7,7 @@ import { httpErr, safeHexEqual, sha256hex, sleep } from '../lib/util.js';
 import { DB_AWARE_ACTIONS, DSN_RE, JOB_TIMEOUT_S, OFFLINE_AFTER_S, PENDING_TTL_S, POLL_CEILING_MS, POLL_POLL_MS, REDO_ACTIONS, SID_RE } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { agentConfig, loadSchedule } from './collectorsConfig.js';
-import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
@@ -55,15 +54,7 @@ export function tryParseCatalogVersion(s) {
 export async function activeCatalog() {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      ACT_SQL.ACTIVE_CATALOG_SELECT_CATALOG);
-    const rows = (r.rows || []).map((row) => ({
-      name: row[0], version: Number(row[1]),
-      script_ref: row[2] || null,
-      parameters_schema: row[3] || null,
-      lane: row[4],
-    }));
-    return rows;
+    return await actRepo.activeCatalog(conn);   // D3c3
   } finally { conn.release(); }
 }
 // Max catalog version across active rows (for the version-check comparison).
@@ -73,11 +64,7 @@ export async function activeCatalog() {
 export async function catalogStats() {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      ACT_SQL.CATALOG_STATS_SELECT_CATALOG);
-    const cnt = r.rows[0][0];
-    const mx = r.rows[0][1];
-    return { count: cnt == null ? 0 : Number(cnt), max_version: mx == null ? 0 : Number(mx) };
+    return await actRepo.catalogStats(conn);   // D3c3
   } finally { conn.release(); }
 }
 // ATOMIC CLAIM (hard rule #1): pick the next PENDING candidate (lane priority:
@@ -90,44 +77,25 @@ export async function catalogStats() {
 // already DISPATCHED/RUNNING (hard rule #4).
 export async function claimNextJob(conn, serverId) {
   // 1. is a WRITE lane job already in flight for this server?
-  const inFlight = await conn.execute(
-    ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG,
-    { sid: serverId });
-  const writeBlocked = (inFlight.rows[0][0] || 0) > 0;
+  const writeBlocked = (await actRepo.writesInFlight(conn, serverId)) > 0;   // D3c3: db/repositories/act.js
 
   // 2. pick the next candidate atomically (READ first, then created_at; skip locked)
-  let cand;
-  if (writeBlocked) {
-    // only offer READ-lane jobs right now
-    const r = await conn.execute(
-      ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG_2,
-      { sid: serverId });
-    cand = r.rows[0];
-  } else {
-    const r = await conn.execute(
-      ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG_3,
-      { sid: serverId });
-    cand = r.rows[0];
-  }
-  if (!cand) return null;
-  const jobId = cand[0];
+  //    while a WRITE is in flight, only READ-lane jobs are offered
+  const jobId = await actRepo.nextPendingJobId(conn, serverId, writeBlocked);
+  if (jobId == null) return null;
 
   // 3. claim it: flip PENDING -> DISPATCHED; row-count check for the race
-  const u = await conn.execute(
-    ACT_SQL.CLAIM_NEXT_JOB_UPDATE_RUN_LOG, { id: jobId });
-  if (u.rowsAffected !== 1) return null;  // a concurrent poll claimed it; discard
+  if ((await actRepo.markDispatched(conn, jobId)) !== 1) return null;  // a concurrent poll claimed it; discard
 
   // 4. fetch the job details to return
-  const d = await conn.execute(
-    ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG_4, { id: jobId });
-  const row = d.rows[0];
+  const job = await actRepo.claimedJob(conn, jobId);
   let params = null;
-  try { params = row[4] ? JSON.parse(row[4]) : null; } catch (_) { params = row[4]; }
+  try { params = job.paramsText ? JSON.parse(job.paramsText) : null; } catch (_) { params = job.paramsText; }
   return {
-    id: Number(row[0]),
-    action_name: row[1],
-    action_version: Number(row[2]),
-    lane: row[3],
+    id: Number(job.id),
+    action_name: job.actionName,
+    action_version: Number(job.version),
+    lane: job.lane,
     parameters: params,
   };
 }
@@ -200,10 +168,9 @@ export async function pollJobs(credential, rawSid, catalogVersion) {
 // A finished WRITE job is an event worth telling people about (reads are routine and would be noise).
 export async function notifyJobFinished(conn, jobId, status) {
   try {
-    const r = await conn.execute(
-      ACT_SQL.NOTIFY_JOB_FINISHED_SELECT_RUN_LOG, { id: jobId });
-    if (!r.rows.length || r.rows[0][1] !== 'WRITE') return;
-    const [name, , tt, tid, actor, env, label, srv, pj] = r.rows[0];
+    const j = await actRepo.jobForNotice(conn, jobId);   // D3c3
+    if (!j || j.lane !== 'WRITE') return;
+    const { name, targetType: tt, targetId: tid, actorUserId: actor, environment: env, targetLabel: label, serverId: srv, paramsText: pj } = j;
     // a dry run changes nothing and its result is shown in the dialog that asked for it — no bell entry (batch 20)
     try { if (pj && JSON.parse(pj).dry_run === true) return; } catch (_) { /* not JSON: notify as usual */ }
     await emitNotification(conn, {
@@ -226,25 +193,21 @@ export async function reportJobResult(p) {
       throw Object.assign(new Error("status must be COMPLETED or FAILED"), { status: 400 });
     // identity binding: the job's OWNING server must be THIS server (resolve the
     // owner for DATABASE-target jobs via REG_DATABASES.server_id, same as the poll).
-    const j = await conn.execute(
-      ACT_SQL.REPORT_JOB_RESULT_SELECT_RUN_LOG,
-      { id: jobId });
-    if (j.rows.length === 0)
+    const j = await actRepo.jobOwner(conn, jobId);   // D3c3
+    if (!j)
       throw Object.assign(new Error('unknown job'), { status: 404 });
-    if (Number(j.rows[0][2]) !== sid)
+    if (Number(j.ownerServerId) !== sid)
       throw Object.assign(new Error('job does not belong to this server'), { status: 400 });
     // only accept from a non-terminal state (DISPATCHED or RUNNING)
-    const curStatus = j.rows[0][0];
+    const curStatus = j.status;
     if (curStatus !== 'DISPATCHED' && curStatus !== 'RUNNING')
       throw Object.assign(new Error('job already in terminal state: ' + curStatus), { status: 400 });
 
     // output: combine output + error if present (bounded)
     let out = String(p.output != null ? p.output : '');
     if (p.error != null && p.error !== '') out += (out ? '\n' : '') + '[error] ' + p.error;
-    const u = await conn.execute(
-      ACT_SQL.REPORT_JOB_RESULT_UPDATE_RUN_LOG,
-      { st: status, out: out || null, id: jobId });
-    if (u.rowsAffected !== 1) {
+    const changed = await actRepo.finishDispatched(conn, jobId, status, out || null);
+    if (changed !== 1) {
       throw Object.assign(new Error('job already in terminal state'), { status: 400 });
     }
     await notifyJobFinished(conn, jobId, status);
@@ -263,16 +226,12 @@ export async function sweepTimedOut() {
   try {
     let ids = [];
     try {
-      ids = (await conn.execute(
-        ACT_SQL.SWEEP_TIMED_OUT_SELECT_RUN_LOG,
-        { secs: JOB_TIMEOUT_S })).rows.map((x) => Number(x[0]));
+      ids = await actRepo.overdueJobIds(conn, JOB_TIMEOUT_S);   // D3c3
     } catch (_) { ids = []; }
-    const u = await conn.execute(
-      ACT_SQL.SWEEP_TIMED_OUT_UPDATE_RUN_LOG,
-      { secs: JOB_TIMEOUT_S });
+    const n = await actRepo.markOverdueTimedOut(conn, JOB_TIMEOUT_S);
     for (const id of ids) await notifyJobFinished(conn, id, 'TIMED_OUT');
     await conn.commit();
-    return u.rowsAffected || 0;
+    return n || 0;
   } finally { conn.release(); }
 }
 // PENDING jobs that no agent claimed (server has no live agent) would otherwise sit
@@ -282,9 +241,9 @@ export async function sweepExpiredPending() {
   try {
     // PENDING_TTL_S is a module constant (not user input), so it is inlined rather than
     // bound twice - keeps to the single-use-per-placeholder convention noted in the header.
-    const u = await conn.execute(ACT_SQL.expirePendingJobs(PENDING_TTL_S));
+    const n = await actRepo.expirePending(conn, PENDING_TTL_S);   // D3c3
     await conn.commit();
-    return u.rowsAffected || 0;
+    return n || 0;
   } finally { conn.release(); }
 }
 // OFFLINE detection (design §5.3: missed-heartbeat threshold). The recovery half
@@ -392,13 +351,10 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
       if (targetType !== 'DATABASE') throw Object.assign(new Error(actionName + ' needs a database target (database_id)'), { status: 400 });
     }
     // resolve the action: active, latest version, by name
-    const a = await conn.execute(
-      ACT_SQL.TRIGGER_ACTION_SELECT_CATALOG,
-      { n: actionName });
-    if (a.rows.length === 0)
+    const action = await actRepo.latestAction(conn, actionName);   // D3c3
+    if (!action)
       throw Object.assign(new Error('unknown or inactive action: ' + actionName), { status: 404 });
-    const action = a.rows[0];
-    parameters = validateParams(action[4], parameters, actionName);
+    parameters = validateParams(action.parametersSchema, parameters, actionName);
     if (targetType === 'DATABASE' && DB_AWARE_ACTIONS.has(String(actionName).toLowerCase())) {
       // this database's own write account + connect string, from the registry (validated; not user input)
       try {
@@ -432,10 +388,8 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
 
     // WRITE-lane serialization guard at queue time too (defense in depth): reject
     // queueing a WRITE if another WRITE is already in-flight for the owner server.
-    if (action[2] === 'WRITE') {
-      const wf = await conn.execute(
-        ACT_SQL.TRIGGER_ACTION_SELECT_RUN_LOG, { sid: ownerServerId });
-      if ((wf.rows[0][0] || 0) > 0)
+    if (action.lane === 'WRITE') {
+      if ((await actRepo.writesQueuedOrRunning(conn, ownerServerId)) > 0)
         throw Object.assign(new Error('a write action is already in progress for this server'), { status: 409 });
     }
 
@@ -444,15 +398,11 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     // field not present on this box), so we omit it. triggered_by is implied by
     // actor_user_id being a real dashboard user (dashboard_manual by definition).
     // Sequence-backed ID: use RETURNING id INTO a typed OUT bind.
-    const ipp = await ipParts(conn);
-    const ins = await conn.execute(
-      ACT_SQL.insertRunLogAction(ipp),
-      { actor: (user.userId != null ? user.userId : user.id), tt: targetType, tid: targetId, aid: Number(action[0]),
-        ver: Number(action[1]), params: paramsJson, ...ipp.binds,
-        rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
-    const newId = Number(ins.outBinds.rid);
+    const cip = await runLogClientIp(conn);
+    const newId = await actRepo.queueAction(conn, { actorUserId: (user.userId != null ? user.userId : user.id), targetType, targetId,
+      actionId: action.id, version: action.version, paramsJson }, cip);
     await conn.commit();
-    return { job_id: newId, status: 'PENDING', action: actionName, action_version: Number(action[1]) };
+    return { job_id: newId, status: 'PENDING', action: actionName, action_version: action.version };
   } catch (e) {
     try { await conn.rollback(); } catch (_) {}
     throw e;
@@ -463,16 +413,7 @@ export async function listRecentJobs(limit = 50) {
   const conn = await (await getPool()).getConnection();
   try {
     // Live ACT_RUN_LOG has no created_at; STARTED_AT is when it was queued.
-    const r = await conn.execute(
-      ACT_SQL.LIST_RECENT_JOBS_SELECT_RUN_LOG,
-      { n: Number(limit) });
-    return (r.rows || []).map((row) => ({
-      id: Number(row[0]), action_name: row[1], target_type: row[2], target_id: Number(row[3]),
-      status: row[4], actor_user_id: row[5] ? Number(row[5]) : null, actor_name: row[6] || null,
-      created_at: row[7] ? new Date(row[7]).toISOString() : null,
-      dispatched_at: row[8] ? new Date(row[8]).toISOString() : null,
-      finished_at: row[9] ? new Date(row[9]).toISOString() : null,
-    }));
+    return await actRepo.recentJobs(conn, limit);   // D3c3
   } finally { conn.release(); }
 }
 // ---- Onboarding: provision accounts, verify, remove ----------------------------------------
@@ -484,13 +425,12 @@ export async function runWriteAndWait(actionName, serverId, parameters, user, wa
     const c2 = await (await getPool()).getConnection();
     let row;
     try {
-      row = (await c2.execute(ACT_SQL.WAIT_JOB_SELECT_RUN_LOG, { id: t.job_id },
-        { fetchInfo: { OUTPUT: { type: oracledb.STRING } } })).rows[0];
+      row = await actRepo.jobStatus(c2, t.job_id);   // D3c3
     } finally { c2.release(); }
-    if (row && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(row[0])) {
-      const raw = String(row[1] || ''); const cut = raw.indexOf('\n[error] ');
+    if (row && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(row.status)) {
+      const raw = String(row.output || ''); const cut = raw.indexOf('\n[error] ');
       let data = null; try { data = JSON.parse((cut >= 0 ? raw.slice(0, cut) : raw).trim().split('\n').pop() || 'null'); } catch (_) {}
-      return { job_id: t.job_id, status: row[0], data, raw: raw.slice(0, 600) };
+      return { job_id: t.job_id, status: row.status, data, raw: raw.slice(0, 600) };
     }
     await sleep(700);
   }
@@ -502,21 +442,21 @@ export async function getJob(jobId, user) {
   if (!Number.isInteger(id) || id <= 0) throw httpErr('invalid job id', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      ACT_SQL.GET_JOB_SELECT_RUN_LOG, { id }, { fetchInfo: { OUTPUT: { type: oracledb.STRING } } });
-    if (!r.rows.length) throw httpErr('unknown job', 404);
-    const row = r.rows[0];
-    if (!envScoped(user, row[6])) throw httpErr('not scoped to this environment', 403);
+    const job = await actRepo.jobForViewer(conn, id);   // D3c3
+    if (!job) throw httpErr('unknown job', 404);
+    if (!envScoped(user, job.environment)) throw httpErr('not scoped to this environment', 403);
     const perms = user.perms || [];
-    const mayRead = row[2] === 'READ' || perms.includes('run.actions') || perms.includes('view.audit');
-    const out = mayRead && row[4] ? String(row[4]).slice(0, 20000) : null;
-    return { id: Number(row[0]), action_name: row[1], lane: row[2], status: row[3],
-             finished: ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(row[3]), output: out };
+    const mayRead = job.lane === 'READ' || perms.includes('run.actions') || perms.includes('view.audit');
+    const out = mayRead && job.output ? String(job.output).slice(0, 20000) : null;
+    return { id: Number(job.id), action_name: job.actionName, lane: job.lane, status: job.status,
+             finished: ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(job.status), output: out };
   } finally { conn.release(); }
 }
 // Batch 19: where an action was requested from. Only used once migration 026 has added ACT_RUN_LOG.CLIENT_IP.
-export async function ipParts(conn) {
+// Returns the caller's address for a new ACT_RUN_LOG row, or null (no address, or no CLIENT_IP column yet).
+// Batch 56 (D3c3): was ipParts(), which returned the SQL fragments; db/repositories/act.js builds those now.
+export async function runLogClientIp(conn) {
   const ip = currentCtx().ip;
-  if (!ip || !(await runLogHasIp(conn))) return ACT_SQL.runLogIpParts(null);   // D3c2: the SQL fragments live in the catalogue
-  return ACT_SQL.runLogIpParts(ip);
+  if (!ip || !(await runLogHasIp(conn))) return null;
+  return ip;
 }

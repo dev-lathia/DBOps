@@ -1,10 +1,11 @@
 // test/fakeConn.mjs — a stand-in for an oracledb connection, for repository unit tests (code reform D3c3, Batch 52).
 // fakeConn(answer): answer(sql, binds) returns what execute() should return ({ rows, rowsAffected, … }) or throws.
-// The default answer is "no rows". Every execute() is recorded in conn.calls as { sql, binds }.
+// The default answer is "no rows". Every execute() is recorded in conn.calls as { sql, binds } (plus opts when the
+// caller passed execute options, e.g. fetchInfo — Batch 56).
 // Nothing here touches a database: repositories only ever see this object.
 export function fakeConn(answer = () => ({ rows: [] })) {
   const calls = [];
-  const exec = async (sql, binds) => { calls.push({ sql, binds }); const r = await answer(sql, binds); return { rows: [], rowsAffected: 0, ...r }; };
+  const exec = async (sql, binds, opts) => { calls.push(opts === undefined ? { sql, binds } : { sql, binds, opts }); const r = await answer(sql, binds); return { rows: [], rowsAffected: 0, ...r }; };
   return {
     calls,
     execute: exec,

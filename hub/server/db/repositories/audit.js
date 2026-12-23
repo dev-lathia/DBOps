@@ -1,6 +1,6 @@
 // db/repositories/audit.js — the audit trail's own table AUDIT_EVENTS (insert-only, migration 026), plus the dictionary
 // check "does ACT_RUN_LOG have CLIENT_IP yet". The job side of the timeline (ACT_RUN_LOG) is in db/repositories/act.js
-// once that slice is done; until then audit.js reads it through db/sql/act.js.
+// (Batch 56).
 // Code reform D3c3 (Batch 53). A repository function takes an open connection, runs its catalogue statement(s), and turns
 // rows into plain objects (and objects into binds, cut to the column sizes). It does NOT open, commit or release
 // connections, and it does not decide what a missing table means: errors go back to the caller.
