@@ -11,6 +11,7 @@ import { SectionCard } from '../../design/components/card';
 import { LiveErr, LiveSpinner } from '../../design/components/core';
 import { useToast } from '../../design/components/toast';
 import { fmtDateTime } from '../../lib/format';
+import { ChoiceChips, PickChips, Select } from '../../design/components/forms';
 
 const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const pad = (n) => String(n).padStart(2, '0');
@@ -100,21 +101,21 @@ function PlanForm({ c, servers, onClose, onSaved }) {
       <button disabled={busy} onClick={save} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>{busy ? 'Saving…' : 'Save'}</button></div>}>
       <div className="p-5 flex flex-col gap-3 text-xs">
         <div className="flex items-center gap-2">{lbl('For')}
-          <select value={f.scope_type} onChange={(e) => set('scope_type', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel}><option value="DATABASE">a database</option><option value="SERVER">a server (all its databases)</option><option value="ENVIRONMENT">a whole environment</option></select>
-          {f.scope_type === 'DATABASE' && <select value={f.scope_id} onChange={(e) => set('scope_id', e.target.value)} className="focusable px-2 py-1.5 rounded-md flex-1" style={sel}><option value="">choose…</option>{dbs.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</select>}
-          {f.scope_type === 'SERVER' && <select value={f.scope_id} onChange={(e) => set('scope_id', e.target.value)} className="focusable px-2 py-1.5 rounded-md flex-1" style={sel}><option value="">choose…</option>{(servers || []).map((s) => <option key={s.id} value={s.id}>{s.hostname}</option>)}</select>}
-          {f.scope_type === 'ENVIRONMENT' && <select value={f.environment} onChange={(e) => set('environment', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel}>{['PROD', 'TEST', 'DEV', 'RND'].map((x) => <option key={x}>{x}</option>)}</select>}
+          <Select value={f.scope_type} onChange={(e) => set('scope_type', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel}><option value="DATABASE">a database</option><option value="SERVER">a server (all its databases)</option><option value="ENVIRONMENT">a whole environment</option></Select>
+          {f.scope_type === 'DATABASE' && <Select value={f.scope_id} onChange={(e) => set('scope_id', e.target.value)} className="focusable px-2 py-1.5 rounded-md flex-1" style={sel}><option value="">choose…</option>{dbs.map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}</Select>}
+          {f.scope_type === 'SERVER' && <Select value={f.scope_id} onChange={(e) => set('scope_id', e.target.value)} className="focusable px-2 py-1.5 rounded-md flex-1" style={sel}><option value="">choose…</option>{(servers || []).map((s) => <option key={s.id} value={s.id}>{s.hostname}</option>)}</Select>}
+          {f.scope_type === 'ENVIRONMENT' && <Select value={f.environment} onChange={(e) => set('environment', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel}>{['PROD', 'TEST', 'DEV', 'RND'].map((x) => <option key={x}>{x}</option>)}</Select>}
         </div>
         <div className="flex items-center gap-2">{lbl('Why')}<input value={f.reason} onChange={(e) => set('reason', e.target.value)} placeholder="e.g. July RU patch (19.28)" className="focusable px-2.5 py-1.5 rounded-md flex-1" style={sel} /></div>
         <div className="flex items-center gap-2">{lbl('From / to')}<input type="datetime-local" value={f.starts_at} onChange={(e) => set('starts_at', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel} /><span>–</span><input type="datetime-local" value={f.ends_at} onChange={(e) => set('ends_at', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel} /></div>
         <div className="flex items-center gap-2 flex-wrap">{lbl('Repeat')}
-          <select value={f.recur} onChange={(e) => set('recur', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel}><option value="NONE">no</option><option value="DAILY">every day</option><option value="WEEKLY">every week on…</option></select>
-          {f.recur === 'WEEKLY' && DAYS.map((d) => <label key={d} className="flex items-center gap-1"><input type="checkbox" checked={f.days.includes(d)} onChange={(e) => set('days', e.target.checked ? [...f.days, d] : f.days.filter((x) => x !== d))} />{d}</label>)}
+          <Select value={f.recur} onChange={(e) => set('recur', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel}><option value="NONE">no</option><option value="DAILY">every day</option><option value="WEEKLY">every week on…</option></Select>
+          {f.recur === 'WEEKLY' && <ChoiceChips c={c} value={f.days} onChange={(v) => set('days', DAYS.filter((d) => v.includes(d)))} ariaLabel="Days of the week" options={DAYS.map((d) => [d, d.charAt(0) + d.slice(1).toLowerCase()])} />}
           {f.recur !== 'NONE' && <>{lbl('until (optional)')}<input type="date" value={f.recur_until} onChange={(e) => set('recur_until', e.target.value)} className="focusable px-2 py-1.5 rounded-md" style={sel} /></>}
         </div>
         <div className="flex items-center gap-3">{lbl('Status')}
-          <label className="flex items-center gap-1"><input type="radio" checked={f.status === 'CONFIRMED'} onChange={() => set('status', 'CONFIRMED')} />Confirmed (alerts in it are "in maintenance")</label>
-          <label className="flex items-center gap-1"><input type="radio" checked={f.status === 'TENTATIVE'} onChange={() => set('status', 'TENTATIVE')} />Tentative (only a proposal; confirm later)</label>
+          <PickChips c={c} value={f.status} onChange={(v) => set('status', v)} ariaLabel="Status" options={[['CONFIRMED', 'Confirmed'], ['TENTATIVE', 'Tentative']]} />
+          <span className="text-[11px]" style={{ color: c.textTertiary }}>{f.status === 'TENTATIVE' ? 'Only a proposal; confirm it later.' : 'Alerts inside it are "in maintenance".'}</span>
         </div>
       </div>
     </SectionCard>
@@ -151,7 +152,7 @@ export function MaintenanceBar({ c, scope, id, canManage }) {
         {active ? <button onClick={end} className="focusable px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>End now</button>
           : open ? <>{[30, 60, 120, 240].map((m) => <button key={m} onClick={() => start(m)} className="focusable px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>{m >= 60 ? m / 60 + ' h' : m + ' min'}</button>)}<button onClick={() => setOpen(false)} className="focusable px-2 py-1" style={{ color: c.textTertiary }}>×</button>
             {/* Batch 78: the same from a patch script on the server (agent 1.30.0) */}
-            <span className="mono text-[10.5px] px-2 py-1 rounded-md" title="Run on the server as the agent's user (normally oracle); the agent folder is shown on the server's page" style={{ color: c.textTertiary, border: `1px dashed ${c.hairline}` }}>or in a script: &lt;agent&gt;/scripts/dbops_maint.py start {scope === 'SERVER' ? '--server' : '--db NAME'} --for 2h --reason "OS patch"</span></>
+            <span className="mono text-[10.5px] px-2 py-1 rounded-md" data-tip="Run on the server as the agent's user (normally oracle); the agent folder is shown on the server's page" style={{ color: c.textTertiary, border: `1px dashed ${c.hairline}` }}>or in a script: &lt;agent&gt;/scripts/dbops_maint.py start {scope === 'SERVER' ? '--server' : '--db NAME'} --for 2h --reason "OS patch"</span></>
             : <button onClick={() => setOpen(true)} className="focusable px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>Start maintenance now</button>}
       </span>}
     </div>

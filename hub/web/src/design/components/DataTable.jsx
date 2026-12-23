@@ -3,6 +3,7 @@
 import { hexToRgba } from '../tokens';
 import { Fragment, cloneElement, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from './forms';
 import { ArrowDown, ArrowUp, Filter } from 'lucide-react';
 
 // ---- Objects tab (live DBA_OBJECTS) ----
@@ -44,7 +45,8 @@ export function FilterPopover({ c, col, rows, filt, sort, anchor, onSort, onChan
       </div>
       {all.length > 8 && <input value={vq} onChange={(e) => setVq(e.target.value)} placeholder="Find a value…" className="focusable px-2.5 py-1 rounded-md" style={{ ...btn }} />}
       <div style={{ maxHeight: 190, overflowY: 'auto' }} className="flex flex-col">
-        {shownVals.map(([v, n]) => (<label key={v} className="flex items-center gap-2 px-1 py-0.5 rounded row-hover cursor-pointer"><input type="checkbox" checked={isOn(v)} onChange={() => toggle(v)} style={{ accentColor: c.signal }} /><span className="truncate flex-1 mono">{v}</span><span style={{ color: c.textTertiary }}>{n}</span></label>))}
+        {shownVals.map(([v, n]) => (<div key={v} className="px-1 py-0.5 rounded row-hover"><Check c={c} size={14} grow className="w-full" checked={isOn(v)} onChange={() => toggle(v)}
+          label={<span className="flex items-center gap-2 text-xs"><span className="truncate flex-1 mono">{v}</span><span style={{ color: c.textTertiary }}>{n}</span></span>} /></div>))}
         {all.length > shownVals.length && !vq && <span className="px-1 py-1" style={{ color: c.textTertiary }}>…and {all.length - shownVals.length} more — type above to narrow</span>}
       </div>
       <div className="flex justify-between pt-1" style={{ borderTop: `1px solid ${c.hairline}` }}>
@@ -73,8 +75,8 @@ function ColumnMenu({ c, cols, hidden, onToggle, onReset, onClose, anchor }) {
     <div ref={ref} className="fixed z-[70] rounded-lg shadow-xl p-3 flex flex-col gap-1 text-xs" style={{ left, top, width: 220, maxHeight: 300, overflowY: 'auto', backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
       <p className="eyebrow mb-1" style={{ color: c.textTertiary }}>Columns</p>
       {cols.map((col) => { const on = !hidden.includes(col.key); const last = on && visible <= 1; return (
-        <label key={col.key} className="flex items-center gap-2 px-1 py-0.5 rounded row-hover cursor-pointer" style={{ opacity: last ? 0.5 : 1 }}>
-          <input type="checkbox" checked={on} disabled={last} onChange={() => onToggle(col.key)} style={{ accentColor: c.signal }} /><span className="truncate">{col.label || col.key}</span></label>); })}
+        <div key={col.key} className="px-1 py-0.5 rounded row-hover">
+          <Check c={c} size={14} grow className="w-full" checked={on} disabled={last} onChange={() => onToggle(col.key)} label={<span className="block truncate text-xs">{col.label || col.key}</span>} /></div>); })}
       <button onClick={onReset} className="focusable underline self-start mt-1" style={{ color: c.textTertiary }}>Show all</button>
     </div>, document.body);
 }
@@ -128,17 +130,17 @@ export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows m
       {toolbar && total > 0 && (
         <div className="flex items-center justify-end gap-3 px-5 pt-1.5 pb-1 text-[11px]" style={{ color: c.textTertiary }}>
           <span className="mono">{shown.length === total ? total + (total === 1 ? ' row' : ' rows') : shown.length + ' of ' + total + ' rows'}</span>
-          {canHide && <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setColMenu(colMenu ? null : { x: r.right, y: r.bottom }); }} className="focusable inline-flex items-center gap-1" title="Choose columns" style={{ color: hid.length ? c.signal : c.textTertiary }}>Columns{hid.length ? ' (' + (cols.length - hid.length) + '/' + cols.length + ')' : ''}</button>}
-          <button onClick={() => updPref({ dense: !dense })} className="focusable inline-flex items-center gap-1" title={dense ? 'Comfortable rows' : 'Compact rows'} style={{ color: dense ? c.signal : c.textTertiary }}>{dense ? 'Compact rows' : 'Comfortable rows'}</button>
+          {canHide && <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setColMenu(colMenu ? null : { x: r.right, y: r.bottom }); }} className="focusable inline-flex items-center gap-1" data-tip="Choose columns" style={{ color: hid.length ? c.signal : c.textTertiary }}>Columns{hid.length ? ' (' + (cols.length - hid.length) + '/' + cols.length + ')' : ''}</button>}
+          <button onClick={() => updPref({ dense: !dense })} className="focusable inline-flex items-center gap-1" data-tip={dense ? 'Comfortable rows' : 'Compact rows'} style={{ color: dense ? c.signal : c.textTertiary }}>{dense ? 'Compact rows' : 'Comfortable rows'}</button>
         </div>)}
       <div className="overflow-x-auto"><table className={'w-full text-sm' + (dense ? ' dt-compact' : '')}>
-        <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{sr && <th className="font-normal text-xs text-right" style={{ width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }} title="Row number">#</th>}{vcols.map((col) => {
+        <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{sr && <th className="font-normal text-xs text-right" style={{ width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }} data-tip="Row number">#</th>}{vcols.map((col) => {
           const sorted = sort && sort.key === col.key ? sort.dir : null; const filtered = !!(filters[col.key] && (filters[col.key].text || filters[col.key].set));
           if (col.plain) return <th key={col.key} className={'text-left font-normal text-xs ' + thClass}>{col.label}</th>;
           return (<th key={col.key} className={'font-normal text-xs ' + thClass + (col.type === 'num' ? ' text-right' : ' text-left')} style={{ whiteSpace: 'nowrap' }}>
             <span className="inline-flex items-center gap-1">
-              <button onClick={() => cycle(col.key)} className="focusable inline-flex items-center gap-1" title="Click to sort" style={{ color: sorted ? c.textPrimary : c.textTertiary }}>{col.label}{sorted === 'asc' && <ArrowUp size={11} />}{sorted === 'desc' && <ArrowDown size={11} />}</button>
-              <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPop(pop && pop.key === col.key ? null : { key: col.key, x: r.left, y: r.bottom }); }} className="focusable rounded p-0.5" title="Filter" style={{ color: filtered ? c.signal : c.textTertiary, backgroundColor: filtered ? hexToRgba(c.signal, 0.15) : 'transparent' }}><Filter size={11} /></button>
+              <button onClick={() => cycle(col.key)} className="focusable inline-flex items-center gap-1" data-tip="Click to sort" style={{ color: sorted ? c.textPrimary : c.textTertiary }}>{col.label}{sorted === 'asc' && <ArrowUp size={11} />}{sorted === 'desc' && <ArrowDown size={11} />}</button>
+              <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPop(pop && pop.key === col.key ? null : { key: col.key, x: r.left, y: r.bottom }); }} className="focusable rounded p-0.5" data-tip="Filter" aria-label="Filter" style={{ color: filtered ? c.signal : c.textTertiary, backgroundColor: filtered ? hexToRgba(c.signal, 0.15) : 'transparent' }}><Filter size={11} /></button>
             </span></th>);
         })}</tr></thead>
         <tbody>

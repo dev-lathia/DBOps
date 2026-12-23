@@ -1,6 +1,7 @@
 // design/components/core.jsx — moved verbatim from OpsDashboard.jsx (Batch 43, code reform D1a). Only `export` was added.
 // The small Quiet Signal kit: dots, bars, chips, tiles, fields, modal, empty / loading / error states, confirmations.
 import { Loading } from './motion';
+import { Check } from './forms';
 import { AlertTriangle, Database, Info, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { envLabel } from '../../lib/constants';
@@ -13,7 +14,7 @@ export function StatusDot({ status, c, size = 8 }) {
   const healthy = k === 'ok' || k === 'open' || k === 'online' || k === 'active';
   const abnormal = color === c.crit || color === c.warn;
   if (!healthy && !abnormal)      // unknown / no data: a hollow ring, so it can never be mistaken for "all good"
-    return <span className="inline-flex rounded-full" style={{ height: size, width: size, border: `1.5px solid ${c.textTertiary}`, opacity: 0.8 }} title="no data" />;
+    return <span className="inline-flex rounded-full" style={{ height: size, width: size, border: `1.5px solid ${c.textTertiary}`, opacity: 0.8 }} data-tip="no data" />;
   return (<span className="relative inline-flex" style={{ height: size, width: size }}>{abnormal && <span className="absolute inset-0 rounded-full" style={{ backgroundColor: hexToRgba(color, 0.4), animation: 'pulse-ring 1.6s ease-out infinite' }} />}<span className="relative rounded-full" style={{ backgroundColor: color, height: size, width: size, opacity: healthy ? 0.85 : 1 }} /></span>);
 }
 export function Bar1({ pct, c, color }) {
@@ -27,7 +28,7 @@ export function Toggle({ on, onClick, c }) {
 // so every figure can be traced. Plain text; hover or keyboard focus shows it.
 export function SourceInfo({ c, text }) {
   if (!text) return null;
-  return (<span tabIndex={0} role="note" aria-label={'Source: ' + text} title={text} className="focusable inline-flex items-center align-middle ml-1.5 rounded cursor-help" style={{ color: c.textTertiary }}><Info size={12} /></span>);
+  return (<span tabIndex={0} role="note" aria-label={'Source: ' + text} data-tip={text} className="focusable inline-flex items-center align-middle ml-1.5 rounded cursor-help" style={{ color: c.textTertiary }}><Info size={12} /></span>);
 }
 export function Field({ c, label, hint, children }) {
   return (<div><label className="text-xs font-medium block mb-1" style={{ color: c.textSecondary }}>{label}</label>{children}{hint && <p className="text-[10px] mt-1 leading-snug" style={{ color: c.textTertiary }}>{hint}</p>}</div>);
@@ -38,7 +39,7 @@ export function Modal({ open, onClose, title, children, width = 560, c }) {
   return (
     <div className="overlay fixed inset-0 z-50 flex items-center justify-center px-4" style={{ backgroundColor: 'rgba(5,7,9,0.55)' }} onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} onClick={(e) => e.stopPropagation()} className="pop-in w-full rounded-2xl overflow-hidden max-h-[85vh] overflow-y-auto" style={{ maxWidth: width, backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>
-        <div className="flex items-center justify-between px-5 py-4 sticky top-0 z-[1]" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-[15px] font-semibold tracking-tight">{title}</h2><button onClick={onClose} aria-label="Close" title="Close" className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
+        <div className="flex items-center justify-between px-5 py-4 sticky top-0 z-[1]" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-[15px] font-semibold tracking-tight">{title}</h2><button onClick={onClose} aria-label="Close" data-tip="Close" className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
         {children}
       </div>
     </div>
@@ -60,7 +61,7 @@ export function KpiTile({ c, label, value, sub, tone, onClick }) {
 }
 export function EnvChip({ c, env }) {
   const hue = envHue(c, env);
-  return <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap" title={String(env || '').toUpperCase()} style={{ color: c.textSecondary, backgroundColor: c.raised }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: hue }} />{envLabel(env)}</span>;
+  return <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap" data-tip={String(env || '').toUpperCase()} style={{ color: c.textSecondary, backgroundColor: c.raised }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: hue }} />{envLabel(env)}</span>;
 }
 export function ToneChip({ c, tone, children }) {
   const col = tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : tone === 'ok' ? c.ok : tone === 'info' ? c.info : c.textTertiary;
@@ -75,7 +76,7 @@ export function SegBar({ c, items }) {
 export function SplitBar({ c, parts }) {   // [{ v, color, label }]
   const tot = parts.reduce((a, p) => a + p.v, 0);
   if (!tot) return <div className="h-1.5 rounded-full" style={{ backgroundColor: hexToRgba(c.ok, 0.35) }} />;
-  return <div className="flex gap-[2px] h-1.5">{parts.filter((p) => p.v > 0).map((p, i) => <span key={i} title={p.label} className="rounded-full" style={{ flexGrow: p.v, flexBasis: 0, minWidth: 4, backgroundColor: p.color }} />)}</div>;
+  return <div className="flex gap-[2px] h-1.5">{parts.filter((p) => p.v > 0).map((p, i) => <span key={i} data-tip={p.label} className="rounded-full" style={{ flexGrow: p.v, flexBasis: 0, minWidth: 4, backgroundColor: p.color }} />)}</div>;
 }
 export function KpiCard({ c, label, icon: Icon, value, unit, foot, viz, onClick, tone }) {
   const edge = tone === 'crit' ? hexToRgba(c.crit, 0.45) : tone === 'warn' ? hexToRgba(c.warn, 0.4) : c.hairline;
@@ -135,7 +136,7 @@ export function DataAgeBadge({ c, live, at, title }) {
   const t = live ? p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) : p(d.getHours()) + ':' + p(d.getMinutes());
   const tip = title || (live ? 'Live: read from the server just now, on request' : 'Stored: collected data, read from the DBOps database');
   return (
-    <span title={tip} className="inline-flex items-center gap-1.5 text-[11px] mono whitespace-nowrap" style={{ color: live ? c.signal : c.textTertiary }}>
+    <span data-tip={tip} className="inline-flex items-center gap-1.5 text-[11px] mono whitespace-nowrap" style={{ color: live ? c.signal : c.textTertiary }}>
       {live && <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: c.signal, boxShadow: `0 0 6px ${hexToRgba(c.signal, 0.8)}` }} />}
       {live ? 'Live · ' + t : 'as of ' + t}
     </span>
@@ -172,10 +173,10 @@ export function WarnNote({ c, list }) {
 // Extra confirmation for PRODUCTION targets (decision 2026-10-25: same functionality everywhere, a deliberate human step on PROD).
 export function ProdAck({ c, checked, onChange, what }) {
   return (
-    <label className="flex items-start gap-2 text-xs px-3 py-2 rounded-md cursor-pointer" style={{ backgroundColor: hexToRgba(c.crit, 0.08), border: `1px solid ${hexToRgba(c.crit, 0.35)}`, color: c.textPrimary }}>
-      <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} style={{ accentColor: c.crit, marginTop: 2 }} />
-      <span><span className="font-semibold" style={{ color: c.crit }}>PRODUCTION.</span> I understand {what || 'this change'} takes effect immediately on a live system and I have checked it.</span>
-    </label>);
+    <div className="px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.08), border: `1px solid ${hexToRgba(c.crit, 0.35)}` }}>
+      <Check c={c} tone="crit" checked={!!checked} onChange={onChange} grow
+        label={<span className="text-xs"><span className="font-semibold" style={{ color: c.crit }}>PRODUCTION.</span> I understand {what || 'this change'} takes effect immediately on a live system and I have checked it.</span>} />
+    </div>);
 }
 export function ConfirmDialog({ c, open, title, message, confirmLabel = 'Confirm', danger = true, busy, onConfirm, onCancel, prod = null }) {
   const [ack, setAck] = useState(false); const [typed, setTyped] = useState('');

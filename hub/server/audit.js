@@ -96,6 +96,7 @@ const ROUTES = [
   { m: 'PUT', re: /^\/api\/admin\/notify\/destinations\/\d+$/, cat: 'SETTINGS', action: 'notify_destination_changed', label: (b) => b && b.name, fields: ['name', 'header_name', 'active'] },
   { m: 'DELETE', re: /^\/api\/admin\/notify\/destinations\/\d+$/, cat: 'SETTINGS', action: 'notify_destination_removed', fields: [] },
   { m: 'POST', re: /^\/api\/admin\/notify\/(destinations\/\d+\/test|test-email)$/, cat: 'SETTINGS', action: 'notify_test_sent', fields: ['to'] },
+  { m: 'POST', re: /^\/api\/admin\/notify\/reach-test$/, cat: 'SETTINGS', action: 'notify_reach_test_sent', fields: ['channel', 'dest_id', 'to'] },   // Batch 82
   { m: 'POST', re: /^\/api\/admin\/notify\/groups$/, cat: 'SETTINGS', action: 'notify_group_added', label: (b) => b && b.name, fields: ['name', 'note', 'emails', 'dest_ids'] },
   { m: 'PUT', re: /^\/api\/admin\/notify\/groups\/\d+$/, cat: 'SETTINGS', action: 'notify_group_changed', label: (b) => b && b.name, fields: ['name', 'note', 'emails', 'dest_ids'] },
   { m: 'DELETE', re: /^\/api\/admin\/notify\/groups\/\d+$/, cat: 'SETTINGS', action: 'notify_group_removed', fields: [] },

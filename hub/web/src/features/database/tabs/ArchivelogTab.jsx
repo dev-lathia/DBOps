@@ -12,6 +12,7 @@ import { DataTable } from '../../../design/components/DataTable';
 import { MapHeaderButton, StaticMapModal, archivelogFlowTree } from '../../maps/relations';
 import { FindingList, hourCells } from '../shared';
 import { PillBtn, REDO_ACTION_SPECS, RedoActionModal, SwitchChart } from './RedoTab';
+import { Select } from '../../../design/components/forms';
 
 // FRA / archive trend from the history the ONE collector writes (MET_ARCH_RAW). Alerts and the status dot read the same
 // CUR_ARCH_STATUS row, so this chart's latest point, the alert and the dot always agree.
@@ -28,7 +29,7 @@ export function ArchTrend({ c, dbId, refreshKey }) {
   const axis = { fontSize: 10, fill: c.textTertiary };
   const tip = { backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 11, color: c.textPrimary };
   return (
-    <SectionCard c={c} title="Trend (collected every cycle)" action={<select value={days} onChange={(e) => setDays(Number(e.target.value))} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="Trend range"><option value={1}>Last 24 h</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={180}>Last 180 days (6 months)</option></select>}>
+    <SectionCard c={c} title="Trend (collected every cycle)" action={<Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="Trend range"><option value={1}>Last 24 h</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={180}>Last 180 days (6 months)</option></Select>}>
       {err ? <p className="p-5 text-xs" style={{ color: c.crit }}>{err}</p>
         : !res ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Loading…</p>
         : res.missing ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>History is not available yet — it needs migration 029 on the hub database and agent 1.9.0 on this server.</p>

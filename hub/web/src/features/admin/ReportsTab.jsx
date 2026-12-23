@@ -57,7 +57,7 @@ function SendStrip({ c, kind, f, on }) {
   return (
     <div aria-label="The next two weeks" className="flex gap-1">{days.map((x, i) => {
       const hot = x.sends && on; const first = next[0] && x.date.toDateString() === next[0].toDateString();
-      return (<div key={i} className="flex flex-col items-center gap-1" style={{ flex: 1, minWidth: 0 }} title={x.sends ? 'Sends ' + when(new Date(x.date.getFullYear(), x.date.getMonth(), x.date.getDate(), ...f.at.split(':').map(Number))) : ''}>
+      return (<div key={i} className="flex flex-col items-center gap-1" style={{ flex: 1, minWidth: 0 }} data-tip={x.sends ? 'Sends ' + when(new Date(x.date.getFullYear(), x.date.getMonth(), x.date.getDate(), ...f.at.split(':').map(Number))) : ''}>
         <span className="text-[9px] uppercase" style={{ color: x.today ? c.textPrimary : c.textTertiary }}>{DAYS[x.date.getDay()].slice(0, 2)}</span>
         <span className="mono text-[11px] inline-flex items-center justify-center rounded-md" style={{ width: '100%', maxWidth: 30, height: 26,
           backgroundColor: hot ? (first ? c.signal : hexToRgba(c.signal, 0.16)) : c.raised, color: hot && first ? c.onSignal : x.sends ? c.textPrimary : c.textTertiary,
@@ -99,7 +99,7 @@ function ReportCard({ c, d, rep, onSaved }) {
         </div>
         <span className="flex items-center gap-2.5 shrink-0 pt-1">
           {f.on && next ? <ToneChip c={c} tone="ok">next {when(next)}</ToneChip> : <ToneChip c={c} tone="none">off</ToneChip>}
-          <span title={canOn ? '' : 'Choose at least one group first'}><Toggle c={c} on={f.on} onClick={() => { if (!f.on && !canOn) { toast.err('Choose at least one group first'); return; } const x = { ...f, on: !f.on }; setF(x); save(x, x.on ? rep.label + ' switched on' : rep.label + ' switched off'); }} /></span>
+          <span data-tip={canOn ? '' : 'Choose at least one group first'}><Toggle c={c} on={f.on} onClick={() => { if (!f.on && !canOn) { toast.err('Choose at least one group first'); return; } const x = { ...f, on: !f.on }; setF(x); save(x, x.on ? rep.label + ' switched on' : rep.label + ' switched off'); }} /></span>
         </span>
       </header>
       <div className="p-5 grid gap-6" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>

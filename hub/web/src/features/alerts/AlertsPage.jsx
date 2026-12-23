@@ -82,11 +82,11 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false, can
             <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Resolved', 'Where', 'What', 'Worst', 'Lasted', ''].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
               <tbody>{resolved.map((r) => (
                 <tr key={r.id} onClick={() => setOpenId(r.id)} className="row-hover" style={{ borderTop: `1px solid ${c.hairline}`, cursor: 'pointer' }}>
-                  <td className="px-5 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }} title={fmtSince(r.resolved_at)}>{ago(r.resolved_at)}</td>
+                  <td className="px-5 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }} data-tip={fmtSince(r.resolved_at)}>{ago(r.resolved_at)}</td>
                   <td className="px-5 py-2.5 mono text-xs">{dbLabel({ name: r.source, host: r.host })}{r.env && <span className="text-[10px] ml-2 px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>{r.env}</span>}</td>
                   <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary, wordBreak: 'break-word' }}>{r.msg}</td>
                   <td className="px-5 py-2.5 text-xs" style={{ color: r.peak_sev === 'crit' ? c.crit : r.peak_sev === 'warn' ? c.warn : c.textTertiary }}>{sevLabel[r.peak_sev] || r.peak_sev}</td>
-                  <td className="px-5 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }} title={`from ${fmtSince(r.first_seen)} to ${fmtSince(r.resolved_at)}`}>{lasted(r.first_seen, r.resolved_at)}</td>
+                  <td className="px-5 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }} data-tip={`from ${fmtSince(r.first_seen)} to ${fmtSince(r.resolved_at)}`}>{lasted(r.first_seen, r.resolved_at)}</td>
                   <td className="px-5 py-2.5 text-[11px]" style={{ color: c.textTertiary }}>{r.resolve_note === 'target_removed' ? 'target removed' : r.resolve_note === 'expired' ? 'expired, not reviewed' : r.resolve_note === 'closed' ? 'closed by a person' : 'cleared'}{r.reopen_count > 0 ? ` · came back ${r.reopen_count}×` : ''}</td>
                 </tr>))}</tbody></table>)}
         </SectionCard>)}

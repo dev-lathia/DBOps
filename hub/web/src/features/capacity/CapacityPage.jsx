@@ -56,7 +56,7 @@ export function CapacityTable({ c, rows, showDb = false, onNavigateDb }) {
               <td className="px-5 py-2.5 text-right mono" style={{ color: c.textSecondary }}>{growth != null ? (growth > 0 ? '+' : '') + growth.toFixed(3) : '—'}</td>
               <td className="px-5 py-2.5 text-right">
                 {insufficient ? (
-                  <span className="text-xs mono" title={"Only " + t.history_days + " of 7 days of history — prediction unavailable"} style={{ color: c.textTertiary }}>{t.history_days}/7d hist.</span>
+                  <span className="text-xs mono" data-tip={"Only " + t.history_days + " of 7 days of history — prediction unavailable"} style={{ color: c.textTertiary }}>{t.history_days}/7d hist.</span>
                 ) : (
                   <span className="text-xs mono" style={{ color: tone.color, fontWeight: 500 }}>{tone.label}</span>
                 )}
@@ -107,7 +107,7 @@ export function CapacityPage({ c, servers, onNavigate }) {
               </div>
             ))}
           </div>
-          <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, color: c.textSecondary }} title="Refresh">
+          <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, color: c.textSecondary }}>
             <RefreshMark size={13} /> Refresh
           </button>
         </div>

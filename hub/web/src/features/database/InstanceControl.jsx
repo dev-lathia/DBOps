@@ -63,8 +63,8 @@ export function InstanceControlCard({ c, db, info, canRun, canMaint, isAdmin, on
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {next.map((op) => { const I = STEP_ICON[op]; return (
-            <button key={op} type="button" disabled={!!why} onClick={() => setDlg(op)} title={why || command(op)} className="focusable inline-flex items-center gap-1.5 text-xs font-medium px-3.5 h-8 rounded-lg" style={btn(c, 'signal', !why)}><I size={14} />{labelOf(op)}</button>); })}
-          {canStop && <button type="button" disabled={!!why} onClick={() => setDlg('shutdown')} title={why || 'Choose how to shut down'} className="focusable inline-flex items-center gap-1.5 text-xs font-medium px-3.5 h-8 rounded-lg" style={btn(c, 'ghost-crit', !why)}><PowerOff size={14} />Shut down…</button>}
+            <button key={op} type="button" disabled={!!why} onClick={() => setDlg(op)} data-tip={why || command(op)} aria-label={why || command(op)} className="focusable inline-flex items-center gap-1.5 text-xs font-medium px-3.5 h-8 rounded-lg" style={btn(c, 'signal', !why)}><I size={14} />{labelOf(op)}</button>); })}
+          {canStop && <button type="button" disabled={!!why} onClick={() => setDlg('shutdown')} data-tip={why || 'Choose how to shut down'} className="focusable inline-flex items-center gap-1.5 text-xs font-medium px-3.5 h-8 rounded-lg" style={btn(c, 'ghost-crit', !why)}><PowerOff size={14} />Shut down…</button>}
         </div>
       </div>
       <div className="px-5 pt-3 pb-4"><InstanceLadder c={c} phase={phase} standby={standby} /></div>

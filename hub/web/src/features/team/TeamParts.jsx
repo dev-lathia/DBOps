@@ -28,7 +28,7 @@ export function LevelTag({ c, level }) {
 export function ViewLink({ c, view, ok, onOpen }) {
   if (!view) return null;
   if (ok === false) return (
-    <span className="inline-flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, backgroundColor: c.raised, border: `1px solid ${c.hairline}` }} title="Your role does not include this environment">
+    <span className="inline-flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, backgroundColor: c.raised, border: `1px solid ${c.hairline}` }} data-tip="Your role does not include this environment">
       <Lock size={11} /> {view.label} · no access</span>);
   return (
     <button type="button" onClick={() => onOpen && onOpen(view)} className="focusable inline-flex items-center gap-1.5 text-[11px] px-2 py-1 rounded-md row-hover"
@@ -87,7 +87,7 @@ export function BroadcastCard({ c, b, me, box = 'received', onSeen, onReply, onO
           {b.reply_needed && <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }}><MessageSquare size={10} /> reply needed</span>}
           {b.gchat && <span className="text-[10px]" style={{ color: c.textTertiary }}>· also in Chat</span>}
         </div>
-        <time className="text-[11px] mono shrink-0" style={{ color: c.textTertiary }} title={fmtSince(b.sent_at)} dateTime={b.sent_at}>{ago(b.sent_at)}</time>
+        <time className="text-[11px] mono shrink-0" style={{ color: c.textTertiary }} data-tip={fmtSince(b.sent_at)} dateTime={b.sent_at}>{ago(b.sent_at)}</time>
       </header>
       <div className={compact ? 'pl-[32px]' : 'pl-[36px]'}>
         <MessageText c={c} text={b.body} me={me} clamp={compact} />

@@ -44,7 +44,7 @@ export function PackSection({ c, sec }) {
         <DataTable c={c} rows={objs} rowKey={(o, i) => i} empty="No rows." cols={cols}
           renderRow={(o, i) => (<tr key={i} className="transition-colors duration-150" style={{ borderTop: `1px solid ${c.hairline}` }}>
             {sec.columns.map((k) => { const v = o[k]; const isNum = typeof v === 'number';
-              return (<td key={k} className={'px-5 py-2.5 text-xs ' + (isNum ? 'text-right mono' : 'mono')} style={{ color: isNum ? c.textPrimary : c.textSecondary, maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={v == null ? '' : String(v)}>
+              return (<td key={k} className={'px-5 py-2.5 text-xs ' + (isNum ? 'text-right mono' : 'mono')} style={{ color: isNum ? c.textPrimary : c.textSecondary, maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-tip={v == null ? '' : String(v)}>
                 {v == null || v === '' ? '—' : isNum ? fmtNum(v, Number.isInteger(v) ? 0 : 2) : PACK_DT.test(String(v)) ? fmtDateTime(v) : String(v)}</td>); })}
           </tr>)} />
       )}
@@ -113,7 +113,7 @@ export function AtpPackView({ c, dbId, pack }) {
       {!loading && !res && !err && <p className="text-sm text-center py-8" style={{ color: c.textTertiary }}>Press “Run checks” to read the current state from the ATP database.</p>}
       <SectionCard c={c} title="Actions (not available yet)">
         <div className="p-5 flex flex-wrap gap-2">
-          {copy.planned.map((a) => <button key={a} disabled title="Not executed in the proof of concept — read-only for now" className="text-xs px-3 py-1.5 rounded-md cursor-not-allowed" style={{ backgroundColor: c.raised, color: c.textTertiary, border: `1px dashed ${c.hairline}`, opacity: 0.7 }}>{a}</button>)}
+          {copy.planned.map((a) => <button key={a} disabled data-tip="Not executed in the proof of concept — read-only for now" aria-label="Not executed in the proof of concept — read-only for now" className="text-xs px-3 py-1.5 rounded-md cursor-not-allowed" style={{ backgroundColor: c.raised, color: c.textTertiary, border: `1px dashed ${c.hairline}`, opacity: 0.7 }}>{a}</button>)}
         </div>
         <p className="px-5 pb-4 text-[11px]" style={{ color: c.textTertiary }}>Change-type operations are shown, never executed, until they are built as named, audited actions.</p>
       </SectionCard>

@@ -7,6 +7,7 @@ import { useToast } from '../../design/components/toast';
 import { api } from '../../lib/api';
 import { hexToRgba } from '../../design/tokens';
 import { SectionCard } from '../../design/components/card';
+import { Select } from '../../design/components/forms';
 
 export const INTERVAL_PRESETS = [10, 15, 20, 30, 45, 60, 120, 300, 600, 900, 1800, 3600];
 export const fmtInterval = (sec) => (sec < 60 ? sec + ' s' : sec % 3600 === 0 ? sec / 3600 + ' h' : sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
@@ -25,9 +26,9 @@ export function CollectorRow({ c, col, onSave }) {
       <td className="px-5 py-3"><p className="text-sm">{col.label}</p><p className="text-[11px] mt-0.5" style={{ color: c.textTertiary, maxWidth: 360 }}>{col.description}</p></td>
       <td className="px-5 py-3">
         <div className="flex items-center gap-2">
-          <select disabled={busy} value={mode === 'custom' ? 'custom' : String(col.interval_seconds)} onChange={(e) => { if (e.target.value === 'custom') setMode('custom'); else { setMode('preset'); save({ interval_seconds: Number(e.target.value) }); } }} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}>
+          <Select disabled={busy} value={mode === 'custom' ? 'custom' : String(col.interval_seconds)} onChange={(e) => { if (e.target.value === 'custom') setMode('custom'); else { setMode('preset'); save({ interval_seconds: Number(e.target.value) }); } }} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}>
             {presets.map((v) => <option key={v} value={v}>{fmtInterval(v)}</option>)}<option value="custom">Custom…</option>
-          </select>
+          </Select>
           {mode === 'custom' && (<>
             <input value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^0-9]/g, ''))} className="text-xs px-2 py-1.5 rounded-md mono" style={{ ...sel, width: 72, borderColor: customOk ? c.hairline : c.crit }} />
             <span className="text-[11px]" style={{ color: c.textTertiary }}>seconds</span>
@@ -36,7 +37,7 @@ export function CollectorRow({ c, col, onSave }) {
         </div>
         {mode === 'custom' && !customOk && <p className="text-[10px] mt-1" style={{ color: c.crit }}>Whole seconds, {col.min_seconds}–{col.max_seconds}.</p>}
       </td>
-      <td className="px-5 py-3">{col.locked_on ? <span className="text-[11px]" style={{ color: c.textTertiary }} title="OS telemetry is the agent heartbeat">always on</span> : <Toggle on={col.enabled} onClick={() => save({ enabled: !col.enabled })} c={c} />}</td>
+      <td className="px-5 py-3">{col.locked_on ? <span className="text-[11px]" style={{ color: c.textTertiary }} data-tip="OS telemetry is the agent heartbeat">always on</span> : <Toggle on={col.enabled} onClick={() => save({ enabled: !col.enabled })} c={c} />}</td>
       <td className="px-5 py-3 mono text-xs" style={{ color: c.textSecondary }}>{col.last_run ? fmtDateTime(col.last_run) : '—'}</td>
       <td className="px-5 py-3 mono text-xs" style={{ color: !col.enabled ? c.textTertiary : stale ? c.warn : c.ok }}>{col.total ? col.reporting + ' / ' + col.total : '—'}</td>
     </tr>

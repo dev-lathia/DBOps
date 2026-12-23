@@ -103,10 +103,10 @@ export function DbHero({ c, db, info, health, chips, kind, role, standby, env, p
             {parent && <span className="text-xs" style={{ color: c.textTertiary }}>in <span className="mono" style={{ color: c.textSecondary }}>{parent}</span></span>}
           </div>
         </div>
-        {info && <span className="text-[11px] mono shrink-0 mt-1.5 inline-flex items-center gap-1.5" style={{ color: c.textTertiary }} title="when the agent last reported this database"><Clock size={11} />{timeOnly(info.collected_at)}</span>}
+        {info && <span className="text-[11px] mono shrink-0 mt-1.5 inline-flex items-center gap-1.5" style={{ color: c.textTertiary }} data-tip="when the agent last reported this database"><Clock size={11} />{timeOnly(info.collected_at)}</span>}
       </div>
       <dl className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', borderTop: `1px solid ${c.hairline}` }}>
-        {chips.map((x) => (<div key={x.l} className="px-5 py-3 min-w-0"><dt className="eyebrow" style={{ color: c.textTertiary }}>{x.l}</dt><dd className="text-[13px] mono mt-1 truncate" title={String(x.v)} style={{ color: c.textPrimary }}>{x.v}</dd></div>))}
+        {chips.map((x) => (<div key={x.l} className="px-5 py-3 min-w-0"><dt className="eyebrow" style={{ color: c.textTertiary }}>{x.l}</dt><dd className="text-[13px] mono mt-1 truncate" data-tip={String(x.v)} data-tip-cut="1" style={{ color: c.textPrimary }}>{x.v}</dd></div>))}
       </dl>
     </div>
   );
@@ -127,11 +127,11 @@ export function TabStrip({ c, tabs, sel, onPick, barRef }) {
     if (n) { onPick(n.id); setTimeout(() => btns.current[n.id] && btns.current[n.id].focus(), 0); }
   };
   return (
-    <div ref={barRef} role="tablist" aria-label="Database sections" onKeyDown={onKey} title="Scroll here to step through tabs" className="noscrollbar relative flex gap-0.5 overflow-x-auto min-w-0 flex-1"
+    <div ref={barRef} role="tablist" aria-label="Database sections" onKeyDown={onKey} data-tip="Scroll here to step through tabs" className="noscrollbar relative flex gap-0.5 overflow-x-auto min-w-0 flex-1"
       style={{ WebkitMaskImage: 'linear-gradient(90deg, #000 calc(100% - 32px), transparent)', maskImage: 'linear-gradient(90deg, #000 calc(100% - 32px), transparent)' }}>
       {tabs.map((t) => { const on = t.id === sel; return (
         <button key={t.id} ref={(el) => { btns.current[t.id] = el; }} role="tab" aria-selected={on} aria-disabled={t.disabled ? true : undefined} tabIndex={on ? 0 : -1}
-          onClick={() => { if (!t.disabled) onPick(t.id); }} title={t.disabled ? (t.why || 'Not available here') : undefined}
+          onClick={() => { if (!t.disabled) onPick(t.id); }} data-tip={t.disabled ? (t.why || 'Not available here') : undefined}
           className="tab focusable relative shrink-0 px-3 h-11 text-[13px] font-medium rounded-t-md" style={{ color: on ? c.textPrimary : c.textTertiary, opacity: t.disabled ? 0.38 : 1, cursor: t.disabled ? 'not-allowed' : undefined }}>{t.label}</button>); })}
       {ind && <span aria-hidden="true" className="absolute bottom-0 rounded-full pointer-events-none" style={{ height: 2, left: ind.left + 8, width: Math.max(0, ind.width - 16), backgroundColor: c.signal, boxShadow: `0 0 12px ${hexToRgba(c.signal, 0.55)}`, transition: 'left 240ms cubic-bezier(.2,.8,.2,1), width 240ms cubic-bezier(.2,.8,.2,1)' }} />}
     </div>
@@ -260,7 +260,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       {!(dbDown || pdbClosed) && (<div className="sticky top-0 z-10 -mx-6 px-6 flex items-end justify-between gap-3" style={{ backgroundColor: c.void, borderBottom: `1px solid ${c.hairline}` }}>
         <TabStrip c={c} tabs={tabs} sel={selTab} onPick={setTab} barRef={tabBarRef} />
         <div className="pb-3 shrink-0 flex items-center gap-2">
-          {isAtp && tabs.some((t) => t.disabled) && <button onClick={() => recheckAtp(true)} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, border: `1px solid ${c.hairline}` }} title="Some tabs are greyed out because their read is not available on this ATP database. Check again (for example after a grant).">Re-check tabs</button>}
+          {isAtp && tabs.some((t) => t.disabled) && <button onClick={() => recheckAtp(true)} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, border: `1px solid ${c.hairline}` }} data-tip="Some tabs are greyed out because their read is not available on this ATP database. Check again (for example after a grant).">Re-check tabs</button>}
           <RefreshBadge c={c} meta={d.meta(selTab)} />
           {(() => { const m = d.meta(selTab); return m && m.at && !m.refreshing && !m.error ? <DataAgeBadge c={c} live at={m.at} /> : null; })()}
         </div>

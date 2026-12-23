@@ -18,7 +18,7 @@ export function MemPlanBar({ c, sga, pga, rc }) {
     <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${tone ? hexToRgba(tone, 0.45) : c.hairline}`, boxShadow: c.shadow }}>
       <div className="flex items-baseline justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>Server RAM plan</span><span className="text-[11px] mono" style={{ color: tone || c.textSecondary }}>{rc.pct != null ? rc.pct + '% planned' : ''} · {fmtB(ram)} RAM</span></div>
       <div className="relative flex h-3 rounded-full overflow-hidden mt-3" style={{ backgroundColor: c.raised }}>
-        <span title={`SGA ${fmtB(s)}`} style={{ width: pct(s) + '%', backgroundColor: hues[1] }} /><span title={`PGA target ${fmtB(g)}`} style={{ width: pct(g) + '%', backgroundColor: hues[0] }} />
+        <span data-tip={`SGA ${fmtB(s)}`} style={{ width: pct(s) + '%', backgroundColor: hues[1] }} /><span data-tip={`PGA target ${fmtB(g)}`} style={{ width: pct(g) + '%', backgroundColor: hues[0] }} />
         {[rc.warn_pct, rc.crit_pct].filter((x) => x != null).map((x, i) => <span key={i} className="absolute inset-y-0" style={{ left: x + '%', width: 1.5, backgroundColor: i ? c.crit : c.warn }} />)}
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5 text-[11px]" style={{ color: c.textSecondary }}>
@@ -35,7 +35,7 @@ export function SgaComposition({ c, breakdown }) {
   if (!list.length) return <p className="p-5 text-xs" style={{ color: c.textTertiary }}>No breakdown returned.</p>;
   return (
     <div className="p-5 flex flex-col gap-4">
-      <div className="flex h-4 rounded-lg overflow-hidden gap-[2px]">{list.map((b, i) => <span key={b.label} title={`${b.label} · ${fmtB(b.bytes)}`} style={{ flexGrow: Number(b.bytes), flexBasis: 0, minWidth: 3, backgroundColor: i < hues.length ? hues[i] : c.hairline }} />)}</div>
+      <div className="flex h-4 rounded-lg overflow-hidden gap-[2px]">{list.map((b, i) => <span key={b.label} data-tip={`${b.label} · ${fmtB(b.bytes)}`} style={{ flexGrow: Number(b.bytes), flexBasis: 0, minWidth: 3, backgroundColor: i < hues.length ? hues[i] : c.hairline }} />)}</div>
       <div className="flex flex-col gap-1.5">{list.map((b, i) => (
         <div key={b.label} className="flex items-center gap-2 text-xs"><span className="inline-block rounded-sm shrink-0" style={{ width: 9, height: 9, backgroundColor: i < hues.length ? hues[i] : c.hairline }} /><span style={{ color: c.textSecondary }}>{b.label}</span><span className="ml-auto mono">{fmtB(b.bytes)}</span><span className="mono w-12 text-right" style={{ color: c.textTertiary }}>{fmtNum((b.bytes / tot) * 100, 1)}%</span></div>))}</div>
     </div>
@@ -55,7 +55,7 @@ export function InstanceTab({ c, data, loading, error, onRefresh }) {
   if (pga.over_allocations > 0) findings.push({ level: 'warn', msg: `PGA over-allocation count is ${pga.over_allocations}: the instance has needed more PGA than its target.` });
   const axis = { fill: c.textTertiary, fontSize: 10 }; const tip = { backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 12, color: c.textPrimary };
   const chart = (sga.breakdown || []).map((b) => ({ name: b.label, gb: Math.round((b.bytes / 1073741824) * 100) / 100, bytes: b.bytes }));
-  const th = 'text-left font-normal px-4 py-2 text-xs'; const kv = (l, v, hint) => (<div key={l} className="flex items-baseline justify-between py-1.5" style={{ borderTop: `1px solid ${c.hairline}` }}><span className="text-xs" style={{ color: c.textTertiary }}>{l}</span><span className="text-xs mono" title={hint}>{v}</span></div>);
+  const th = 'text-left font-normal px-4 py-2 text-xs'; const kv = (l, v, hint) => (<div key={l} className="flex items-baseline justify-between py-1.5" style={{ borderTop: `1px solid ${c.hairline}` }}><span className="text-xs" style={{ color: c.textTertiary }}>{l}</span><span className="text-xs mono" data-tip={hint}>{v}</span></div>);
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2"><span className="text-xs" style={{ color: c.textTertiary }}>Instance <span className="mono">{data.instance && data.instance.name}</span> · {modeName} · read-only view (resizing is a separate action)</span>

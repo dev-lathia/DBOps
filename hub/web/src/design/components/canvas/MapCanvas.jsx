@@ -35,7 +35,7 @@ const CardNode = memo(function CardNode({ data }) {
   const Icon = kind ? KIND_ICON[kind] : null;
   const title = (kind ? KIND_LABEL[kind] + ': ' : '') + node.label + (node.sublabel ? ' — ' + node.sublabel : '');
   return (
-    <div onClick={click} title={title} role="button" aria-label={title + (hasKids ? (isOpen ? ' (open)' : ' (closed)') : '')}
+    <div onClick={click} data-tip={title} role="button" aria-label={title + (hasKids ? (isOpen ? ' (open)' : ' (closed)') : '')}
       style={{ width: NODE_W, height: NODE_H, borderRadius: 8, border: `1.3px solid ${edge}`, boxShadow: ring, opacity: dim ? 0.22 : 1,
         backgroundColor: root ? hexToRgba(c.signal, 0.16) : c.surface, color: c.textPrimary, display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px 0 10px',
         cursor: hasKids || (node.drill && onDrill) ? 'pointer' : 'default', transition: 'opacity 200ms ease' }}>
@@ -46,7 +46,7 @@ const CardNode = memo(function CardNode({ data }) {
         {node.sublabel && <div style={{ fontSize: 9.5, color: c.textTertiary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.sublabel}</div>}
       </div>
       {node.act && onAct && (
-        <button onClick={(e) => { e.stopPropagation(); onAct(node); }} title={node.actLabel || 'Details'} aria-label={(node.actLabel || 'Details') + ' for ' + node.label} className="nodrag"
+        <button onClick={(e) => { e.stopPropagation(); onAct(node); }} data-tip={node.actLabel || 'Details'} aria-label={(node.actLabel || 'Details') + ' for ' + node.label} className="nodrag"
           style={{ width: 18, height: 18, borderRadius: 9, border: `1px solid ${c.signal}`, backgroundColor: c.raised, color: c.signal, fontSize: 11, lineHeight: '14px', flexShrink: 0 }}>⋯</button>)}
       {!hasKids && node.drill && onDrill && <span style={{ color: c.signal, fontSize: 12, flexShrink: 0 }} aria-hidden="true">↗</span>}
       {hasKids && (
@@ -60,7 +60,7 @@ const NODE_TYPES = { card: CardNode };
 
 function ToolBtn({ c, onClick, label, children, active, disabled }) {
   return (
-    <button onClick={onClick} title={label} aria-label={label} aria-pressed={active ? true : undefined} disabled={disabled} className="focusable"
+    <button onClick={onClick} data-tip={label} aria-label={label} aria-pressed={active ? true : undefined} disabled={disabled} className="focusable"
       style={{ width: 26, height: 24, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 6, opacity: disabled ? 0.45 : 1,
         color: active ? c.onSignal : c.textSecondary, backgroundColor: active ? c.signal : 'transparent' }}>{children}</button>);
 }

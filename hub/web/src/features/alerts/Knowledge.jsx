@@ -40,7 +40,7 @@ export function CodeLines({ c, lines, label }) {
 function Source({ c, rb }) {
   if (rb.starter) return (
     <span className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full" style={{ color: c.textSecondary, backgroundColor: c.raised, border: `1px dashed ${c.hairline}` }}
-      title="DBOps' generic first steps. Your team can replace them in Admin › Runbooks."><Sparkles size={11} />DBOps starter · not yet checked by your team</span>);
+      data-tip="DBOps' generic first steps. Your team can replace them in Admin › Runbooks."><Sparkles size={11} />DBOps starter · not yet checked by your team</span>);
   return (
     <span className="inline-flex items-center gap-1.5 text-[11px] px-2 py-0.5 rounded-full" style={{ color: c.signal, backgroundColor: hexToRgba(c.signal, 0.1), border: `1px solid ${hexToRgba(c.signal, 0.35)}` }}>
       <BookOpen size={11} />Team runbook{rb.for_env || rb.environment ? ' · ' + (rb.for_env || rb.environment) : ' · every environment'}
@@ -94,7 +94,7 @@ export function FixCards({ c, fixes, own, onDraft }) {
         <div key={f.id} className="rounded-xl px-3.5 py-3" style={{ backgroundColor: own ? hexToRgba(c.ok, 0.06) : c.raised, border: `1px solid ${own ? hexToRgba(c.ok, 0.35) : c.hairline}` }}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]" style={{ color: c.textTertiary }}>
             <Lightbulb size={12} style={{ color: own ? c.ok : c.warn }} />
-            <span style={{ color: c.textSecondary }}>{f.by || 'someone'}</span><span>·</span><span title={fmtSince(f.at)}>{ago(f.at)}</span>
+            <span style={{ color: c.textSecondary }}>{f.by || 'someone'}</span><span>·</span><span data-tip={fmtSince(f.at)}>{ago(f.at)}</span>
             {!own && <span className="px-1.5 py-0.5 rounded" style={{ backgroundColor: f.same_target ? hexToRgba(c.signal, 0.12) : 'transparent', color: f.same_target ? c.signal : c.textTertiary, border: f.same_target ? 'none' : `1px solid ${c.hairline}` }}>
               {f.same_target ? 'on this ' + (f.entity_type === 'SERVER' ? 'server' : f.entity_type === 'DATABASE' ? 'database' : 'target') : 'on ' + (f.source || 'another target') + (f.environment ? ' · ' + f.environment : '')}</span>}
             {onDraft && <button type="button" onClick={() => onDraft(f)} className="focusable underline ml-auto" style={{ color: c.signal }}>Use as the runbook</button>}
@@ -137,7 +137,7 @@ export function ForecastBar({ c, f, sev, wide }) {
   const pct = Math.max(0, Math.min(100, Number(f.now_pct) || 0));
   return (
     <span className="kb-forecast inline-flex items-center gap-2 text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: hexToRgba(col, 0.1), color: col }}
-      title={`Now ${f.now_pct}% · +${f.slope}% a day · ${f.basis}`}>
+      data-tip={`Now ${f.now_pct}% · +${f.slope}% a day · ${f.basis}`}>
       <TrendingUp size={11} />
       <span aria-hidden="true" className="relative inline-block rounded-full overflow-hidden" style={{ width: wide ? 120 : 54, height: 5, backgroundColor: hexToRgba(col, 0.18) }}>
         <span className="absolute left-0 top-0 bottom-0 rounded-full" style={{ width: pct + '%', background: `linear-gradient(90deg, ${hexToRgba(col, 0.55)}, ${col})` }} />

@@ -101,8 +101,8 @@ export function AdminRunbooksPage({ c, canEdit }) {
                       className="focusable w-full text-left flex items-center gap-2 px-4 py-1.5 text-[13px]"
                       style={{ backgroundColor: sel ? hexToRgba(c.signal, 0.1) : 'transparent', boxShadow: sel ? `inset 2px 0 0 ${c.signal}` : 'none', color: sel ? c.textPrimary : c.textSecondary }}>
                       <span className="flex-1 min-w-0 leading-snug py-0.5">{k.label}</span>
-                      {fx && <span className="inline-flex items-center gap-0.5 mono text-[10px]" style={{ color: c.warn }} title={`${fx.n} fix${fx.n === 1 ? '' : 'es'} written`}><Lightbulb size={10} />{fx.n}</span>}
-                      {mine.length ? <span className="text-[10px] px-1.5 rounded-full" style={{ backgroundColor: hexToRgba(c.signal, 0.14), color: c.signal }} title={mine.map((r) => r.environment || 'every environment').join(', ')}>team{mine.length > 1 ? ' · ' + mine.length : ''}</span>
+                      {fx && <span className="inline-flex items-center gap-0.5 mono text-[10px]" style={{ color: c.warn }} data-tip={`${fx.n} fix${fx.n === 1 ? '' : 'es'} written`}><Lightbulb size={10} />{fx.n}</span>}
+                      {mine.length ? <span className="text-[10px] px-1.5 rounded-full" style={{ backgroundColor: hexToRgba(c.signal, 0.14), color: c.signal }} data-tip={mine.map((r) => r.environment || 'every environment').join(', ')}>team{mine.length > 1 ? ' · ' + mine.length : ''}</span>
                         : starters.has(k.kind) ? <span className="text-[10px] px-1.5 rounded-full" style={{ border: `1px dashed ${c.hairline}`, color: c.textTertiary }}>starter</span>
                         : <span className="text-[10px]" style={{ color: c.textTertiary }}>—</span>}
                     </button>);
@@ -132,7 +132,7 @@ export function AdminRunbooksPage({ c, canEdit }) {
                   <div className="flex flex-wrap items-center gap-2">
                     <Segmented c={c} size="sm" value={view} onChange={setView} ariaLabel="Edit or preview" options={[['edit', 'Write', { icon: PenLine }], ['split', 'Side by side'], ['preview', 'Preview', { icon: Eye }]]} />
                     {view !== 'preview' && <span className="flex items-center gap-1 ml-1">{MARKS.map(([m, l]) => (
-                      <button key={m} type="button" onClick={() => insert(m)} className="focusable mono text-[11px] px-2 py-0.5 rounded-md" title={'Add a line: ' + l}
+                      <button key={m} type="button" onClick={() => insert(m)} className="focusable mono text-[11px] px-2 py-0.5 rounded-md" data-tip={'Add a line: ' + l} aria-label={'Add a line: ' + l}
                         style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>{m.trim()} <span className="font-sans" style={{ color: c.textTertiary }}>{l}</span></button>))}</span>}
                     {!body.trim() && det.starter && <button type="button" onClick={() => { setTitle(det.starter.title); setBody(det.starter.body); setDirty(true); }} className="focusable inline-flex items-center gap-1.5 text-[11px] ml-auto" style={{ color: c.signal }}><Sparkles size={12} />Start from DBOps' starter</button>}
                   </div>
@@ -181,7 +181,7 @@ export function AdminRunbooksPage({ c, canEdit }) {
                   <div key={h.id} className="flex flex-col">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <History size={12} style={{ color: c.textTertiary }} />
-                      <span className="mono" style={{ color: c.textTertiary }} title={fmtSince(h.changed_at)}>{ago(h.changed_at)}</span>
+                      <span className="mono" style={{ color: c.textTertiary }} data-tip={fmtSince(h.changed_at)}>{ago(h.changed_at)}</span>
                       <span style={{ color: c.textSecondary }}>{h.changed_by || '—'}</span>
                       <span style={{ color: h.action === 'DELETE' ? c.crit : c.textPrimary }}>{h.action === 'DELETE' ? 'deleted' : 'saved'}</span>
                       <span className="text-[10px] px-1.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>{h.environment || 'every environment'}</span>

@@ -29,7 +29,7 @@ export function EnvBadge({ c, env: shown }) {
   const crit = env.servers.filter((s) => s.status === 'crit').length, warn = env.servers.filter((s) => s.status === 'warn').length;
   const tip = `${env.servers.length} server${env.servers.length === 1 ? '' : 's'}` + (crit + warn ? ` · ${crit + warn} need${crit + warn === 1 ? 's' : ''} attention` : env.status === 'ok' ? ' · healthy' : ' · no data yet');
   return (
-    <span className="inline-flex items-center gap-2 text-[11px] mono" title={tip}>
+    <span className="inline-flex items-center gap-2 text-[11px] mono" data-tip={tip}>
       {crit > 0 && <span className="inline-flex items-center gap-1" style={{ color: c.crit }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.crit }} />{crit}</span>}
       {warn > 0 && <span className="inline-flex items-center gap-1" style={{ color: c.warn }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.warn }} />{warn}</span>}
       {crit + warn === 0 && <span className="inline-flex items-center gap-1" style={{ color: env.status === 'ok' ? hexToRgba(c.ok, 0.9) : c.textTertiary }}>{env.status === 'ok' ? <CheckCircle2 size={11} /> : null}{env.servers.length}</span>}
@@ -38,7 +38,7 @@ export function EnvBadge({ c, env: shown }) {
 }
 export function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone, right, title, indent = 0 }) {
   return (
-    <button onClick={onClick} title={title || label} aria-current={active ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2.5 h-8 rounded-lg text-left row-hover" style={{ paddingLeft: 10 + indent, paddingRight: 8, ...treeRow(c, active) }}>
+    <button onClick={onClick} data-tip={title || label} aria-current={active ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2.5 h-8 rounded-lg text-left row-hover" style={{ paddingLeft: 10 + indent, paddingRight: 8, ...treeRow(c, active) }}>
       {active && <SelMark c={c} />}
       {Icon && <Icon size={15} strokeWidth={1.75} style={{ color: active ? c.textPrimary : c.textTertiary }} />}
       <span className="text-[13px] flex-1 truncate">{label}</span>
@@ -50,7 +50,7 @@ export function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone
 export function PdbItem({ c, p, selectedId, onSelect }) {
   const sel = selectedId === p.id;
   return (
-    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} title={p.label + ' · PDB' + (p.note ? ' · ' + p.note : '')} aria-current={sel ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2 h-7 pl-2.5 pr-2 rounded-md text-left row-hover" style={treeRow(c, sel)}>
+    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} data-tip={p.label + ' · PDB' + (p.note ? ' · ' + p.note : '')} aria-current={sel ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2 h-7 pl-2.5 pr-2 rounded-md text-left row-hover" style={treeRow(c, sel)}>
       {sel && <SelMark c={c} />}
       <DbMark status={p.status} id={p.id} />
       <span className="text-[13px] flex-1 truncate mono" style={{ letterSpacing: 0 }}>{p.label}</span>
@@ -62,7 +62,7 @@ export function CdbContainer({ c, d, isOpen, toggle, selectedId, onSelect }) {
   const sel = selectedId === d.id; const has = d.children.length > 0; const childSel = d.children.some((p) => p.id === selectedId);
   return (
     <div className="rounded-lg" style={{ backgroundColor: isOpen && has ? hexToRgba(c.raised, c.mode === 'light' ? 0.7 : 0.45) : 'transparent' }}>
-      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} title={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} aria-current={sel ? 'page' : undefined} aria-expanded={has ? isOpen : undefined}
+      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} data-tip={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} aria-current={sel ? 'page' : undefined} aria-expanded={has ? isOpen : undefined}
         className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, sel)}>
         {sel && <SelMark c={c} />}
         {has ? <Chev c={c} open={isOpen} onClick={() => toggle(d.id)} label={isOpen ? 'Collapse CDB' : 'Expand CDB'} /> : <Spacer />}
@@ -85,20 +85,20 @@ export function ServerContainer({ c, s, isOpen, toggle, selectedId, onSelect }) 
   const has = s.dbs.length > 0 || s.utils.length > 0;
   return (
     <div>
-      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} title={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} aria-current={sel ? 'page' : undefined} aria-expanded={open}
+      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} data-tip={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} aria-current={sel ? 'page' : undefined} aria-expanded={open}
         className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, sel)}>
         {sel && <SelMark c={c} />}
         <Chev c={c} open={open} onClick={() => toggle(s.id)} label={open ? 'Collapse server' : 'Expand server'} />
         <Icon size={14} strokeWidth={1.75} style={{ color: sel ? c.textPrimary : c.textTertiary }} />
         <span className="text-[13px] flex-1 truncate">{s.label}</span>
-        {s.issues > 0 && <span className="text-[11px] mono px-1.5 rounded-full" title={`${s.issues} database${s.issues === 1 ? '' : 's'} / PDB${s.issues === 1 ? '' : 's'} need attention`} style={{ backgroundColor: hexToRgba(s.status === 'crit' ? c.crit : c.warn, 0.16), color: s.status === 'crit' ? c.crit : c.warn }}>{s.issues}</span>}
+        {s.issues > 0 && <span className="text-[11px] mono px-1.5 rounded-full" data-tip={`${s.issues} database${s.issues === 1 ? '' : 's'} / PDB${s.issues === 1 ? '' : 's'} need attention`} style={{ backgroundColor: hexToRgba(s.status === 'crit' ? c.crit : c.warn, 0.16), color: s.status === 'crit' ? c.crit : c.warn }}>{s.issues}</span>}
         <StatusDot status={s.status} c={c} size={6} />
       </button>
       {has && (<Collapse open={open}>
         <div className="ml-[13px] pl-1.5 py-0.5 flex flex-col gap-px" style={{ borderLeft: `1px solid ${c.hairline}` }}>
           {s.dbs.map((d) => (d.isCdb
             ? <CdbContainer key={d.id} c={c} d={d} isOpen={isOpen(d.id)} toggle={toggle} selectedId={selectedId} onSelect={onSelect} />
-            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} title={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} aria-current={selectedId === d.id ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, selectedId === d.id)}>
+            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} data-tip={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} aria-current={selectedId === d.id ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, selectedId === d.id)}>
                 {selectedId === d.id && <SelMark c={c} />}
                 <Spacer />
                 <Database size={14} strokeWidth={1.75} style={{ color: selectedId === d.id ? c.textPrimary : c.textTertiary }} />
@@ -121,7 +121,7 @@ export function EnvJump({ c, e, onJump, active }) {
   const issue = env.status === 'crit' ? c.crit : env.status === 'warn' ? c.warn : null;
   return (
     <button onClick={onJump} disabled={empty} className="jump focusable relative h-6 w-6 flex items-center justify-center rounded-md" aria-label={`Jump to ${env.label}`} aria-current={active ? 'true' : undefined}
-      title={empty ? `${env.label} — no servers` : `Jump to ${env.label} · ${env.servers.length} server${env.servers.length === 1 ? '' : 's'}${issue ? ' · needs attention' : ''}${active ? ' · you are here' : ''}`} style={{ cursor: empty ? 'default' : 'pointer' }}>
+      data-tip={empty ? `${env.label} — no servers` : `Jump to ${env.label} · ${env.servers.length} server${env.servers.length === 1 ? '' : 's'}${issue ? ' · needs attention' : ''}${active ? ' · you are here' : ''}`} style={{ cursor: empty ? 'default' : 'pointer' }}>
       <span className={'block' + (active ? ' diamond-glow' : '')} style={{ width: 9, height: 9, transform: active ? 'rotate(45deg) scale(1.15)' : 'rotate(45deg)', borderRadius: 1.5, backgroundColor: empty ? 'transparent' : hue,
         border: empty ? `1.5px solid ${hexToRgba(hue, 0.5)}` : 'none', '--glow': hexToRgba(hue, 0.85), '--glow-soft': hexToRgba(hue, 0.25), boxShadow: active ? undefined : 'none', opacity: empty ? 1 : active ? 1 : 0.75 }} />
       {issue && <span className="absolute rounded-full" style={{ top: 2, right: 2, width: 5, height: 5, backgroundColor: issue, boxShadow: `0 0 0 1.5px ${c.surface}` }} />}
@@ -132,7 +132,7 @@ export function EnvContainer({ c, e, isOpen, toggle, selectedId, onSelect, searc
   const empty = e.servers.length === 0; const open = !empty && isOpen(e.id); const hue = envHue(c, e.env);
   return (
     <section id={'env-sec-' + e.env} aria-label={e.label} style={{ opacity: empty ? 0.55 : 1, scrollMarginTop: 4 }}>
-      <button onClick={() => !empty && toggle(e.id)} disabled={empty} aria-expanded={empty ? undefined : open} className={'focusable w-full flex items-center gap-2 h-7 px-2 rounded-md text-left row-hover' + (flash ? ' env-flash' : '')} style={{ cursor: empty ? 'default' : 'pointer', '--flash': hexToRgba(hue, 0.7), '--flash-bg': hexToRgba(hue, 0.12) }} title={empty ? `${e.label} — no servers` : e.label}>
+      <button onClick={() => !empty && toggle(e.id)} disabled={empty} aria-expanded={empty ? undefined : open} className={'focusable w-full flex items-center gap-2 h-7 px-2 rounded-md text-left row-hover' + (flash ? ' env-flash' : '')} style={{ cursor: empty ? 'default' : 'pointer', '--flash': hexToRgba(hue, 0.7), '--flash-bg': hexToRgba(hue, 0.12) }} data-tip={empty ? `${e.label} — no servers` : e.label}>
         <span className="inline-block rounded-full shrink-0" style={{ width: 7, height: 7, backgroundColor: hue, boxShadow: `0 0 0 3px ${hexToRgba(hue, 0.16)}` }} />
         <span className="eyebrow flex-1 truncate" style={{ color: c.textSecondary }}>{e.label}</span>
         <EnvBadge c={c} env={e} />
@@ -148,7 +148,7 @@ export function EnvContainer({ c, e, isOpen, toggle, selectedId, onSelect, searc
 }
 export function DockBtn({ c, icon: Icon, label, active, onClick, badge, badgeTone, open }) {
   return (
-    <button onClick={onClick} title={label} aria-label={label} aria-current={active ? 'page' : undefined} aria-expanded={open} className="focusable relative flex flex-col items-center justify-center gap-1 h-12 rounded-lg row-hover min-w-0" style={{ backgroundColor: active || open ? c.raised : 'transparent', color: active || open ? c.textPrimary : c.textTertiary }}>
+    <button onClick={onClick} data-tip={label} aria-label={label} aria-current={active ? 'page' : undefined} aria-expanded={open} className="focusable relative flex flex-col items-center justify-center gap-1 h-12 rounded-lg row-hover min-w-0" style={{ backgroundColor: active || open ? c.raised : 'transparent', color: active || open ? c.textPrimary : c.textTertiary }}>
       {active && <span className="absolute top-0 left-1/2 -translate-x-1/2 rounded-full" style={{ width: 18, height: 2, backgroundColor: c.signal }} />}
       <Icon size={16} strokeWidth={1.75} />
       <span className="text-[11px] leading-none truncate max-w-full px-1">{label}</span>

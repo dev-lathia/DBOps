@@ -28,7 +28,7 @@ export function ExportMenu({ c, cardRef, title }) {
   const item = 'focusable block w-full text-left text-xs px-3 py-2 row-hover whitespace-nowrap';
   return (
     <div ref={box} className={'card-export relative ' + (open ? 'open' : '')}>
-      <button onClick={() => setOpen(!open)} title="Copy / print this table" className="focusable p-1.5 rounded-md" style={{ color: c.textTertiary }}><Copy size={13} /></button>
+      <button onClick={() => setOpen(!open)} data-tip="Copy / print this table" aria-label="Copy / print this table" className="focusable p-1.5 rounded-md" style={{ color: c.textTertiary }}><Copy size={13} /></button>
       {open && (<div className="absolute right-0 mt-1 rounded-md overflow-hidden z-30 shadow-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
         <button className={item} onClick={() => go('md')}>Copy as Markdown</button>
         <button className={item} onClick={() => go('csv')}>Copy as CSV</button>
@@ -79,7 +79,7 @@ export function SqlCell({ sql, c }) {
         className="mono text-xs cursor-pointer hover:underline"
         style={{ color: c.textSecondary, textDecorationColor: c.hairline }}
         onClick={(e) => { e.stopPropagation(); setMenuAt({ x: e.clientX, y: e.clientY }); }}
-        title="Click for options"
+        data-tip="Click for options"
       >{short}</span>
       {menuAt && (
         <div

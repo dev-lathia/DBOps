@@ -44,6 +44,7 @@ import { currentDetailRoutes } from './routes/currentDetail.js';
 import { alertRoutes } from './routes/alerts.js';   // Batch 54: alert thresholds (Admin > Settings)
 import { broadcastRoutes } from './routes/broadcasts.js';   // Batch 80
 import { instanceRoutes } from './routes/instance.js';   // Batch 81
+import { reachRoutes } from './routes/reach.js';   // Batch 82: the public reachability-test page
 import { oraIgnoreRoutes } from './routes/oraIgnore.js';   // Batch 78b: the ORA ignore-list editor
 import { versionRoutes } from './routes/version.js';   // Batch 67: the About page
 import { retentionRoutes } from './routes/retention.js';   // Batch 71: data retention screen
@@ -54,7 +55,7 @@ import { reportTick } from './services/reports.js';              // Batch 77: da
 import { reportRoutes } from './routes/reports.js';             // Batch 77: the report page (any signed-in user)
 import { startupVersionCheck } from './services/version.js';
 import { startDgGroupSweep } from './services/dataguard.js';   // Batch 72
-const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, broadcastRoutes, instanceRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes, oraIgnoreRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
+const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, broadcastRoutes, instanceRoutes, reachRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes, oraIgnoreRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -140,7 +141,7 @@ async function onRequest(req, res) {
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
   // These routes are NOT under /api/ but are handled by handleApi (must be checked before the SPA static fallback).
-  if (pathname === '/install.sh' || pathname === '/agent/package.tgz' || pathname === '/set-password') {
+  if (pathname === '/install.sh' || pathname === '/agent/package.tgz' || pathname === '/set-password' || pathname.startsWith('/reach/')) {   // /reach/: Batch 82
     return handleApi(req, res, pathname, null);
   }
 

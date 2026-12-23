@@ -20,7 +20,7 @@ import { relKey, relQuery, relTree } from './relGraph';
 // ===========================================================================
 export { REL_IDENT, REL_GROUPS, relKey, relQuery, relTree } from './relGraph';   // Batch 64: the pure part moved to relGraph.js
 export function MapButton({ c, onClick, title = 'Show relations', disabled }) {
-  return (<button onClick={(e) => { e.stopPropagation(); if (!disabled) onClick(); }} title={disabled ? 'Names with lower-case or special characters are not supported by the map yet' : title} aria-label={title} disabled={disabled}
+  return (<button onClick={(e) => { e.stopPropagation(); if (!disabled) onClick(); }} data-tip={disabled ? 'Names with lower-case or special characters are not supported by the map yet' : title} aria-label={title} disabled={disabled}
     className="focusable inline-flex items-center align-middle ml-2 p-0.5 rounded" style={{ color: disabled ? c.hairline : c.signal, opacity: disabled ? 0.6 : 1 }}><Share2 size={12} /></button>);
 }
 export function RelationMapModal({ c, dbId, start, pdbs, onClose }) {
@@ -80,7 +80,7 @@ export function RelationMapModal({ c, dbId, start, pdbs, onClose }) {
 // the tabs below already hold their data, so their map is built from it (no extra read): Data Guard topology, Redo layout, Instance memory.
 // ===========================================================================
 export function MapHeaderButton({ c, onClick, label = 'Map', title }) {
-  return (<button onClick={onClick} title={title || 'Show as a map'} className="focusable flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><Share2 size={12} />{label}</button>);
+  return (<button onClick={onClick} data-tip={title || 'Show as a map'} className="focusable flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><Share2 size={12} />{label}</button>);
 }
 export function StaticMapModal({ c, title, root, note, onClose }) {
   return (

@@ -26,7 +26,7 @@ export function useVersionInfo() {
 function Fact({ c, label, value, tone, hint }) {
   const col = tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : c.textPrimary;
   return (
-    <div className="rounded-xl px-4 py-3" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }} title={hint || undefined}>
+    <div className="rounded-xl px-4 py-3" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }} data-tip={hint || undefined}>
       <p className="eyebrow" style={{ color: c.textTertiary }}>{label}</p>
       <p className="text-lg mono mt-1" style={{ color: col }}>{value || '—'}</p>
     </div>

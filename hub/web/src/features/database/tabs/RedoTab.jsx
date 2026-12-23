@@ -14,6 +14,7 @@ import { HeatStrip } from '../../../design/components/charts';
 import { RedoStepList, parseJobOut } from '../../../design/components/StepList';
 import { MapHeaderButton, StaticMapModal, redoLayoutTree } from '../../maps/relations';
 import { FindingList, hourCells } from '../shared';
+import { Check, Select } from '../../../design/components/forms';
 
 export function RedoSlots({ c, groups }) {
   const byThread = {}; (groups || []).forEach((g) => { (byThread[g.thread] = byThread[g.thread] || []).push(g); });
@@ -28,7 +29,7 @@ export function RedoSlots({ c, groups }) {
           <div className="flex items-stretch gap-2 flex-wrap">{list.map((g, i) => { const cur = g.status === 'CURRENT', act = g.status === 'ACTIVE'; const bad = g.archived === 'NO' && g.status === 'INACTIVE';
             const bg = cur ? c.signal : act ? hexToRgba(sand, 0.18) : c.raised; const ink = cur ? c.onSignal : c.textPrimary;
             return (<Fragment key={g.group}>
-              <div className={'rounded-xl px-3.5 py-2.5 min-w-[92px]' + (cur ? ' breathe-ring' : '')} title={`Group ${g.group} · seq ${g.sequence} · ${g.status} · archived ${g.archived}`} style={{ backgroundColor: bg, border: `1px solid ${bad ? c.crit : cur ? c.signal : act ? hexToRgba(sand, 0.6) : c.hairline}`, color: ink }}>
+              <div className={'rounded-xl px-3.5 py-2.5 min-w-[92px]' + (cur ? ' breathe-ring' : '')} data-tip={`Group ${g.group} · seq ${g.sequence} · ${g.status} · archived ${g.archived}`} style={{ backgroundColor: bg, border: `1px solid ${bad ? c.crit : cur ? c.signal : act ? hexToRgba(sand, 0.6) : c.hairline}`, color: ink }}>
                 <div className="flex items-center justify-between gap-2"><span className="text-[11px] font-semibold tracking-wider" style={{ opacity: 0.8 }}>G{g.group}</span><span className="text-[10px] font-semibold tracking-wider" style={{ color: cur ? ink : act ? sand : bad ? c.crit : c.textTertiary }}>{g.status}</span></div>
                 <div className="mono text-[15px] font-medium mt-0.5">#{g.sequence}</div>
                 <div className="text-[10px] mono" style={{ opacity: 0.7 }}>{fmtNum(g.size_mb, 0)} MB · {(g.files || []).length}×</div>
@@ -95,9 +96,9 @@ export function RedoActionModal({ c, open, onClose, spec, dbId, dbName, env, onD
           <div className="grid grid-cols-2 gap-3">{spec.fields.map((f) => (
             <Field key={f.key} c={c} label={f.label + (f.required === false ? '' : ' *')} hint={f.hint}>
               {f.type === 'bool'
-                ? <label className="flex items-center gap-2 text-xs mt-1" style={{ color: c.textSecondary }}><input type="checkbox" checked={!!vals[f.key]} onChange={(e) => setVals({ ...vals, [f.key]: e.target.checked })} style={{ accentColor: c.signal }} />{f.checkLabel || 'Yes'}</label>
+                ? <Check c={c} checked={!!vals[f.key]} onChange={(v) => setVals({ ...vals, [f.key]: v })} label={f.checkLabel || 'Yes'} />
                 : f.type === 'select'
-                  ? <select value={vals[f.key] || ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+                  ? <Select value={vals[f.key] || ''} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{(f.options || []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
                   : <input value={vals[f.key] == null ? '' : vals[f.key]} onChange={(e) => setVals({ ...vals, [f.key]: e.target.value })} placeholder={f.placeholder || ''} className="text-sm px-3 py-1.5 rounded-md w-full mono" style={inp} />}
             </Field>))}</div>)}
         {err && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit, wordBreak: 'break-word' }}>{err}</div>}
@@ -153,7 +154,7 @@ export function SwitchChart({ c, rows, unit }) {
     <Bar dataKey="v" name={unit === 'mb' ? 'MB' : 'switches'} fill={c.signal} radius={[3, 3, 0, 0]} isAnimationActive={!prefersReducedMotion()} /></BarChart></ResponsiveContainer></div>);
 }
 export const PillBtn = ({ c, onClick, children, disabled, tone, title }) => (
-  <button onClick={onClick} disabled={disabled} title={title} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: tone === 'danger' ? hexToRgba(c.crit, 0.12) : c.raised, border: `1px solid ${tone === 'danger' ? hexToRgba(c.crit, 0.4) : c.hairline}`, color: tone === 'danger' ? c.crit : c.textPrimary, opacity: disabled ? 0.45 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>{children}</button>);
+  <button onClick={onClick} disabled={disabled} data-tip={title} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: tone === 'danger' ? hexToRgba(c.crit, 0.12) : c.raised, border: `1px solid ${tone === 'danger' ? hexToRgba(c.crit, 0.4) : c.hairline}`, color: tone === 'danger' ? c.crit : c.textPrimary, opacity: disabled ? 0.45 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>{children}</button>);
 export function RedoTab({ c, data, loading, error, onRefresh, onChanged, canRun, dbId, dbName, env }) {
   const [modal, setModal] = useState(null);      // 'switch' | 'checkpoint' | 'addGroup' | {kind:'addMember'|'dropGroup', group}
   const [layout, setLayout] = useState(false);   // 28: redo layout map

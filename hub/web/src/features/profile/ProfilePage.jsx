@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { api } from '../../lib/api';
 import { SectionCard } from '../../design/components/card';
 import { Toggle } from '../../design/components/core';
+import { Select } from '../../design/components/forms';
 
 export function PrefRow({ c, label, hint, children }) {
   return (<div className="flex items-center justify-between gap-6 py-3" style={{ borderTop: `1px solid ${c.hairline}` }}><div><p className="text-sm">{label}</p>{hint && <p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>{hint}</p>}</div><div className="shrink-0">{children}</div></div>);
@@ -36,7 +37,7 @@ export function ProfilePage({ c, user, theme, setTheme, prefs, setPrefs }) {
         <PrefRow c={c} label="Reduce motion" hint="Turns off animations and transitions"><Toggle on={!!prefs.reduceMotion} onClick={() => setPrefs({ reduceMotion: !prefs.reduceMotion })} c={c} /></PrefRow>
       </div></SectionCard>
       <SectionCard c={c} title="Defaults"><div className="px-5 pb-2">
-        <PrefRow c={c} label="Auto-refresh on start" hint="Applied when the dashboard loads"><select value={prefs.refresh} onChange={(e) => setPrefs({ refresh: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}>{[['off', 'Off'], ['5', '5 seconds'], ['10', '10 seconds'], ['30', '30 seconds'], ['60', '1 minute'], ['300', '5 minutes']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></PrefRow>
+        <PrefRow c={c} label="Auto-refresh on start" hint="Applied when the dashboard loads"><Select value={prefs.refresh} onChange={(e) => setPrefs({ refresh: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}>{[['off', 'Off'], ['5', '5 seconds'], ['10', '10 seconds'], ['30', '30 seconds'], ['60', '1 minute'], ['300', '5 minutes']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></PrefRow>
         <PrefRow c={c} label="Left panel on start" hint="Collapsed still expands over the page when you hover it">{seg([['open', 'Expanded'], ['collapsed', 'Collapsed']], prefs.sidebar, (v) => setPrefs({ sidebar: v }))}</PrefRow>
       </div><p className="px-5 pb-4 text-[11px]" style={{ color: c.textTertiary }}>Preferences are stored in this browser only.</p></SectionCard>
       <SectionCard c={c} title="Change password"><div className="p-5 flex flex-col gap-3">

@@ -25,7 +25,7 @@ export function HeatStrip({ c, cells, warnAt, unit, emptyText }) {
   return (
     <div className="px-4 pt-4 pb-3">
       <div className="flex gap-[3px]">{cells.map((x, i) => { const t = (Number(x.v) || 0) / max; const hot = warnAt != null && x.v > warnAt; return (
-        <div key={i} className="flex-1 min-w-0 flex flex-col items-center gap-1.5" title={`${x.label}:00 · ${fmtNum(x.v, 0)} ${unit}`}>
+        <div key={i} className="flex-1 min-w-0 flex flex-col items-center gap-1.5" data-tip={`${x.label}:00 · ${fmtNum(x.v, 0)} ${unit}`}>
           <div className="w-full rounded-md flex items-end justify-center" style={{ height: 46, backgroundColor: x.v ? (hot ? hexToRgba(c.warn, 0.3 + 0.55 * t) : seqFill(c, t)) : c.raised, boxShadow: hot ? `inset 0 0 0 1px ${hexToRgba(c.warn, 0.7)}` : 'none' }}>
             {x.v > 0 && <span className="text-[10px] mono pb-1 leading-none" style={{ color: hot ? (c.mode === 'light' ? c.textPrimary : '#1A1200') : seqInk(c, t) }}>{fmtNum(x.v, 0)}</span>}
           </div>

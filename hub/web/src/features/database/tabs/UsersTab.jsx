@@ -7,6 +7,7 @@ import { SectionCard } from '../../../design/components/card';
 import { hexToRgba } from '../../../design/tokens';
 import { DataTable } from '../../../design/components/DataTable';
 import { MapButton, REL_IDENT } from '../../maps/relations';
+import { Check } from '../../../design/components/forms';
 
 export function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, onMap }) {
   const [profOpen, setProfOpen] = useState(null);   // R8: which profile is expanded (null = all collapsed)
@@ -36,7 +37,7 @@ export function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, o
       </div>
       <div className="flex flex-wrap gap-2 items-center">
         <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['ALL', 'All'], ['OPEN', 'Open (' + counts.OPEN + ')'], ['LOCKED', 'Locked (' + counts.LOCKED + ')'], ['EXPIRED', 'Expired (' + counts.EXPIRED + ')']].map(([v, l]) => <Chip key={v} c={c} active={st === v} onClick={() => setSt(v)}>{l}</Chip>)}</div>
-        <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={hideSys} onChange={(e) => setHideSys(e.target.checked)} style={{ accentColor: c.signal }} />Hide Oracle-maintained</label>
+        <Check c={c} checked={hideSys} onChange={(v) => setHideSys(v)} label={"Hide Oracle-maintained"} />
         <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter users…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>} />
         <span className="text-xs ml-auto" style={{ color: c.textTertiary }}>{rows.length} of {all.length}</span>
       </div>
@@ -52,7 +53,7 @@ export function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, o
             <td className="px-4 py-2.5 text-xs" style={{ color: c.textSecondary }}>{u.authentication_type}</td><td className="px-4 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{u.created || '—'}</td>
             <td className="px-4 py-2.5 mono text-xs" style={{ color: u.last_login ? c.textSecondary : c.textTertiary }}>{u.last_login || 'never'}</td>
             <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{u.password_changed || '—'}</td>
-            <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: soon(u.expiry_date) ? c.warn : c.textTertiary }}>{u.expiry_date ? (soon(u.expiry_date) ? <span title={u.expiry_date}>in {daysTo(u.expiry_date)} d</span> : u.expiry_date) : '—'}</td>
+            <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: soon(u.expiry_date) ? c.warn : c.textTertiary }}>{u.expiry_date ? (soon(u.expiry_date) ? <span data-tip={u.expiry_date}>in {daysTo(u.expiry_date)} d</span> : u.expiry_date) : '—'}</td>
             <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{u.lock_date || '—'}</td>
             <td className="px-4 py-2.5 mono text-right">{u.sessions || 0}</td></tr>); }} /></div>
       </SectionCard>

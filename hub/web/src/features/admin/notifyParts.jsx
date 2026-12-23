@@ -13,11 +13,11 @@ export function useStyles(c) {
 }
 export function Btn({ c, primary, disabled, onClick, children, title }) {
   const s = useStyles(c);
-  return <button type="button" title={title} disabled={disabled} onClick={onClick} className="focusable text-xs px-3 py-1.5 rounded-md whitespace-nowrap" style={s.btn(primary, disabled)}>{children}</button>;
+  return <button type="button" data-tip={title} disabled={disabled} onClick={onClick} className="focusable text-xs px-3 py-1.5 rounded-md whitespace-nowrap" style={s.btn(primary, disabled)}>{children}</button>;
 }
 export const resultChip = (c, last) => (!last ? <ToneChip c={c} tone="none">not used yet</ToneChip>
   : last.status === 'SENT' ? <ToneChip c={c} tone="ok">OK · {fmtSince(last.sent_at)}</ToneChip>
-  : <span title={last.error || ''}><ToneChip c={c} tone="crit">FAILED · {fmtSince(last.sent_at)}</ToneChip></span>);
+  : <span data-tip={last.error || ''}><ToneChip c={c} tone="crit">FAILED · {fmtSince(last.sent_at)}</ToneChip></span>);
 export const peopleOf = (d, emails) => emails.map((e) => (d.people || []).find((p) => p.email === e) || { email: e });
 // who a rule / report reaches: people merged (no duplicates), spaces once
 export function reach(d, groupIds) {

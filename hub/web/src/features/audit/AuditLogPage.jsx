@@ -10,6 +10,7 @@ import { ago, fmtDateTime, fmtMs, fmtTime } from '../../lib/format';
 import { SectionCard } from '../../design/components/card';
 import { EmptyState } from '../../design/components/core';
 import { DataTable } from '../../design/components/DataTable';
+import { Check, Select } from '../../design/components/forms';
 
 // ---- Audit viewer (batch 19 timeline + batch 23 admin views): Activity · Sign-ins · People. view.audit only. ----
 export const AUDIT_CATS = [['', 'Everything'], ['ACTION', 'Actions'], ['AUTH', 'Sign-ins'], ['USER', 'Users'], ['REGISTRY', 'Registry'], ['AGENT', 'Agents'], ['SETTINGS', 'Settings'], ['AUDIT', 'Audit'], ['OTHER', 'Other']];
@@ -156,7 +157,7 @@ export function AuditLogPage({ c }) {
   const quickOn = (qk) => Object.keys(qk.set).every((k) => f[k] === qk.set[k]) && chips.length === Object.keys(qk.set).length;
   const tabBtn = (id, label) => (<button key={id} onClick={() => setTab(id)} className="focusable text-sm px-4 py-1.5 rounded-md" style={{ backgroundColor: tab === id ? c.raised : 'transparent', color: tab === id ? c.textPrimary : c.textSecondary }}>{label}</button>);
   const rangeBar = (<div className="flex gap-1 flex-wrap">{AUDIT_RANGES.map(([k, l]) => <button key={k} onClick={() => setRange(k)} className="focusable text-xs px-2.5 py-1 rounded-md" style={sel(range === k)}>{l}</button>)}</div>);
-  const liveBox = (<label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} style={{ accentColor: c.signal }} />Live (15 s)</label>);
+  const liveBox = (<Check c={c} checked={live} onChange={(v) => setLive(v)} label={"Live (15 s)"} />);
   const burst = (r) => r.failed >= 5 || ((r.accounts || 0) >= 3 && r.failed > 0);
   return (
     <div className="flex flex-col gap-5">
@@ -182,20 +183,20 @@ export function AuditLogPage({ c }) {
               {AUDIT_QUICK.map((qk) => <button key={qk.k} onClick={() => setF({ ...AUDIT_EMPTY, q: f.q, ...qk.set })} className="focusable text-xs px-2.5 py-1 rounded-md" style={sel(quickOn(qk))}>{qk.label}</button>)}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Who" value={f.actor} onChange={(e) => patch({ actor: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Anyone</option>{fac.actors.map((a) => <option key={a} value={a}>{a}</option>)}</select>
-              <select aria-label="What" value={f.action} onChange={(e) => patch({ action: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Any action</option>{fac.actions.map((a) => <option key={a} value={a}>{auditLabel(a)}</option>)}</select>
-              <select aria-label="Result" value={f.outcome} onChange={(e) => patch({ outcome: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Any result</option><option value="OK">OK</option><option value="FAILED">Failed</option><option value="DENIED">Denied</option></select>
-              <select aria-label="From" value={f.ip} onChange={(e) => patch({ ip: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Any source address</option>{fac.ips.map((a) => <option key={a} value={a}>{a}</option>)}</select>
+              <Select aria-label="Who" value={f.actor} onChange={(e) => patch({ actor: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Anyone</option>{fac.actors.map((a) => <option key={a} value={a}>{a}</option>)}</Select>
+              <Select aria-label="What" value={f.action} onChange={(e) => patch({ action: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Any action</option>{fac.actions.map((a) => <option key={a} value={a}>{auditLabel(a)}</option>)}</Select>
+              <Select aria-label="Result" value={f.outcome} onChange={(e) => patch({ outcome: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Any result</option><option value="OK">OK</option><option value="FAILED">Failed</option><option value="DENIED">Denied</option></Select>
+              <Select aria-label="From" value={f.ip} onChange={(e) => patch({ ip: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={inp}><option value="">Any source address</option>{fac.ips.map((a) => <option key={a} value={a}>{a}</option>)}</Select>
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-md flex-1" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, minWidth: 200 }}><Search size={13} style={{ color: c.textTertiary }} /><input value={f.q} onChange={(e) => patch({ q: e.target.value })} placeholder="Search action, person, target, details…" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} /></div>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               {chips.map(([l, clr]) => <button key={l} onClick={() => patch(clr)} className="focusable flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full" style={{ backgroundColor: hexToRgba(c.signal, 0.16), color: c.textPrimary }}>{l}<X size={11} /></button>)}
               {(chips.length > 0 || f.q) && <button onClick={() => setF(AUDIT_EMPTY)} className="focusable text-[11px] underline" style={{ color: c.textTertiary }}>Clear all</button>}
               <span className="flex-1" />
-              <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={reads} onChange={(e) => setReads(e.target.checked)} style={{ accentColor: c.signal }} />Include read-only lookups</label>
+              <Check c={c} checked={reads} onChange={(v) => setReads(v)} label={"Include read-only lookups"} />
               {liveBox}
               <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshMark size={13} mono />Refresh</button>
-              <button onClick={exportCsv} disabled={!entries || !entries.length} title="Exports everything matching these filters (up to 5000 rows), not just what is loaded" className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, opacity: entries && entries.length ? 1 : 0.5 }}><Download size={13} />Export CSV</button>
+              <button onClick={exportCsv} disabled={!entries || !entries.length} data-tip="Exports everything matching these filters (up to 5000 rows), not just what is loaded" className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, opacity: entries && entries.length ? 1 : 0.5 }}><Download size={13} />Export CSV</button>
             </div>
           </div>
         </SectionCard>
@@ -210,13 +211,13 @@ export function AuditLogPage({ c }) {
                   { key: 'outcome', label: 'Result' }, { key: 'durationMs', label: 'Took', type: 'num' }, { key: 'ip', label: 'From' }, { key: 'category', label: 'Type' }]}
                   renderRow={(e) => (
                     <tr className="row-hover cursor-pointer transition-colors duration-150" style={{ borderTop: `1px solid ${c.hairline}`, backgroundColor: open === e.key ? c.raised : 'transparent' }} onClick={() => setOpen(e.key)}>
-                      <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary, whiteSpace: 'nowrap' }} title={e.at}>{e.at ? fmtDateTime(e.at) : '—'}</td>
-                      <td className="px-5 py-2.5">{e.actor ? <button onClick={(ev) => { ev.stopPropagation(); patch({ actor: e.actor }); }} title={'Show only ' + e.actor} className="focusable hover:underline text-left">{e.actor}</button> : <span style={{ color: c.textTertiary }}>system</span>}</td>
+                      <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary, whiteSpace: 'nowrap' }} data-tip={e.at}>{e.at ? fmtDateTime(e.at) : '—'}</td>
+                      <td className="px-5 py-2.5">{e.actor ? <button onClick={(ev) => { ev.stopPropagation(); patch({ actor: e.actor }); }} data-tip={'Show only ' + e.actor} aria-label={'Show only ' + e.actor} className="focusable hover:underline text-left">{e.actor}</button> : <span style={{ color: c.textTertiary }}>system</span>}</td>
                       <td className="px-5 py-2.5"><span>{auditLabel(e.action)}</span>{e.lane === 'READ' && <span className="ml-2 text-[10px] px-1.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>read</span>}<span className="block text-[10px] mono" style={{ color: c.textTertiary }}>{e.action}{e.version ? ' v' + e.version : ''}</span></td>
-                      <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{e.target && e.targetType && e.targetId != null ? <button onClick={(ev) => { ev.stopPropagation(); patch({ tgt: { type: e.targetType, id: e.targetId, label: e.target } }); }} title="Show everything on this" className="focusable hover:underline text-left mono">{e.target}</button> : (e.target || '—')}</td>
+                      <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{e.target && e.targetType && e.targetId != null ? <button onClick={(ev) => { ev.stopPropagation(); patch({ tgt: { type: e.targetType, id: e.targetId, label: e.target } }); }} data-tip="Show everything on this" aria-label="Show everything on this" className="focusable hover:underline text-left mono">{e.target}</button> : (e.target || '—')}</td>
                       <td className="px-5 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: hexToRgba(tone(e.outcome), 0.14), color: tone(e.outcome) }}>{e.outcome || '—'}</span></td>
                       <td className="px-5 py-2.5 text-right mono text-xs" style={{ color: c.textSecondary }}>{fmtMs(e.durationMs)}</td>
-                      <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{e.ip ? <button onClick={(ev) => { ev.stopPropagation(); patch({ ip: e.ip }); }} title="Show everything from this address" className="focusable hover:underline mono">{e.ip}</button> : '—'}</td>
+                      <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{e.ip ? <button onClick={(ev) => { ev.stopPropagation(); patch({ ip: e.ip }); }} data-tip="Show everything from this address" aria-label="Show everything from this address" className="focusable hover:underline mono">{e.ip}</button> : '—'}</td>
                       <td className="px-5 py-2.5 text-xs" style={{ color: c.textTertiary }}>{e.category}</td>
                     </tr>)} />
                 {more.has && <div className="p-4 text-center" style={{ borderTop: `1px solid ${c.hairline}` }}><button onClick={loadMore} disabled={busy} className="focusable text-xs px-4 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}>{busy ? 'Loading…' : 'Load older entries'}</button></div>}
@@ -257,13 +258,13 @@ export function AuditLogPage({ c }) {
           {people === null ? <div className="p-16 text-center text-sm" style={{ color: c.textTertiary }}>Loading…</div> : people.length === 0 ? <EmptyState c={c} title="Nobody was active in this range" subtitle="Widen the time range." /> : (
             <DataTable c={c} rows={people} rowKey={(p) => p.actor} cols={[{ key: 'actor', label: 'Who' }, { key: 'signIns', label: 'Sign-ins', type: 'num' }, { key: 'signInsFailed', label: 'Failed sign-ins', type: 'num' }, { key: 'changes', label: 'Admin changes', type: 'num' }, { key: 'actions', label: 'Actions run', type: 'num' }, { key: 'failed', label: 'Failed', type: 'num' }, { key: 'denied', label: 'Denied', type: 'num' }, { key: 'lastAt', label: 'Last active' }, { key: 'lastIp', label: 'Last from' }]}
               renderRow={(p) => (
-                <tr className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => jump({ actor: p.actor })} title={'Everything ' + p.actor + ' did'}>
+                <tr className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => jump({ actor: p.actor })} data-tip={'Everything ' + p.actor + ' did'}>
                   <td className="px-5 py-2.5">{p.actor}</td><td className="px-5 py-2.5 text-right mono text-xs">{p.signIns}</td>
                   <td className="px-5 py-2.5 text-right mono text-xs" style={{ color: p.signInsFailed ? c.warn : c.textSecondary }}>{p.signInsFailed}</td>
                   <td className="px-5 py-2.5 text-right mono text-xs">{p.changes}</td><td className="px-5 py-2.5 text-right mono text-xs">{p.actions}</td>
                   <td className="px-5 py-2.5 text-right mono text-xs" style={{ color: p.failed ? c.crit : c.textSecondary }}>{p.failed}</td>
                   <td className="px-5 py-2.5 text-right mono text-xs" style={{ color: p.denied ? c.warn : c.textSecondary }}>{p.denied}</td>
-                  <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }} title={p.lastAt}>{ago(p.lastAt)}</td><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{p.lastIp || '—'}</td>
+                  <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }} data-tip={p.lastAt}>{ago(p.lastAt)}</td><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{p.lastIp || '—'}</td>
                 </tr>)} />)}
         </SectionCard>
         <p className="text-[11px]" style={{ color: c.textTertiary }}>Click a person to see everything they did. "Actions run" counts queued actions that change something (read-only lookups are excluded). Agents appear as <span className="mono">agent</span>; unknown names are failed sign-in attempts.</p>

@@ -11,10 +11,11 @@ import { EmptyState, Field, Modal, ToneChip, Toggle } from '../../design/compone
 import { AvatarStack, ChoiceChips, OptionTiles, NumberStepper, RecipientInput, Segmented, SeverityLadder, isEmail } from '../../design/components/forms';
 import { envHue, hexToRgba } from '../../design/tokens';
 import { Btn, GroupPicker, peopleOf, reach, resultChip, useStyles } from './notifyParts';   // Batch 77: shared with the Reports tab
-import { ReportsTab } from './ReportsTab';                                                    // Batch 77
+import { ReportsTab } from './ReportsTab';
+import { ReachTest } from './ReachTest';                                                      // Batch 82                                                    // Batch 77
 import { Archive, Bell, BellRing, Check as CheckIcon, CircleCheck, FileWarning, Gauge, HardDrive, KeyRound, Layers, Mail, MessageSquare, Plus, Power, Radar, ShieldCheck, TrendingUp, Users, Webhook } from 'lucide-react';
 
-const TABS = [['channels', 'Channels'], ['groups', 'Groups'], ['rules', 'Rules'], ['reports', 'Reports'], ['log', 'Delivery log'], ['preview', 'Preview']];   // reports: Batch 77
+const TABS = [['channels', 'Channels'], ['groups', 'Groups'], ['rules', 'Rules'], ['reports', 'Reports'], ['log', 'Delivery log'], ['preview', 'Preview'], ['reach', 'Reach test']];   // reports: Batch 77 · reach: Batch 82
 const VIA_LABEL = { EMAIL: 'Email', GCHAT: 'Google Chat', WEBHOOK: 'Webhook' };
 const EVENT_LABEL = { raise: 'raised', worse: 'got worse', resolve: 'resolved', remind: 'reminder', group: 'grouped', test: 'test', report: 'report' };
 
@@ -40,7 +41,7 @@ export function NotificationsPage({ c }) {
         {d.last_run && d.last_run.at && <p className="text-[11px] mt-1" style={{ color: c.textTertiary }}>Last check {fmtSince(d.last_run.at)}{d.last_run.ok === false ? ' — ' + d.last_run.error : d.last_run.counts ? ` — ${d.last_run.counts.sent} sent, ${d.last_run.counts.failed} failed` : ''}</p>}
       </div>
       <div className="overflow-x-auto noscrollbar"><Segmented c={c} ariaLabel="Section" value={tab} onChange={setTab} options={TABS.map(([k, label]) => [k, <span key={k} className="inline-flex items-center gap-1.5">{label}
-        {k === 'channels' && failing ? <span className="inline-block rounded-full" style={{ width: 7, height: 7, backgroundColor: c.crit }} title={failing + ' failing'} /> : null}
+        {k === 'channels' && failing ? <span className="inline-block rounded-full" style={{ width: 7, height: 7, backgroundColor: c.crit }} data-tip={failing + ' failing'} /> : null}
         {k === 'rules' || k === 'groups' ? <span className="mono text-[10px] px-1.5 rounded-full" style={{ backgroundColor: c.void, color: c.textTertiary }}>{k === 'rules' ? d.rules.length : d.groups.length}</span> : null}</span>])} /></div>
       {tab === 'channels' && <Channels c={c} d={d} call={call} />}
       {tab === 'groups' && <Groups c={c} d={d} call={call} />}
@@ -48,6 +49,7 @@ export function NotificationsPage({ c }) {
       {tab === 'reports' && <ReportsTab c={c} d={d} />}
       {tab === 'log' && <DeliveryLog c={c} d={d} />}
       {tab === 'preview' && <Preview c={c} />}
+      {tab === 'reach' && <ReachTest c={c} d={d} />}
     </div>
   );
 }
@@ -128,7 +130,7 @@ const CAT_ICON = { availability: Power, space: HardDrive, backup: Archive, perfo
 const shortCat = (label) => label.replace(/ \(.*$/, '');
 function SpaceTag({ c, x }) {
   const Icon = x.dtype === 'GCHAT' ? MessageSquare : Webhook;
-  return <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md whitespace-nowrap" style={{ backgroundColor: c.raised, color: x.active ? c.textSecondary : c.textTertiary }} title={x.active ? '' : 'switched off'}>
+  return <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md whitespace-nowrap" style={{ backgroundColor: c.raised, color: x.active ? c.textSecondary : c.textTertiary }} data-tip={x.active ? '' : 'switched off'}>
     <Icon size={11} /> {x.name}{!x.active && ' (off)'}</span>;
 }
 function Groups({ c, d, call }) {
@@ -205,7 +207,7 @@ function Rules({ c, d, call }) {
       {!d.rules.length ? <EmptyState c={c} icon={BellRing} title="No rules yet — nothing is sent" subtitle="A typical start: critical PROD alerts to PROD DBAs by email and Chat with reminders; PROD space and backup warnings to the Chat space only." /> : (
         <ul className="p-3 flex flex-col gap-2">{d.rules.map((r) => { const f = ruleForm(r); const rc = reach(d, f.group_ids); return (
           <li key={r.id} className="rounded-xl px-4 py-3 flex items-start gap-4 lift" style={{ border: `1px solid ${c.hairline}`, backgroundColor: c.surface, opacity: r.active ? 1 : 0.55 }}>
-            <span className="mono text-[11px] pt-1 w-6 shrink-0 text-right" style={{ color: c.textTertiary }} title="Order">{r.position}</span>
+            <span className="mono text-[11px] pt-1 w-6 shrink-0 text-right" style={{ color: c.textTertiary }} data-tip="Order">{r.position}</span>
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold mb-0.5" style={{ color: c.textPrimary }}>{r.name}</p>
               <RuleSentence c={c} d={d} r={f} />
@@ -302,7 +304,7 @@ function DeliveryLog({ c, d }) {
         <tbody>{rows.map((x) => (
           <tr key={x.id} className="row-hover" style={{ borderTop: `1px solid ${c.hairline}` }}>
             <td className="px-4 py-2 text-[11px] whitespace-nowrap" style={{ color: c.textSecondary }}>{fmtSince(x.sent_at)}</td>
-            <td className="px-4 py-2">{x.status === 'SENT' ? <ToneChip c={c} tone="ok">SENT</ToneChip> : <span title={x.error || ''}><ToneChip c={c} tone="crit">FAILED</ToneChip></span>}{x.error && <p className="text-[11px] max-w-xs" style={{ color: c.crit }}>{x.error}</p>}</td>
+            <td className="px-4 py-2">{x.status === 'SENT' ? <ToneChip c={c} tone="ok">SENT</ToneChip> : <span data-tip={x.error || ''}><ToneChip c={c} tone="crit">FAILED</ToneChip></span>}{x.error && <p className="text-[11px] max-w-xs" style={{ color: c.crit }}>{x.error}</p>}</td>
             <td className="px-4 py-2 text-xs">{EVENT_LABEL[x.event] || x.event}</td>
             <td className="px-4 py-2 text-xs max-w-md">{x.title}</td>
             <td className="px-4 py-2 text-xs">{VIA_LABEL[x.channel] || x.channel}</td>

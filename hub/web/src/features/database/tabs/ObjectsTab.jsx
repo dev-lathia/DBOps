@@ -7,6 +7,7 @@ import { SectionCard } from '../../../design/components/card';
 import { fmtNum } from '../../../lib/format';
 import { DataTable, STATUS_STYLE, selStyle } from '../../../design/components/DataTable';
 import { MapButton, REL_IDENT } from '../../maps/relations';
+import { Select } from '../../../design/components/forms';
 
 export function ObjectsTabLive({ c, data, loading, error, onRefresh, onMap }) {
   const [owner, setOwner] = useState('ALL'); const [type, setType] = useState('ALL'); const [top, setTop] = useState('50'); const [shown, setShown] = useState(50); const [bad, setBad] = useState(false); const [q, setQ] = useState('');
@@ -53,8 +54,8 @@ export function ObjectsTabLive({ c, data, loading, error, onRefresh, onMap }) {
             <td className="px-4 py-1.5" style={{ width: '38%' }}><div className="flex items-center gap-2"><div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: c.raised }}><span className="block h-full rounded-full" style={{ width: Math.max(1, ((Number(o.size_gb) || 0) / maxO) * 100) + '%', backgroundColor: seqFill(c, 0.3 + 0.55 * ((Number(o.size_gb) || 0) / maxO)) }} /></div><span className="mono w-16 text-right" style={{ color: c.textSecondary }}>{fmtNum(o.size_gb, 2)} GB</span></div></td></tr>))}</tbody></table></div>
       </SectionCard></>); })()}
       <div className="flex flex-wrap gap-2 items-center">
-        <select value={owner} onChange={(e) => setOwner(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{owners.map((o) => <option key={o} value={o}>{o === 'ALL' ? 'All owners' : o}</option>)}</select>
-        <select value={type} onChange={(e) => setType(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{types.map((t) => <option key={t} value={t}>{t === 'ALL' ? 'All types' : t}</option>)}</select>
+        <Select value={owner} onChange={(e) => setOwner(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{owners.map((o) => <option key={o} value={o}>{o === 'ALL' ? 'All owners' : o}</option>)}</Select>
+        <Select value={type} onChange={(e) => setType(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{types.map((t) => <option key={t} value={t}>{t === 'ALL' ? 'All types' : t}</option>)}</Select>
         <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['10', 'Top 10'], ['20', 'Top 20'], ['50', 'Top 50'], ['ALL', 'All']].map(([v, l]) => <Chip key={v} c={c} active={!bad && top === v} onClick={() => { setBad(false); setTop(v); setShown(v === '50' ? 50 : Number(v)); }}>{l}</Chip>)}</div>
         <button onClick={() => setBad(!bad)} className="focusable text-[11px] px-2.5 py-1.5 rounded-md" style={{ backgroundColor: bad ? hexToRgba(c.crit, 0.16) : c.raised, color: bad ? c.crit : c.textSecondary, border: `1px solid ${c.hairline}` }}>Invalid only ({totalInvalid})</button>
         <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter objects…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>} />

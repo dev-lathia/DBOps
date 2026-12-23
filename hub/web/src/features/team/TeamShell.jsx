@@ -11,12 +11,9 @@ import { useToast } from '../../design/components/toast';
 import { BroadcastCard, MessageText } from './TeamParts';
 
 export function TeamButton({ c, onClick, unseen = 0 }) {
-  const [pop, setPop] = useState(false);
   return (
     <div className="fixed z-40" style={{ right: 24, bottom: 24 }}>
-      {pop && <span role="tooltip" className="absolute right-full mr-3 top-1/2 -translate-y-1/2 whitespace-nowrap text-[12px] font-medium px-2.5 py-1.5 rounded-lg pop-in"
-        style={{ backgroundColor: c.surface, color: c.textPrimary, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>Tell the team <kbd className="k ml-1">T</kbd></span>}
-      <button type="button" onClick={onClick} onMouseEnter={() => setPop(true)} onMouseLeave={() => setPop(false)} onFocus={() => setPop(true)} onBlur={() => setPop(false)}
+      <button type="button" onClick={onClick} data-tip="Tell the team" data-tip-keys="T"   /* Batch 82: the kit tooltip (design/components/tip.jsx) */
         aria-label="Tell the team (T)" className="focusable lift relative h-14 w-14 rounded-full flex items-center justify-center"
         style={{ background: `radial-gradient(120% 120% at 30% 20%, ${hexToRgba('#FEFFC4', 0.16)}, transparent 55%), ${c.mode === 'light' ? '#14181D' : '#0D1014'}`,
           boxShadow: `0 10px 30px ${hexToRgba('#000000', c.mode === 'light' ? 0.25 : 0.5)}, 0 0 0 1px ${hexToRgba('#00AE45', 0.45)}, inset 0 1px 0 ${hexToRgba('#FFFFFF', 0.08)}` }}>

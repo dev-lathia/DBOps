@@ -11,6 +11,7 @@ import { CheckCircle2, CloudUpload, Copy, Plus, Trash2 } from 'lucide-react';
 import { SectionCard } from '../../design/components/card';
 import { RedoStepList, StepList, fromBackend } from '../../design/components/StepList';
 import { useCountdown } from '../../hooks/useCountdown';
+import { Check, Select } from '../../design/components/forms';
 
 export function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
   const toast = useToast();
@@ -96,7 +97,7 @@ export function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
   }
   return (
     <div className="flex flex-col gap-4 p-5">
-      <Field c={c} label="Server *" hint="Databases are discovered on the server itself — through its agent."><select value={serverId} onChange={(e) => pickServer(e.target.value)} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{servers.map((x) => <option key={x.id} value={x.id}>{x.hostname}</option>)}</select></Field>
+      <Field c={c} label="Server *" hint="Databases are discovered on the server itself — through its agent."><Select value={serverId} onChange={(e) => pickServer(e.target.value)} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{servers.map((x) => <option key={x.id} value={x.id}>{x.hostname}</option>)}</Select></Field>
       <div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-medium" style={{ color: c.textSecondary }}>Databases on this server (from oratab)</span>
@@ -114,7 +115,7 @@ export function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
               <button key={e.sid} disabled={!!detecting || e.is_asm || added} onClick={() => pick(e)} className="focusable row-hover w-full text-left flex items-center gap-3 px-3 py-2 text-sm" style={{ borderTop: `1px solid ${c.hairline}`, backgroundColor: sel ? hexToRgba(c.signal, 0.12) : 'transparent', opacity: (e.is_asm || added) ? 0.45 : 1 }}>
                 <span className="mono w-28 shrink-0">{e.sid}</span><span className="mono text-[11px] flex-1 truncate" style={{ color: c.textTertiary }}>{e.oracle_home}</span>
                 {e.is_asm ? <span className="text-[10px]" style={{ color: c.textTertiary }}>ASM</span>
-                  : added ? <span className="text-[10px] mono px-1.5 rounded" title="Already in the registry" style={{ backgroundColor: hexToRgba(c.signal, 0.16), color: c.signal }}>already added</span>
+                  : added ? <span className="text-[10px] mono px-1.5 rounded" data-tip="Already in the registry" style={{ backgroundColor: hexToRgba(c.signal, 0.16), color: c.signal }}>already added</span>
                   : !e.home_exists ? <span className="text-[10px] mono px-1.5 rounded" style={{ backgroundColor: hexToRgba(c.crit, 0.14), color: c.crit }}>home missing</span>
                   : <span className="text-[10px] mono px-1.5 rounded" style={{ backgroundColor: hexToRgba(e.running ? c.ok : c.warn, 0.14), color: e.running ? c.ok : c.warn }}>{e.running ? 'running' : 'not running'}</span>}
                 {detecting === e.sid && <span className="text-[10px]" style={{ color: c.textTertiary }}>reading…</span>}
@@ -155,8 +156,8 @@ export function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
           )}
         </div>
       )}
-      {det && !standby && <label className="flex items-center gap-2 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={monitorOnly} onChange={(e) => setMonitorOnly(e.target.checked)} style={{ accentColor: c.signal }} />Monitoring only — don't create the write account (kill session, scripts…)</label>}
-      <Field c={c} label="Environment" hint="Defaults to the server's environment."><select value={environment} onChange={(e) => setEnvironment(e.target.value)} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</select></Field>
+      {det && !standby && <Check c={c} checked={monitorOnly} onChange={(v) => setMonitorOnly(v)} label={"Monitoring only — don't create the write account (kill session, scripts…)"} />}
+      <Field c={c} label="Environment" hint="Defaults to the server's environment."><Select value={environment} onChange={(e) => setEnvironment(e.target.value)} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</Select></Field>
       <p className="text-[11px]" style={{ color: c.textTertiary }}>Adding creates a read-only {det && !standby ? '' : ''}account{!monitorOnly ? ' and a write account' : ''} on the database. Their passwords are generated on the server and never leave it.</p>
       {environment === 'PROD' && <ProdAck c={c} checked={prodAck} onChange={setProdAck} what={'creating accounts on this database' + (monitorOnly ? '' : ' (read-only and write)')} />}
       <div className="flex justify-end gap-2 pt-1"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={run} disabled={(environment === 'PROD' && !prodAck) || !det || (!det.connectable && !service) || !test || !test.ok} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: (environment === 'PROD' && !prodAck) || !det || (!det.connectable && !service) || !test || !test.ok ? 0.5 : 1 }}>Add database</button></div>
@@ -326,7 +327,7 @@ export function PostConnectForm({ c, serverId, onDone }) {
       {st && (<div className="flex flex-wrap gap-2 text-xs">{[['Hostname', st.agent.hostname], ['IP', st.agent.ip], ['OS', st.agent.os], ['Agent', st.agent.version], ['Install path', st.agent.install_dir]].map(([k, v]) => (<span key={k} className="px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}><span style={{ color: c.textTertiary }}>{k} </span><span className="mono">{v || '—'}</span></span>))}</div>)}
       <div className="grid grid-cols-2 gap-3">
         <Field c={c} label="Label *" hint="How this server is named everywhere. Pre-filled with the hostname the agent reported."><input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
-        <Field c={c} label="Environment *" hint="Decides who can see and act on it."><select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</select></Field>
+        <Field c={c} label="Environment *" hint="Decides who can see and act on it."><Select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</Select></Field>
         <Field c={c} label="Owner / contact" hint="Who to page if something is wrong here."><input value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
         <Field c={c} label="Tags" hint="Comma-separated."><input value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
       </div>
@@ -387,7 +388,7 @@ export function AddServerFlow({ c, open, existing, rekey, onClose, onChanged }) 
           <p className="text-sm" style={{ color: c.textSecondary }}>Nothing is required. DBOps creates the server, gives you a one-line install command, and learns everything else (hostname, IP, OS, install path) from the agent itself once it connects.</p>
           <div className="grid grid-cols-2 gap-3">
             <Field c={c} label="Label (optional)" hint="A name for you. Leave empty — it is pre-filled from the agent’s hostname later."><input value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
-            <Field c={c} label="Environment" hint="Defaults to RND. You can change it in the next step."><select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</select></Field>
+            <Field c={c} label="Environment" hint="Defaults to RND. You can change it in the next step."><Select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</Select></Field>
           </div>
           {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
           <div className="flex justify-end gap-2"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={create} disabled={busy} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy ? 0.6 : 1 }}>{busy ? 'Creating…' : 'Create & get install command'}</button></div>
@@ -528,8 +529,8 @@ export function AddAtpForm({ c, onDone, onClose }) {
       {stage && (<>
         <div className="flex flex-wrap gap-2 text-xs">{[['File', stage.filename], ['Services found', String(stage.services.length)], ['ewallet.pem', stage.wallet.ewallet_pem ? 'yes' : 'no'], ['cwallet.sso', stage.wallet.cwallet_sso ? 'yes' : 'no']].map(([k, v]) => (<span key={k} className="px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}><span style={{ color: c.textTertiary }}>{k} </span><span className="mono">{v}</span></span>))}</div>
         <div className="grid grid-cols-2 gap-3">
-          <Field c={c} label="2 · Service *" hint="_high = most resources, _low = least. Listed from the wallet itself."><select value={f.alias} onChange={(e) => { setF({ ...f, alias: e.target.value }); setTest(null); }} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{stage.services.map((s) => <option key={s.alias} value={s.alias}>{s.alias} — {s.host}:{s.port}</option>)}</select></Field>
-          <Field c={c} label="Environment" hint="Decides who can see and act on it."><select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</select></Field>
+          <Field c={c} label="2 · Service *" hint="_high = most resources, _low = least. Listed from the wallet itself."><Select value={f.alias} onChange={(e) => { setF({ ...f, alias: e.target.value }); setTest(null); }} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{stage.services.map((s) => <option key={s.alias} value={s.alias}>{s.alias} — {s.host}:{s.port}</option>)}</Select></Field>
+          <Field c={c} label="Environment" hint="Decides who can see and act on it."><Select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</Select></Field>
           <Field c={c} label="3 · Database user *" hint="A read-only monitoring user is best; ADMIN works."><input value={f.user} onChange={(e) => { setF({ ...f, user: e.target.value }); setTest(null); }} autoComplete="off" className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
           <Field c={c} label="Password *" hint="Stored on the hub only; never returned to the browser."><input type="password" value={f.password} onChange={(e) => { setF({ ...f, password: e.target.value }); setTest(null); }} autoComplete="new-password" className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
           <Field c={c} label="Display name" hint="Optional — taken from the database when the test succeeds."><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
@@ -587,13 +588,13 @@ export function RegistryPage({ c, servers, reload, canAdmin = false, onOpenSetup
                 <td className="px-5 py-3 mono" style={{ color: c.textSecondary }}>{s.ip || '—'}</td><td className="px-5 py-3" style={{ color: c.textSecondary }}>{s.os || '—'}</td>
                 <td className="px-5 py-3"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }}>{s.environment}</span></td>
                 <td className="px-5 py-3 mono" style={{ color: c.textSecondary }}>{(s.databases || []).map((d) => d.name).join(', ') || '—'}</td>
-                <td className="px-5 py-3 mono text-xs" style={{ color: c.textSecondary }} title={s.persistenceTier || ''}>{s.installPath || <span style={{ color: c.textTertiary }}>—</span>}{s.persistenceTier && <span className="block text-[10px]" style={{ color: c.textTertiary }}>{s.persistenceTier.replace('_', ' ')}</span>}</td>
+                <td className="px-5 py-3 mono text-xs" style={{ color: c.textSecondary }} data-tip={s.persistenceTier || ''}>{s.installPath || <span style={{ color: c.textTertiary }}>—</span>}{s.persistenceTier && <span className="block text-[10px]" style={{ color: c.textTertiary }}>{s.persistenceTier.replace('_', ' ')}</span>}</td>
                 <td className="px-5 py-3"><AgentBadge c={c} agent={s.agent} /></td>
                 <td className="px-5 py-3 text-right"><div className="flex gap-1.5 justify-end">
                   {s.connectionMethod === 'hub_direct' ? <span className="text-[11px]" style={{ color: c.textTertiary }}>no agent needed</span> : s.agentStatus === 'PENDING' ? (canAdmin && <button onClick={() => setFlow({ existing: { id: s.id, hostname: s.hostname }, rekey: false })} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ backgroundColor: hexToRgba(c.signal, 0.16), color: c.signal }}>Install command</button>)
-                    : (<><button onClick={() => setInstall({ id: s.id, hostname: s.hostname, update: !!(s.agent && s.agent.version) })} title={s.agent && s.agent.update_available ? `Agent is ${s.agent.version} — the hub has ${s.agent.latest}` : `Agent is at the hub's latest version${s.agent.version ? ' (' + s.agent.version + ')' : ''}`} className="focusable text-[11px] px-2 py-1 rounded-md transition-colors duration-150" style={{ backgroundColor: s.agent && s.agent.update_available ? hexToRgba(c.warn, 0.16) : c.raised, color: s.agent && s.agent.update_available ? c.warn : c.textSecondary }}>{!s.agent || !s.agent.version ? 'Install agent' : (s.agent.update_available ? 'Update agent' : 'Reinstall agent')}</button>
-                      {canAdmin && <button onClick={() => setFlow({ existing: { id: s.id, hostname: s.hostname }, rekey: true })} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textSecondary }} title="Revoke the agent credential and issue a new install package">Re-key</button>}</>)}
-                  {canAdmin && s.connectionMethod !== 'hub_direct' && <button onClick={() => setRmSrv({ id: s.id, hostname: s.hostname, environment: s.environment, databases: (s.databases || []).map((d) => d.name) })} title="Remove server" aria-label="Remove server" className="focusable flex items-center p-1.5 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}><Trash2 size={13} /></button>}
+                    : (<><button onClick={() => setInstall({ id: s.id, hostname: s.hostname, update: !!(s.agent && s.agent.version) })} data-tip={s.agent && s.agent.update_available ? `Agent is ${s.agent.version} — the hub has ${s.agent.latest}` : `Agent is at the hub's latest version${s.agent.version ? ' (' + s.agent.version + ')' : ''}`} className="focusable text-[11px] px-2 py-1 rounded-md transition-colors duration-150" style={{ backgroundColor: s.agent && s.agent.update_available ? hexToRgba(c.warn, 0.16) : c.raised, color: s.agent && s.agent.update_available ? c.warn : c.textSecondary }}>{!s.agent || !s.agent.version ? 'Install agent' : (s.agent.update_available ? 'Update agent' : 'Reinstall agent')}</button>
+                      {canAdmin && <button onClick={() => setFlow({ existing: { id: s.id, hostname: s.hostname }, rekey: true })} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textSecondary }} data-tip="Revoke the agent credential and issue a new install package">Re-key</button>}</>)}
+                  {canAdmin && s.connectionMethod !== 'hub_direct' && <button onClick={() => setRmSrv({ id: s.id, hostname: s.hostname, environment: s.environment, databases: (s.databases || []).map((d) => d.name) })} data-tip="Remove server" aria-label="Remove server" className="focusable flex items-center p-1.5 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}><Trash2 size={13} /></button>}
                 </div></td>
               </tr>); })}</tbody>
           </table>
@@ -608,7 +609,7 @@ export function RegistryPage({ c, servers, reload, canAdmin = false, onOpenSetup
                 <td className="px-5 py-3" style={{ color: c.textSecondary }}>{d.version || '—'}</td><td className="px-5 py-3" style={{ color: c.textSecondary }}>{d.cdbMode || '—'}</td><td className="px-5 py-3" style={{ color: c.textSecondary }}>{d.role || '—'}</td>
                 <td className="px-5 py-3 mono text-xs" style={{ color: c.textTertiary }}>{d.dbType === 'ATP' ? `${d.atpAlias || ''} · ${d.atpUser || ''}` : (d.connectionRef || '—')}</td>
                 <td className="px-5 py-3 text-xs" style={{ color: d.credManaged || d.dbType === 'ATP' ? c.ok : c.textTertiary }}>{d.dbType === 'ATP' ? 'wallet on the hub' : d.credManaged ? 'managed by DBOps' : 'external'}</td>
-                <td className="px-5 py-3 text-right"><button onClick={() => setRmDb({ id: d.id, name: d.name, credManaged: d.credManaged })} title="Remove database" aria-label="Remove database" className="focusable flex items-center p-1.5 rounded-md ml-auto" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}><Trash2 size={13} /></button></td>
+                <td className="px-5 py-3 text-right"><button onClick={() => setRmDb({ id: d.id, name: d.name, credManaged: d.credManaged })} data-tip="Remove database" aria-label="Remove database" className="focusable flex items-center p-1.5 rounded-md ml-auto" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}><Trash2 size={13} /></button></td>
               </tr>)))}</tbody></table>)}
       </SectionCard>
       <RemoveDatabaseModal c={c} target={rmDb} onClose={() => setRmDb(null)} onDone={reload} />
@@ -624,6 +625,6 @@ export function AgentBadge({ c, agent }) {
   return (<span className="inline-flex items-center gap-1.5 flex-wrap">
     <span className="text-[10px] mono px-1.5 py-0.5 rounded" style={{ backgroundColor: hexToRgba(col, 0.14), color: col }}>{agent.status || '—'}</span>
     {agent.version && <span className="text-[10px] mono" style={{ color: c.textTertiary }}>v{agent.version}</span>}
-    {agent.update_available && <span className="text-[10px] mono px-1.5 py-0.5 rounded" title={'latest: ' + agent.latest} style={{ backgroundColor: hexToRgba(c.warn, 0.16), color: c.warn }}>update available</span>}
+    {agent.update_available && <span className="text-[10px] mono px-1.5 py-0.5 rounded" data-tip={'latest: ' + agent.latest} style={{ backgroundColor: hexToRgba(c.warn, 0.16), color: c.warn }}>update available</span>}
   </span>);
 }

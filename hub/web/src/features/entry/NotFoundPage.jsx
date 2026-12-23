@@ -46,7 +46,7 @@ export function NotFoundPage({ pathname, onGo, onPalette }) {
   return (
     <div className={'dx-root dx-nf' + (reduced ? ' dx-reduced' : '')}>
       <Backdrop choice={bgChoice()} />
-      <button type="button" className="dx-nflogo dx-link" onClick={() => onGo('/')} title="Overview" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', borderRadius: 8 }}><Lockup height={24} textColor="#ECEFF2" /></button>
+      <button type="button" className="dx-nflogo dx-link" onClick={() => onGo('/')} data-tip="Overview" aria-label="Overview" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', borderRadius: 8 }}><Lockup height={24} textColor="#ECEFF2" /></button>
       <main className="dx-nfmain">
         <div className="dx-nfhero"><SeekSymbol /><NotFoundGlyphs /></div>
         <h1>This page isn't live.</h1>
@@ -55,7 +55,7 @@ export function NotFoundPage({ pathname, onGo, onPalette }) {
           {parts.map((p, i) => (
             <span key={i} style={{ display: 'contents' }}>
               <span className="dx-sep">/</span>
-              <span className={'dx-chip ' + chipState(p, i)} title={p.note || undefined}>
+              <span className={'dx-chip ' + chipState(p, i)} data-tip={p.note || undefined}>
                 <i aria-hidden="true">{i <= shown && p.state === 'ok' ? <Check size={14} strokeWidth={3} /> : i <= shown && p.state === 'bad' ? <X size={14} strokeWidth={3} /> : null}</i>
                 <span>{p.text}</span>{p.note && i <= shown ? <small>{p.note}</small> : null}
               </span>

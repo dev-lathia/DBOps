@@ -21,7 +21,7 @@ const STATE_WORD = { added: 'NEW', changed: 'CHANGED', removed: 'REMOVED' };
 
 function inputStyle(c) { return { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }; }
 function IconBtn({ c, title, onClick, children, tone }) {
-  return <button type="button" title={title} aria-label={title} onClick={onClick} className="focusable p-1.5 rounded-md transition-colors duration-150"
+  return <button type="button" data-tip={title} aria-label={title} onClick={onClick} className="focusable p-1.5 rounded-md transition-colors duration-150"
     style={{ color: tone === 'crit' ? c.crit : c.textTertiary }}>{children}</button>;
 }
 
@@ -33,14 +33,14 @@ function RuleRow({ c, rule, state, canEdit, onToggle, onNote, onDelete, onUndo }
   const save = () => { setEdit(false); const n = cleanNote(note); if ((n || null) !== (rule.info || null)) onNote(n); };
   return (
     <div className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ backgroundColor: mark ? hexToRgba(c[mark], 0.06) : 'transparent', boxShadow: mark ? `inset 2px 0 0 ${c[mark]}` : 'none' }}>
-      <button type="button" disabled={!canEdit || gone} onClick={onToggle} title={rule.enabled ? 'On: matching lines are ignored. Click to turn off.' : 'Off: kept in the table, not applied. Click to turn on.'}
+      <button type="button" disabled={!canEdit || gone} onClick={onToggle} data-tip={rule.enabled ? 'On: matching lines are ignored. Click to turn off.' : 'Off: kept in the table, not applied. Click to turn on.'} aria-label={rule.enabled ? 'On: matching lines are ignored. Click to turn off.' : 'Off: kept in the table, not applied. Click to turn on.'}
         className="focusable relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors duration-150" style={{ backgroundColor: rule.enabled && !gone ? c.signal : c.hairline, opacity: canEdit ? 1 : 0.6 }}>
         <span className="absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all duration-150" style={{ left: rule.enabled ? 18 : 2 }} /></button>
       <span className="mono text-[13px] w-[104px] shrink-0" style={{ color: gone ? c.textTertiary : c.textPrimary, textDecoration: gone ? 'line-through' : 'none' }}>{rule.code}</span>
       <div className="flex-1 min-w-0">
         {edit ? <input autoFocus value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { setEdit(false); setNote(rule.info || ''); } }}
           placeholder="Why it is ignored" className="text-xs px-2 py-1 rounded-md w-full" style={inputStyle(c)} />
-          : <span className="text-xs truncate block" style={{ color: rule.info ? c.textSecondary : c.textTertiary, textDecoration: gone ? 'line-through' : 'none' }} title={rule.info || ''}>{rule.info || (rule.enabled ? 'no note' : 'off — kept, not applied')}</span>}
+          : <span className="text-xs truncate block" style={{ color: rule.info ? c.textSecondary : c.textTertiary, textDecoration: gone ? 'line-through' : 'none' }} data-tip={rule.info || ''} data-tip-cut="1">{rule.info || (rule.enabled ? 'no note' : 'off — kept, not applied')}</span>}
       </div>
       {mark && <ToneChip c={c} tone={mark}>{STATE_WORD[state]}</ToneChip>}
       {canEdit && (state === 'same' || state === 'changed' || state === 'added'
@@ -133,7 +133,7 @@ function AllDatabases({ c, data, changes, canEdit, setChanges, setPreset }) {
               {p && <IconBtn c={c} title="Undo" onClick={() => setChanges((l) => dropChange(l, k))}><Undo2 size={14} /></IconBtn>}
             </div>
             {isOpen && <div className="flex flex-wrap gap-1.5 px-3 pb-3">
-              {row.have.map((h) => <span key={h.id} className="text-[11px] px-2 py-0.5 rounded-md" title={h.info || ''} style={{ backgroundColor: hexToRgba(h.enabled ? c.ok : c.textTertiary, 0.12), color: h.enabled ? c.textPrimary : c.textTertiary }}>{h.name}{h.enabled ? '' : ' · off'}</span>)}
+              {row.have.map((h) => <span key={h.id} className="text-[11px] px-2 py-0.5 rounded-md" data-tip={h.info || ''} style={{ backgroundColor: hexToRgba(h.enabled ? c.ok : c.textTertiary, 0.12), color: h.enabled ? c.textPrimary : c.textTertiary }}>{h.name}{h.enabled ? '' : ' · off'}</span>)}
               {row.missing.map((d) => <span key={d.id} className="text-[11px] px-2 py-0.5 rounded-md" style={{ border: `1px dashed ${c.hairline}`, color: c.textTertiary }}>{d.name} · missing</span>)}
             </div>}
           </div>);

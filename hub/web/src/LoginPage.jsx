@@ -79,7 +79,7 @@ export default function LoginPage({ onLogin, choice = 'cine', onChoice }) {
               <span className="lp-input flex items-center gap-2.5 h-11 pl-3 pr-1 rounded-xl">
                 <Lock size={15} style={{ color: C.textTertiary }} aria-hidden="true" />
                 <input ref={pwRef} type={show ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} onKeyUp={capsCheck} onKeyDown={capsCheck} required autoComplete="current-password" className="flex-1 min-w-0 bg-transparent text-sm outline-none" style={{ color: C.textPrimary }} />
-                <button type="button" onClick={() => setShow((v) => !v)} className="lp-focus h-9 w-9 flex items-center justify-center rounded-lg" aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'} style={{ color: C.textTertiary }}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                <button type="button" onClick={() => setShow((v) => !v)} className="lp-focus h-9 w-9 flex items-center justify-center rounded-lg" aria-label={show ? 'Hide password' : 'Show password'} data-tip={show ? 'Hide password' : 'Show password'} style={{ color: C.textTertiary }}>{show ? <EyeOff size={15} /> : <Eye size={15} />}</button>
               </span>
             </label>
             {error && <div role="alert" className="flex items-start gap-2 text-xs px-3 py-2.5 rounded-lg" style={{ backgroundColor: hexA(C.crit, 0.12), border: `1px solid ${hexA(C.crit, 0.35)}`, color: C.crit, backdropFilter: 'blur(6px)' }}><AlertTriangle size={14} className="shrink-0 mt-px" />{error}</div>}

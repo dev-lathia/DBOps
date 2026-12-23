@@ -11,6 +11,7 @@ import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DataTable } from '../../../design/components/DataTable';
 import { FindingList, LogTableNote, toneCol } from '../shared';
 import { groupIntoSets } from '../../../lib/bucketParser';   // Batch 66: ATP bucket check
+import { Check, Select } from '../../../design/components/forms';
 
 // ---- Backups: recovery point meter (age of the last good DB backup vs the 36 h / 72 h alert thresholds) + 14-day run timeline ----
 export function BackupRpo({ c, sm, jobs }) {
@@ -34,8 +35,8 @@ export function BackupRpo({ c, sm, jobs }) {
       <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
         <div className="flex items-baseline justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>RMAN runs · last 14 days</span><span className="text-[11px]" style={{ color: c.textTertiary }}>one block per job, coloured by result</span></div>
         <div className="flex items-end gap-[3px] mt-3" style={{ height: 64 }}>{days.map((x) => (
-          <div key={x.k} className="flex-1 min-w-0 flex flex-col-reverse gap-[2px] h-full" title={`${fmtDate(x.d)} · ${x.runs.length} job${x.runs.length === 1 ? '' : 's'}`}>
-            {x.runs.length === 0 ? <span className="rounded-sm" style={{ height: 3, backgroundColor: c.raised }} /> : x.runs.slice(0, 8).map((r, i) => <span key={i} className="rounded-sm" title={`${r.type || ''} ${r.status || ''} · ${r.start || ''}`} style={{ height: Math.max(5, 56 / Math.min(8, maxRuns) - 2), backgroundColor: bkTone(c, r.status) }} />)}
+          <div key={x.k} className="flex-1 min-w-0 flex flex-col-reverse gap-[2px] h-full" data-tip={`${fmtDate(x.d)} · ${x.runs.length} job${x.runs.length === 1 ? '' : 's'}`}>
+            {x.runs.length === 0 ? <span className="rounded-sm" style={{ height: 3, backgroundColor: c.raised }} /> : x.runs.slice(0, 8).map((r, i) => <span key={i} className="rounded-sm" data-tip={`${r.type || ''} ${r.status || ''} · ${r.start || ''}`} style={{ height: Math.max(5, 56 / Math.min(8, maxRuns) - 2), backgroundColor: bkTone(c, r.status) }} />)}
           </div>))}</div>
         <div className="flex justify-between text-[10px] mono mt-1.5" style={{ color: c.textTertiary }}><span>{fmtDate(days[0].d).slice(0, 5)}</span><span>today</span></div>
       </div>
@@ -61,7 +62,7 @@ export function BackupTrend({ c, dbId, refreshKey }) {
       <Tooltip contentStyle={tip} cursor={{ fill: hexToRgba(c.signal, 0.08) }} formatter={(v, n, p) => [v + ' ' + unit, name + ' · ' + (p.payload.type || '') + ' · ' + (p.payload.status || '')]} />
       <Bar dataKey={key} radius={[3, 3, 0, 0]} isAnimationActive={false}>{jobs.map((j, k) => <Cell key={k} fill={bkTone(c, j.status)} />)}</Bar></BarChart></ResponsiveContainer></div>);
   return (
-    <SectionCard c={c} title="Job history (every job the collector has seen)" action={<select value={days} onChange={(e) => setDays(Number(e.target.value))} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="History range"><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={180}>Last 180 days (6 months)</option><option value={365}>Last 365 days</option></select>}>
+    <SectionCard c={c} title="Job history (every job the collector has seen)" action={<Select value={days} onChange={(e) => setDays(Number(e.target.value))} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="History range"><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option><option value={180}>Last 180 days (6 months)</option><option value={365}>Last 365 days</option></Select>}>
       {err ? <p className="p-5 text-xs" style={{ color: c.crit }}>{err}</p>
         : !res ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Loading…</p>
         : res.missing ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>History is not available yet — it needs migration 030 on the hub database and agent 1.10.0 on this server.</p>
@@ -250,9 +251,9 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
       {note}
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs" style={{ color: c.textTertiary }}>Data Pump (expdp) backups logged by the daily logical backup script · status is the script's own: Successful / Failed/Warning / Failed</span>
-        {(data.db_names || []).length > 1 && <select value={dbf} onChange={(e) => setDbf(e.target.value)} aria-label="Database name" className="focusable text-xs px-2 py-1 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><option value="">All names</option>{data.db_names.map((n) => <option key={n} value={n}>{n}</option>)}</select>}
+        {(data.db_names || []).length > 1 && <Select value={dbf} onChange={(e) => setDbf(e.target.value)} aria-label="Database name" className="focusable text-xs px-2 py-1 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><option value="">All names</option>{data.db_names.map((n) => <option key={n} value={n}>{n}</option>)}</Select>}
         <button onClick={onRefresh} className={'focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md' + ((data.db_names || []).length > 1 ? '' : ' ml-auto')} style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
-        <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} style={{ accentColor: c.crit }} />Errors only</label>
+        <Check c={c} checked={errorsOnly} onChange={(v) => setErrorsOnly(v)} tone="crit" label={"Errors only"} />
       </div>
       </div>
       <FindingList c={c} list={findings} />
@@ -268,10 +269,10 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
           <p className="text-sm font-medium" style={{ color: c.textPrimary }}>Backup history</p>
           <div className="flex items-center gap-2 flex-wrap">
-              <select value={rangeMode === 'all' ? 'all' : ((sinceMode || sinceDraft) ? 'since' : String(days))} onChange={(e) => { const v = e.target.value; if (v === 'all') { setRangeMode('all'); setSinceMode(false); setSinceDraft(false); } else if (v === 'since') { setSinceDraft(true);
+              <Select value={rangeMode === 'all' ? 'all' : ((sinceMode || sinceDraft) ? 'since' : String(days))} onChange={(e) => { const v = e.target.value; if (v === 'all') { setRangeMode('all'); setSinceMode(false); setSinceDraft(false); } else if (v === 'since') { setSinceDraft(true);
                 const t = new Date(); setSinceP({ y: String(t.getFullYear()), m: String(t.getMonth()+1).padStart(2,'0'), d: String(t.getDate()).padStart(2,'0') }); setCalY(t.getFullYear()); setCalM(t.getMonth()); setCalOpen(true); } else { setRangeMode('recent'); setDays(Number(v)); setSinceMode(false); setSinceDraft(false); } }} className="focusable text-xs px-2 py-1 rounded-md" style={selStyle} aria-label="History range">
                 <option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option><option value="180">Last 180 days (6 months)</option><option value="365">Last 365 days</option><option value="all">{loadingAll ? 'Loading all…' : 'All recorded history'}</option><option value="since">Since…</option>
-              </select>
+              </Select>
               {(sinceMode || sinceDraft) && <div className="relative flex items-center gap-2">
                 {/* trigger button shows the selected since-date */}
                 <button onClick={() => setCalOpen((o) => !o)} className="focusable text-xs px-2.5 py-1.5 rounded-md flex items-center gap-1.5" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
@@ -284,12 +285,12 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
                   {/* header: month + year jump selects + nav */}
                   <div className="flex items-center gap-1.5 px-2.5 py-2" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.raised }}>
                     <button onClick={() => { setCalM((m) => { if (m === 0) { setCalY((y) => y-1); return 11; } return m-1; }); }} className="focusable w-6 h-6 rounded flex items-center justify-center" style={{ color: c.textSecondary, backgroundColor: 'transparent', border: 'none' }} aria-label="Previous month"><ChevronLeft size={14} /></button>
-                    <select value={calM} onChange={(e) => setCalM(Number(e.target.value))} className="focusable text-xs px-1 py-1 rounded outline-none cursor-pointer" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, flex: 1 }} aria-label="Month">
+                    <Select value={calM} onChange={(e) => setCalM(Number(e.target.value))} className="focusable text-xs px-1 py-1 rounded outline-none cursor-pointer" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, flex: 1 }} aria-label="Month">
                       {['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].map((mn, idx) => <option key={mn} value={idx}>{mn}</option>)}
-                    </select>
-                    <select value={calY} onChange={(e) => setCalY(Number(e.target.value))} className="focusable text-xs px-1 py-1 rounded outline-none cursor-pointer mono" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, width: 70 }} aria-label="Year">
+                    </Select>
+                    <Select value={calY} onChange={(e) => setCalY(Number(e.target.value))} className="focusable text-xs px-1 py-1 rounded outline-none cursor-pointer mono" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, width: 70 }} aria-label="Year">
                       {(() => { const lo = Number((dataOldest || '2000').slice(0,4)); const hi = Number(isoOf(new Date()).slice(0,4)); return Array.from({length: hi-lo+1}, (_,x)=> lo+x).map((yy) => <option key={yy} value={yy}>{yy}</option>); })()}
-                    </select>
+                    </Select>
                     <button onClick={() => { setCalM((m) => { if (m === 11) { setCalY((y) => y+1); return 0; } return m+1; }); }} className="focusable w-6 h-6 rounded flex items-center justify-center" style={{ color: c.textSecondary, backgroundColor: 'transparent', border: 'none' }} aria-label="Next month"><ChevronRight size={14} /></button>
                   </div>
                   {/* weekday headers */}

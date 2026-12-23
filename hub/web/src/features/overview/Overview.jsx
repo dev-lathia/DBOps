@@ -11,6 +11,7 @@ import { SectionCard } from '../../design/components/card';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { DataTable, selStyle } from '../../design/components/DataTable';
 import { ForecastBar } from '../alerts/Knowledge';   // Batch 79
+import { Select } from '../../design/components/forms';
 
 export function AlertRow({ c, a, onNavigate, last, onOpen }) {   // onOpen (Batch 74): the Alerts inbox opens the alert's panel instead of the target
   const col = a.sev === 'crit' ? c.crit : a.sev === 'warn' ? c.warn : c.textTertiary;
@@ -25,15 +26,15 @@ export function AlertRow({ c, a, onNavigate, last, onOpen }) {   // onOpen (Batc
           <p className="flex flex-wrap gap-1.5 mt-1">
             {/* Batch 79: a forecast shows its runway; an alert about DBOps itself says so */}
             {a.forecast && <ForecastBar c={c} f={a.forecast} sev={a.sev} />}
-            {a.kind === 'dbops_health' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: hexToRgba(c.signal, 0.1), color: c.signal }} title="DBOps watches itself: collectors, its own space, notifications, the clean-up job">DBOps itself</span>}
+            {a.kind === 'dbops_health' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: hexToRgba(c.signal, 0.1), color: c.signal }} data-tip="DBOps watches itself: collectors, its own space, notifications, the clean-up job">DBOps itself</span>}
             {/* Batch 74: who is on it, who it is given to, snoozed */}
-            {a.ack_by && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.signal }} title={a.ack_at ? 'since ' + fmtSince(a.ack_at) : undefined}>on it: {a.ack_by}</span>}
+            {a.ack_by && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.signal }} data-tip={a.ack_at ? 'since ' + fmtSince(a.ack_at) : undefined}>on it: {a.ack_by}</span>}
             {a.assigned_to && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }}>assigned: {a.assigned_to}</span>}
-            {a.maintenance && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.warn }} title={a.maintenance.reason}>in maintenance until {fmtSince(a.maintenance.until)}</span>}
+            {a.maintenance && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.warn }} data-tip={a.maintenance.reason}>in maintenance until {fmtSince(a.maintenance.until)}</span>}
             {a.snoozed_until && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>snoozed until {fmtSince(a.snoozed_until)}</span>}
-            {a.state === 'unconfirmed' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }} title="The hub cannot check this right now (target offline or a check could not run). It stays open until it can be confirmed.">unconfirmed · last seen {fmtSince(a.last_seen)}</span>}
-            {a.state === 'clearing' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.ok }} title="No longer seen. It is marked resolved if it stays away for the resolve-after time.">clearing</span>}
-            {a.reopened > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.warn }} title="Resolved and came back shortly after (flapping)">came back {a.reopened}×</span>}
+            {a.state === 'unconfirmed' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }} data-tip="The hub cannot check this right now (target offline or a check could not run). It stays open until it can be confirmed.">unconfirmed · last seen {fmtSince(a.last_seen)}</span>}
+            {a.state === 'clearing' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.ok }} data-tip="No longer seen. It is marked resolved if it stays away for the resolve-after time.">clearing</span>}
+            {a.reopened > 0 && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.warn }} data-tip="Resolved and came back shortly after (flapping)">came back {a.reopened}×</span>}
             {a.peak_sev === 'crit' && a.sev !== 'crit' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.crit }}>was critical</span>}
           </p>)}</div>
       {a.since && <span className="text-[11px] mono shrink-0" style={{ color: c.textTertiary }}>since {fmtSince(a.since)}</span>}
@@ -115,7 +116,7 @@ export function Overview({ c, fleet, onNavigate }) {
       <SectionCard c={c} title={`Database inventory (${inv.length === dbs.length ? dbs.length : `${inv.length} of ${dbs.length}`})`}
         action={<div className="flex items-center gap-2">
           <span className="relative"><Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: c.textTertiary }} /><input value={invQ} onChange={(e) => setInvQ(e.target.value)} placeholder="Search…" aria-label="Search databases" className="text-xs pl-7 pr-2.5 h-8 rounded-lg" style={{ ...selStyle(c), width: 170 }} /></span>
-          <select value={envF} onChange={(e) => setEnvF(e.target.value)} aria-label="Environment" className="text-xs px-2.5 h-8 rounded-lg" style={selStyle(c)}><option value="">All environments</option>{envKeys.map((k) => <option key={k} value={k}>{envLabel(k)}</option>)}</select>
+          <Select value={envF} onChange={(e) => setEnvF(e.target.value)} aria-label="Environment" className="text-xs px-2.5 h-8 rounded-lg" style={selStyle(c)}><option value="">All environments</option>{envKeys.map((k) => <option key={k} value={k}>{envLabel(k)}</option>)}</Select>
         </div>}>
         <DataTable c={c} rows={inv} rowKey={(d) => d.id} empty="No databases match." thClass="px-4 py-2.5" cols={[
           { key: '_h', label: '', plain: true }, { key: 'name', label: 'Database' }, { key: 'type', label: 'Type', get: invType }, { key: 'role', label: 'Role' }, { key: 'version', label: 'Version' },

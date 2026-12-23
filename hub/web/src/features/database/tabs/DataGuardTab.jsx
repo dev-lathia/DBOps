@@ -13,6 +13,7 @@ import { useDrRefresh } from '../../../hooks/useDrRefresh';
 import { usePip } from '../../../hooks/usePip';
 import { fmtLagS, lagToneS, toneCol, worstTone } from '../shared';
 import { REDO_ACTION_SPECS, RedoActionModal } from './RedoTab';
+import { Check, Select } from '../../../design/components/forms';
 
 // ---- Data Guard: primary → standby redo flow (live). The link animates only while transport is ACTIVE; its speed and colour follow the lag. ----
 export function DgTopology({ c, p, stbys }) {
@@ -46,7 +47,7 @@ export function DgTopology({ c, p, stbys }) {
           </svg>
           {links.map((l, i) => (
             <span key={i} className="absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 text-[10px] mono px-2 py-0.5 rounded-full whitespace-nowrap" style={{ left: '50%', top: (mid + l.y) / 2, backgroundColor: c.surface, border: `1px solid ${hexToRgba(toneCol(c, l.tone), 0.5)}`, color: toneCol(c, l.tone) }}
-              title={`transport ${l.sb.transport_state || '—'} · transport lag ${fmtLagS(l.sb.transport_lag_s)} · apply lag ${fmtLagS(l.sb.apply_lag_s)}`}>
+              data-tip={`transport ${l.sb.transport_state || '—'} · transport lag ${fmtLagS(l.sb.transport_lag_s)} · apply lag ${fmtLagS(l.sb.apply_lag_s)}`}>
               {l.flowing ? <>⇢ {fmtLagS(l.sb.transport_lag_s)} · apply {fmtLagS(l.sb.apply_lag_s)}</> : <>{l.sb.transport_state || 'NO TRANSPORT'}</>}
             </span>))}
         </div>
@@ -81,7 +82,7 @@ export function DgHistory({ c, dbId, h0 }) {
   const daily = (h.daily || []).map((d) => ({ day: fmtDate(d.day), apply: d.max_apply_lag_s == null ? 0 : Math.round(d.max_apply_lag_s / 6) / 10, episodes: d.episodes }));
   const eps = h.episodes || [];
   return (
-    <SectionCard c={c} title={`Lag episodes (${eps.length}${h.total_rows > eps.length ? ' shown' : ''})`} action={<select value={days} onChange={(e) => pick(Number(e.target.value))} disabled={busy} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="History range">{[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>{d === 365 ? '12 months' : d === 180 ? '180 days (6 months)' : d + ' days'}</option>)}</select>}>
+    <SectionCard c={c} title={`Lag episodes (${eps.length}${h.total_rows > eps.length ? ' shown' : ''})`} action={<Select value={days} onChange={(e) => pick(Number(e.target.value))} disabled={busy} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="History range">{[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>{d === 365 ? '12 months' : d === 180 ? '180 days (6 months)' : d + ' days'}</option>)}</Select>}>
       <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>{h.owner}.{h.table} · {h.note}</p>
       {err && <p className="px-5 pt-2 text-xs" style={{ color: c.crit }}>{err}</p>}
       {daily.length > 0 && (<div className="px-5 pt-3" style={{ height: 150 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={daily} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
@@ -261,7 +262,7 @@ export function DgBrokerModal({ c, open, onClose, p, stbys, initial, onDone }) {
           <div>
             <p className="text-xs mb-1" style={{ color: c.textSecondary }}>Target standby</p>
             {stbyOptions.length <= 1 ? <p className="text-xs mono" style={{ color: c.textPrimary }}>{stbyOptions.length ? (stbyOptions[0].db_unique_name || stbyOptions[0].name) : '—'}</p> : (
-              <select value={stby} onChange={(e) => setStby(e.target.value)} className="focusable text-xs px-2 py-1.5 rounded-md" style={inp}><option value="">Select…</option>{stbyOptions.map((s, i) => <option key={i} value={s.db_unique_name || s.name}>{s.db_unique_name || s.name}</option>)}</select>)}
+              <Select value={stby} onChange={(e) => setStby(e.target.value)} className="focusable text-xs px-2 py-1.5 rounded-md" style={inp}><option value="">Select…</option>{stbyOptions.map((s, i) => <option key={i} value={s.db_unique_name || s.name}>{s.db_unique_name || s.name}</option>)}</Select>)}
           </div>
         )}
         {/* result */}
@@ -343,7 +344,7 @@ export function DrPipWatch({ c, dbId, dbLabel, active, onClose, onOpenTab }) {
     window.addEventListener('mousemove', move2); window.addEventListener('mouseup', up2);
   }
   return (
-    <div style={baseStyle} onMouseDown={startDrag} title="Live DR watch — drag to move, click to open the Data Guard tab">
+    <div style={baseStyle} onMouseDown={startDrag} data-tip="Live DR watch — drag to move, click to open the Data Guard tab">
       <div className="flex items-center justify-between px-3 py-2" style={{ background: c.raised, borderBottom: `1px solid ${c.hairline}` }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 min-w-0" onClick={onOpenTab} style={{ cursor: 'pointer' }}>
           <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: col, boxShadow: overall === 'crit' ? `0 0 8px ${col}` : 'none', animation: overall === 'crit' ? 'dgpulse 1.6s infinite' : 'none' }} />
@@ -351,7 +352,7 @@ export function DrPipWatch({ c, dbId, dbLabel, active, onClose, onOpenTab }) {
         </div>
         <div className="flex items-center gap-1">
           <input type="number" min="1" max="60" value={interval} onChange={(e) => setIntSec(Number(e.target.value) || 5)} className="focusable text-[10px] mono w-11 px-1 py-0.5 rounded text-right" style={{ background: c.void, color: c.textSecondary, border: `1px solid ${c.hairline}` }} aria-label="PiP refresh (s)" />
-          <button onClick={onClose} className="focusable text-[10px] px-1.5 py-0.5 rounded" style={{ color: c.textTertiary }} title="Stop PiP watch">✕</button>
+          <button onClick={onClose} className="focusable text-[10px] px-1.5 py-0.5 rounded" style={{ color: c.textTertiary }} data-tip="Stop PiP watch" aria-label="Stop PiP watch">✕</button>
         </div>
       </div>
       <div className="px-3 py-2 flex items-center justify-between gap-2" onClick={onOpenTab} style={{ cursor: 'pointer' }}>
@@ -457,20 +458,20 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
             {lastUpd && <span className="text-[10px] mono" style={{ color: c.textTertiary }}>{fmtTime(lastUpd)} · {cfg.auto ? 'live' : 'paused'}</span>}
             <button onClick={onRefresh} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.void, color: c.textPrimary, border: `1px solid ${c.hairline}` }}>Refresh</button>
             <button onClick={() => saveCfg({ ...cfg, auto: !cfg.auto })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.void, color: cfg.auto ? c.ok : c.textSecondary, border: `1px solid ${cfg.auto ? hexToRgba(c.ok, 0.4) : c.hairline}` }}>{cfg.auto ? '❚❚ Pause' : '▶ Resume'}</button>
-            <div className="flex items-center" style={{ border: `1px solid ${c.hairline}`, borderRadius: 6, background: c.void }} title="Live-DR refresh interval (shared with the PiP watch)">
+            <div className="flex items-center" style={{ border: `1px solid ${c.hairline}`, borderRadius: 6, background: c.void }} data-tip="Live-DR refresh interval (shared with the PiP watch)">
               <button onClick={() => setDrSec(drSec - 1)} className="focusable text-xs px-2 py-1.5 rounded-l-md" style={{ color: c.textSecondary }}>−</button>
               <span className="text-xs mono" style={{ color: c.textPrimary, minWidth: 38, textAlign: 'center' }}>{drSec}s</span>
               <button onClick={() => setDrSec(drSec + 1)} className="focusable text-xs px-2 py-1.5 rounded-r-md" style={{ color: c.textSecondary }}>+</button>
             </div>
             <div className="w-px h-6" style={{ background: c.hairline }} />
-            <button onClick={() => setBrokerOpen(true)} className="focusable text-xs px-2.5 py-1.5 rounded-md" title="DR Broker Console (dgmgrl views + state changes)" style={{ backgroundColor: c.signal, color: c.onSignal, border: `1px solid ${c.signal}` }}>DG Broker</button>
+            <button onClick={() => setBrokerOpen(true)} className="focusable text-xs px-2.5 py-1.5 rounded-md" data-tip="DR Broker Console (dgmgrl views + state changes)" style={{ backgroundColor: c.signal, color: c.onSignal, border: `1px solid ${c.signal}` }}>DG Broker</button>
             <button onClick={async () => {
               try {
                 const j = await runAction({ database_id: p.db_id, action_name: 'switch_logfile', parameters: {} }, 30000);
                 if (j.status === 'COMPLETED') { toast.ok('Logfile switched (pushed redo to standby).'); if (onRefresh) onRefresh(); }
                 else toast.err('Switch log: ' + actionSummary(j));
               } catch (e) { toast.err('Switch log failed: ' + e.message); }
-            }} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-all duration-150" title="Switch the primary's current redo log (pushes redo to the standby) — runs immediately" style={{ backgroundColor: c.void, color: c.textPrimary, border: `1px solid ${c.hairline}` }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.signal; e.currentTarget.style.color = c.signal; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.hairline; e.currentTarget.style.color = c.textPrimary; }}>Switch log</button>
+            }} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-all duration-150" data-tip="Switch the primary's current redo log (pushes redo to the standby) — runs immediately" style={{ backgroundColor: c.void, color: c.textPrimary, border: `1px solid ${c.hairline}` }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.signal; e.currentTarget.style.color = c.signal; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.hairline; e.currentTarget.style.color = c.textPrimary; }}>Switch log</button>
             <button onClick={async () => {
               const target = (stbys && stbys[0]) ? (stbys[0].db_unique_name || stbys[0].name) : null;
               if (!target) { toast.err('Diagnose needs a standby to validate — no standby in this group.'); return; }
@@ -482,8 +483,8 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
                 setDiagRes({ stby: target, ok: r.ok, output: (r.dgmgrl || (r.steps || []).map((s) => s.name + ': ' + s.detail).join('\n') || '—') });
                 if (onRefresh) onRefresh();
               } catch (e) { setDiagRes({ stby: target, ok: false, output: 'Error: ' + e.message }); }
-            }} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-all duration-150" title="Broker VALIDATE: is the standby ready for switchover/failover? — runs immediately" style={{ backgroundColor: c.void, color: c.textPrimary, border: `1px solid ${c.hairline}` }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.signal; e.currentTarget.style.color = c.signal; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.hairline; e.currentTarget.style.color = c.textPrimary; }}>Diagnose</button>
-            <button onClick={() => (pip.activeFor === dbId ? pip.stop() : pip.start(dbId))} className="focusable text-xs px-2.5 py-1.5 rounded-md" title={pip.activeFor === dbId ? 'Stop the floating live-DR watch' : 'Open a floating live-DR watch (picture-in-picture) for this DB'} style={{ backgroundColor: pip.activeFor === dbId ? c.ok : c.void, color: pip.activeFor === dbId ? c.onOk : c.textPrimary, border: `1px solid ${pip.activeFor === dbId ? c.ok : c.hairline}` }}>{pip.activeFor === dbId ? '📌 PiP on' : '📌 PiP'}</button>
+            }} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-all duration-150" data-tip="Broker VALIDATE: is the standby ready for switchover/failover? — runs immediately" style={{ backgroundColor: c.void, color: c.textPrimary, border: `1px solid ${c.hairline}` }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.signal; e.currentTarget.style.color = c.signal; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.hairline; e.currentTarget.style.color = c.textPrimary; }}>Diagnose</button>
+            <button onClick={() => (pip.activeFor === dbId ? pip.stop() : pip.start(dbId))} className="focusable text-xs px-2.5 py-1.5 rounded-md" data-tip={pip.activeFor === dbId ? 'Stop the floating live-DR watch' : 'Open a floating live-DR watch (picture-in-picture) for this DB'} style={{ backgroundColor: pip.activeFor === dbId ? c.ok : c.void, color: pip.activeFor === dbId ? c.onOk : c.textPrimary, border: `1px solid ${pip.activeFor === dbId ? c.ok : c.hairline}` }}>{pip.activeFor === dbId ? '📌 PiP on' : '📌 PiP'}</button>
             {cfgBtn()}
           </div>
         </div>
@@ -498,7 +499,7 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
           ].map(([label, value, sub, tone], idx) => (
             <div key={label} className="px-4 py-3">
               <p className="text-[10px] uppercase tracking-wider" style={{ color: c.textTertiary }}>{label}</p>
-              <p className="text-sm mono mt-1 truncate" title={String(value)} style={{ color: tone === 'ok' ? c.ok : c.textPrimary }}>{value}</p>
+              <p className="text-sm mono mt-1 truncate" data-tip={String(value)} data-tip-cut="1" style={{ color: tone === 'ok' ? c.ok : c.textPrimary }}>{value}</p>
               {sub && <p className="text-[10px] mt-0.5 truncate" style={{ color: c.textTertiary }}>{sub}</p>}
             </div>))}
         </div>
@@ -508,12 +509,12 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
         <Modal open c={c} title="View preferences" onClose={() => setShowCfg(false)}>
           <p className="text-[11px] leading-relaxed mb-4" style={{ color: c.textTertiary }}>Saved to this browser. The refresh interval is shared with the PiP watch.</p>
           <div className="grid grid-cols-2 gap-5 text-xs">
-            <label className="flex flex-col gap-1"><span style={{ color: c.textTertiary }}>Auto refresh</span><select value={cfg.auto ? 'on' : 'off'} onChange={(e) => saveCfg({ ...cfg, auto: e.target.value === 'on' })} className="focusable px-2 py-1.5 rounded" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><option value="on">On</option><option value="off">Off</option></select></label>
+            <label className="flex flex-col gap-1"><span style={{ color: c.textTertiary }}>Auto refresh</span><Select value={cfg.auto ? 'on' : 'off'} onChange={(e) => saveCfg({ ...cfg, auto: e.target.value === 'on' })} className="focusable px-2 py-1.5 rounded" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><option value="on">On</option><option value="off">Off</option></Select></label>
             <label className="flex flex-col gap-1"><span style={{ color: c.textTertiary }}>Interval (s)</span><input type="number" min="1" max="60" value={drSec} onChange={(e) => setDrSec(Number(e.target.value) || 5)} className="focusable px-2 py-1.5 rounded mono" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }} /></label>
             <label className="flex flex-col gap-1"><span style={{ color: c.textTertiary }}>Recent logs</span><input type="number" min="5" max="100" value={cfg.logs} onChange={(e) => saveCfg({ ...cfg, logs: Math.max(5, Math.min(100, Number(e.target.value) || 10)) })} className="focusable px-2 py-1.5 rounded mono" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }} /></label>
             <label className="flex flex-col gap-1"><span style={{ color: c.textTertiary }}>Show</span>
               <div className="flex flex-col gap-1 pt-1">
-                <label className="flex items-center gap-2"><input type="checkbox" checked={cfg.showDiagnostics} onChange={(e) => saveCfg({ ...cfg, showDiagnostics: e.target.checked })} /> Diagnostics note</label>
+                <Check c={c} checked={cfg.showDiagnostics} onChange={(v) => saveCfg({ ...cfg, showDiagnostics: v })} label={"Diagnostics note"} />
               </div></label>
           </div>
           <div className="flex justify-end pt-4">
@@ -580,7 +581,7 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
                     <td className="px-5 py-2 mono" style={{ color: c.textTertiary }}>{age}</td>
                     {stbyCols.map((s) => <td key={s} className="px-5 py-2"><DgPropagation status={(lg.per && lg.per[s]) || 'unknown'} c={c} /></td>)}
                     <td className="px-5 py-2"><span className="text-[10px] mono uppercase tracking-wide px-2 py-0.5 rounded" style={{ color: wColor, background: hexToRgba(wColor === c.textTertiary ? c.signal : wColor, 0.12) }}>{wLabel}</span></td>
-                    <td className="px-5 py-2 mono max-w-[220px]" title={lg.name || ''}><span className="block truncate" style={{ color: c.textTertiary }}>{lg.name ? lg.name.split('/').pop() : '—'}</span></td>
+                    <td className="px-5 py-2 mono max-w-[220px]" data-tip={lg.name || ''}><span className="block truncate" style={{ color: c.textTertiary }}>{lg.name ? lg.name.split('/').pop() : '—'}</span></td>
                   </tr>);
                 })}
               </tbody>
@@ -621,7 +622,7 @@ export function DgLagAge({ c, sb }) {
   if (sb.lag_age_s != null && la > 120) msgs.push(`Lag values were computed ${fmtDur(la)} ago, so they may be out of date.`);
   if (sb.datum_age_s != null && da > 120) msgs.push(`The standby last received data from the primary ${fmtDur(da)} ago.`);
   if (!msgs.length) return null;
-  return <p className="text-[11px] mt-1.5 leading-snug" style={{ color: c.warn }} title="Source: V$DATAGUARD_STATS.TIME_COMPUTED and DATUM_TIME on the standby">{msgs.join(' ')}</p>;
+  return <p className="text-[11px] mt-1.5 leading-snug" style={{ color: c.warn }} data-tip="Source: V$DATAGUARD_STATS.TIME_COMPUTED and DATUM_TIME on the standby">{msgs.join(' ')}</p>;
 }
 
 // ---- Batch 72 (E10) -----------------------------------------------------------------------------------------------------

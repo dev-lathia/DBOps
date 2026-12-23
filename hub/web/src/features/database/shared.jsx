@@ -26,7 +26,7 @@ export function LogTableNote({ c, lt, tables, dbId, pdbId, canRun, onDone }) {
   return (
     <div className="flex items-center gap-2 flex-wrap text-xs" style={{ color: c.textTertiary }}>
       {lt ? <span>Reading <span className="mono" style={{ color: c.textSecondary }}>{lt.owner}.{lt.table}</span> — the owner was discovered for this database, not assumed.</span> : <span>Log table not located on this database yet.</span>}
-      {tables && tables.length > 0 && <span title={tables.map((t) => t.kind + ': ' + (t.resolved ? t.owner : 'not found')).join('\n')} className="underline decoration-dotted">all log tables</span>}
+      {tables && tables.length > 0 && <span data-tip={tables.map((t) => t.kind + ': ' + (t.resolved ? t.owner : 'not found')).join('\n')} className="underline decoration-dotted">all log tables</span>}
       {canRun && <button onClick={redetect} disabled={busy} className="focusable flex items-center gap-1 px-2 py-1 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><RefreshMark size={11} />{busy ? 'Detecting…' : 'Re-detect'}</button>}
       {err && <span style={{ color: c.crit }}>{err}</span>}
     </div>

@@ -13,16 +13,18 @@
 //   TimeField        a time of day (24 h): hours and minutes you can type, − / + in 15-minute steps, preset times (Batch 77)
 //   PickChips        one choice out of many: pills in a radio group, optionally cleared by a second click (Batch 79)
 //   TextArea         multi-line text that grows with it; mono for scripts; counter near the limit; Ctrl+Enter submits (Batch 79)
+//   Select           the drop-down (Batch 82): a drop-in for the browser select — <option> children, onChange(e) with e.target.value; list in a layer
 //
 // Keyboard: everything is reachable with Tab; Space/Enter toggles; arrows move inside Segmented / SeverityLadder.
 // Motion: 120–240 ms, off with reduced motion (globalStyle handles that).
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check as CheckIcon, Minus, Plus, X } from 'lucide-react';
+import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check as CheckIcon, ChevronDown, Minus, Plus, X } from 'lucide-react';
 import { CAT_HUES, hexToRgba } from '../tokens';
 import { isEmail, splitAddresses } from '../../lib/addresses';
 
 // ---------------------------------------------------------------------------------------------------------------- Check
-export function Check({ c, checked, onChange, label, description, disabled, tone, indeterminate, size = 16, className = '' }) {
+export function Check({ c, checked, onChange, label, description, disabled, tone, indeterminate, size = 16, className = '', ariaLabel, grow = false }) {
   const on = !!checked || !!indeterminate;
   const col = tone === 'crit' ? c.crit : c.signal; const ink = tone === 'crit' ? '#fff' : c.onSignal;
   const box = (
@@ -35,10 +37,10 @@ export function Check({ c, checked, onChange, label, description, disabled, tone
     </span>);
   return (
     <label className={'chk group inline-flex items-start gap-2.5 select-none ' + className} style={{ cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1 }}>
-      <input type="checkbox" className="sr-only" checked={!!checked} disabled={disabled} onChange={(e) => onChange && onChange(e.target.checked)}
+      <input type="checkbox" className="sr-only" checked={!!checked} disabled={disabled} aria-label={ariaLabel} onChange={(e) => onChange && onChange(e.target.checked)}
         ref={(el) => { if (el) el.indeterminate = !!indeterminate; }} />
       {box}
-      {(label || description) && <span className="min-w-0"><span className="block text-[13px] leading-5" style={{ color: c.textPrimary }}>{label}</span>
+      {(label || description) && <span className={grow ? 'min-w-0 flex-1' : 'min-w-0'}><span className="block text-[13px] leading-5" style={{ color: c.textPrimary }}>{label}</span>
         {description && <span className="block text-[11px] leading-4 mt-0.5" style={{ color: c.textTertiary }}>{description}</span>}</span>}
     </label>);
 }
@@ -72,7 +74,7 @@ export function Segmented({ c, value, onChange, options, size = 'md', ariaLabel,
         style={{ left: thumb.left, width: thumb.width, backgroundColor: c.surface, boxShadow: `0 0 0 1px ${hexToRgba(c.signal, 0.55)}, 0 1px 2px rgba(0,0,0,.18)`, transition: 'left var(--dur-2) var(--ease-out), width var(--dur-2) var(--ease-out)' }} />}
       {options.map(([v, label, o = {}], i) => {
         const Icon = o.icon; const sel = i === idx;
-        return (<button key={String(v)} type="button" role="radio" aria-checked={sel} tabIndex={sel ? 0 : -1} title={o.title} onClick={() => onChange(v)}
+        return (<button key={String(v)} type="button" role="radio" aria-checked={sel} tabIndex={sel ? 0 : -1} data-tip={o.title} onClick={() => onChange(v)}
           className={'focusable relative z-[1] inline-flex items-center justify-center gap-1.5 rounded-md whitespace-nowrap font-medium ' + pad + (full ? ' flex-1' : '')}
           style={{ color: sel ? c.textPrimary : c.textSecondary }}>{Icon && <Icon size={13} strokeWidth={2} />}{label}</button>);
       })}
@@ -85,7 +87,7 @@ export function ChoiceChips({ c, value = [], onChange, options, anyLabel, ariaLa
   const set = new Set(value);
   const flip = (v) => onChange(set.has(v) ? value.filter((x) => x !== v) : [...value, v]);
   const pill = (key, on, onClick, content, title) => (
-    <button key={key} type="button" role="checkbox" aria-checked={on} title={title} onClick={onClick}
+    <button key={key} type="button" role="checkbox" aria-checked={on} data-tip={title} aria-label={title} onClick={onClick}
       className="focusable inline-flex items-center gap-1.5 rounded-full text-xs font-medium whitespace-nowrap"
       style={{ padding: '5px 11px 5px 9px', color: on ? c.textPrimary : c.textSecondary, backgroundColor: on ? hexToRgba(c.signal, 0.12) : 'transparent',
         border: `1px solid ${on ? hexToRgba(c.signal, 0.6) : c.hairline}`, transition: 'all var(--dur-1) var(--ease-out)' }}>
@@ -238,7 +240,7 @@ export function Avatar({ c, name, email, size = 22, ring }) {
 }
 export function AvatarStack({ c, people, max = 4, size = 22 }) {
   const shown = people.slice(0, max); const more = people.length - shown.length;
-  return (<span className="inline-flex items-center" title={people.map((p) => p.email).join('\n')}>
+  return (<span className="inline-flex items-center" data-tip={people.map((p) => p.email).join('\n')}>
     {shown.map((p, i) => <span key={p.email} style={{ marginLeft: i ? -6 : 0 }}><Avatar c={c} name={p.name} email={p.email} size={size} ring={c.surface} /></span>)}
     {more > 0 && <span className="inline-flex items-center justify-center rounded-full mono text-[10px]" style={{ marginLeft: -6, width: size, height: size, backgroundColor: c.raised, color: c.textSecondary, boxShadow: `0 0 0 2px ${c.surface}` }}>+{more}</span>}
   </span>);
@@ -292,7 +294,7 @@ export function RecipientInput({ c, value = [], onChange, people = [], placehold
         {value.map((a, i) => {
           const p = byEmail.get(a); const ok = isEmail(a); const isSel = sel === i;
           return (<span key={a} className={'inline-flex items-center gap-1.5 rounded-full max-w-full' + (flash === a ? ' env-flash' : '')}
-            title={ok ? (p ? `${p.name} <${a}>` : a) : 'Not a valid email address — click to fix'}
+            data-tip={ok ? (p ? `${p.name} <${a}>` : a) : 'Not a valid email address — click to fix'}
             style={{ padding: '2px 4px 2px 2px', backgroundColor: !ok ? hexToRgba(c.crit, 0.1) : isSel ? hexToRgba(c.signal, 0.16) : c.surface,
               border: `1px ${ok ? 'solid' : 'dashed'} ${!ok ? hexToRgba(c.crit, 0.6) : isSel ? c.signal : c.hairline}`, '--flash': c.signal, '--flash-bg': hexToRgba(c.signal, 0.2) }}>
             {ok ? <Avatar c={c} name={p && p.name} email={a} size={20} /> : <span className="inline-flex items-center justify-center rounded-full text-[11px] font-bold" style={{ width: 20, height: 20, color: c.crit }}>!</span>}
@@ -341,7 +343,7 @@ export function PickChips({ c, value, onChange, options, ariaLabel, allowNone = 
     <div role="radiogroup" aria-label={ariaLabel} onKeyDown={key} className="flex flex-wrap gap-1.5">
       {options.map(([v, label, o = {}], i) => {
         const on = v === value; const Icon = o.icon;
-        return (<button key={String(v)} type="button" role="radio" aria-checked={on} tabIndex={on || (idx < 0 && i === 0) ? 0 : -1} title={o.hint}
+        return (<button key={String(v)} type="button" role="radio" aria-checked={on} tabIndex={on || (idx < 0 && i === 0) ? 0 : -1} data-tip={o.hint}
           onClick={() => onChange(on && allowNone ? '' : v)}
           className={'focusable inline-flex items-center gap-1.5 rounded-full font-medium whitespace-nowrap ' + (size === 'sm' ? 'text-[11px]' : 'text-xs')}
           style={{ padding: pad, color: on ? c.textPrimary : c.textSecondary, backgroundColor: on ? hexToRgba(c.signal, 0.14) : 'transparent',
@@ -379,4 +381,91 @@ export function TextArea({ c, value, onChange, label, hint, placeholder, max, mi
       </div>
       {hint && <p className="text-[11px]" style={{ color: c.textTertiary }}>{hint}</p>}
     </div>);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- Select
+// Batch 82 (design-kit sweep): the kit's drop-down, replacing every browser select element. It is written as a drop-in: the same
+// <option value>label</option> children, `value`, `onChange(e)` with e.target.value (a string, as the browser gives), `disabled`,
+// `className` / `style` for the closed box, `aria-label`, `title` (shown as the designed tooltip). The open list is drawn in a layer
+// on top (fixed position, flips up when there is no room below), with the chosen row ticked.
+// Keyboard: Space / Enter / ↓ / ↑ open; ↑ ↓ Home End move; Enter picks; Esc / Tab close; typing jumps to the first row that starts with it.
+const optText = (n) => (n == null || typeof n === 'boolean' ? '' : Array.isArray(n) ? n.map(optText).join('') : typeof n === 'object' ? optText(n.props && n.props.children) : String(n));
+export function selectOptions(children) {   // -> [{ value, label, text, disabled, tip }]   (exported for the tests)
+  const out = [];
+  const walk = (ch) => Children.forEach(ch, (n) => {
+    if (!isValidElement(n)) return;
+    if (n.type === 'option') { const p = n.props || {}; const text = optText(p.children); out.push({ value: String(p.value != null ? p.value : text), label: p.children, text, disabled: !!p.disabled, tip: p.title || p['data-tip'] }); }
+    else if (n.type === Fragment || n.type === 'optgroup') walk(n.props.children);
+  });
+  walk(children);
+  return out;
+}
+export function Select({ value, onChange, children, disabled, className = '', style, title, id, name, c, 'aria-label': ariaLabel, 'aria-labelledby': labelledBy, 'data-tip': dataTip }) {
+  const opts = selectOptions(children);
+  const cur = Math.max(0, opts.findIndex((o) => o.value === String(value == null ? '' : value)));
+  const [open, setOpen] = useState(false); const [act, setAct] = useState(cur); const [pos, setPos] = useState(null);
+  const btn = useRef(null); const list = useRef(null); const typed = useRef({ s: '', t: 0 }); const lid = useId();
+  const v = (k, fb) => (c && c[k]) || fb;
+  const place = () => {
+    const r = btn.current.getBoundingClientRect(); const h = Math.min(300, opts.length * 32 + 10); const below = window.innerHeight - r.bottom - 8;
+    const up = below < h && r.top > below;
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - Math.max(r.width, 160) - 8)), width: Math.max(r.width, 160), top: up ? undefined : r.bottom + 4, bottom: up ? window.innerHeight - r.top + 4 : undefined, maxH: Math.max(120, Math.min(300, (up ? r.top : below) - 8)) });
+  };
+  const openList = () => { if (disabled || !opts.length) return; setAct(cur); place(); setOpen(true); };
+  const close = (focus = true) => { setOpen(false); if (focus && btn.current) btn.current.focus(); };
+  const pick = (i) => { const o = opts[i]; if (!o || o.disabled) return; close(); if (o.value !== String(value == null ? '' : value) && onChange) onChange({ target: { value: o.value, name }, currentTarget: { value: o.value, name } }); };
+  useEffect(() => {
+    if (!open) return undefined;
+    const down = (e) => { if (!(list.current && list.current.contains(e.target)) && !(btn.current && btn.current.contains(e.target))) close(false); };
+    const away = (e) => { if (!(list.current && list.current.contains(e.target))) close(false); };
+    document.addEventListener('pointerdown', down, true); window.addEventListener('scroll', away, true); window.addEventListener('resize', away);
+    return () => { document.removeEventListener('pointerdown', down, true); window.removeEventListener('scroll', away, true); window.removeEventListener('resize', away); };
+  }, [open]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && list.current) { const el = list.current.querySelector(`[data-i="${act}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } }, [open, act]);
+  const step = (from, d) => { let i = from; for (let k = 0; k < opts.length; k++) { i = (i + d + opts.length) % opts.length; if (!opts[i].disabled) return i; } return from; };
+  const key = (e) => {
+    if (disabled) return;
+    if (!open) { if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); openList(); } return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'Tab') close(false);
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setAct((a) => step(a, 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAct((a) => step(a, -1)); }
+    else if (e.key === 'Home') { e.preventDefault(); setAct(step(-1, 1)); }
+    else if (e.key === 'End') { e.preventDefault(); setAct(step(opts.length, -1)); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(act); }
+    else if (e.key.length === 1) {
+      const t = typed.current; const now = Date.now(); t.s = (now - t.t < 700 ? t.s : '') + e.key.toLowerCase(); t.t = now;
+      const i = opts.findIndex((o) => !o.disabled && o.text.toLowerCase().startsWith(t.s)); if (i >= 0) setAct(i);
+    }
+  };
+  const shown = opts[cur];
+  const host = typeof document !== 'undefined' ? ((btn.current && btn.current.closest('.app-root')) || document.querySelector('.app-root') || document.body) : null;
+  return (
+    <>
+      <button ref={btn} type="button" id={id} disabled={disabled} onClick={() => (open ? close() : openList())} onKeyDown={key}
+        aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? lid : undefined} aria-label={ariaLabel} aria-labelledby={labelledBy}
+        data-tip={dataTip || title || undefined}
+        className={'kit-select inline-flex items-center justify-between gap-2 text-left whitespace-nowrap ' + (className || 'text-xs px-2.5 py-1.5 rounded-md')}
+        style={{ backgroundColor: v('raised', 'var(--c-raised)'), border: `1px solid ${v('hairline', 'var(--c-hairline)')}`, color: v('textPrimary', 'var(--c-text-primary)'), cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.55 : 1, ...(style || {}),
+          ...(open ? { borderColor: v('signal', 'var(--c-signal)') } : {}) }}>
+        <span className="truncate min-w-0">{shown ? shown.label : ''}</span>
+        <ChevronDown size={13} aria-hidden="true" style={{ flexShrink: 0, opacity: 0.7, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-1, 120ms) var(--ease-out, ease-out)' }} />
+      </button>
+      {open && pos && host && createPortal(
+        <div ref={list} id={lid} role="listbox" aria-label={ariaLabel} tabIndex={-1} onKeyDown={key} className="kit-select-list pop-in"
+          style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, minWidth: pos.width, maxWidth: 420, maxHeight: pos.maxH, overflowY: 'auto', zIndex: 9000, padding: 4, borderRadius: 10,
+            backgroundColor: v('surface', 'var(--c-surface)'), border: `1px solid ${v('hairline', 'var(--c-hairline)')}`, boxShadow: v('shadowPop', 'var(--c-shadow-pop, 0 16px 32px -12px rgba(0,0,0,0.5))') }}>
+          {opts.map((o, i) => {
+            const on = i === cur; const hot = i === act;
+            return (<div key={o.value + ':' + i} data-i={i} role="option" aria-selected={on} aria-disabled={o.disabled || undefined} data-tip={o.tip || undefined}
+              onPointerEnter={() => !o.disabled && setAct(i)} onClick={() => pick(i)}
+              className="flex items-center gap-2 rounded-md text-xs whitespace-nowrap"
+              style={{ minHeight: 30, padding: '0 10px 0 8px', cursor: o.disabled ? 'not-allowed' : 'pointer', opacity: o.disabled ? 0.45 : 1,
+                backgroundColor: hot ? v('raised', 'var(--c-raised)') : 'transparent', color: on ? v('textPrimary', 'var(--c-text-primary)') : v('textSecondary', 'var(--c-text-secondary)') }}>
+              <span aria-hidden="true" className="inline-flex items-center justify-center shrink-0" style={{ width: 14, color: v('signal', 'var(--c-signal)') }}>{on && <CheckIcon size={13} strokeWidth={2.5} />}</span>
+              <span className={on ? 'font-medium' : ''}>{o.label}</span>
+            </div>);
+          })}
+        </div>, host)}
+    </>);
 }

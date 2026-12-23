@@ -155,7 +155,7 @@ export function RefreshMark({ size = 12, busy = false, mono = false, title }) {
     btn.addEventListener('click', go); svg.addEventListener('animationend', end);
     return () => { btn.removeEventListener('click', go); svg.removeEventListener('animationend', end); };
   }, []);
-  return <span ref={ref} className="inline-flex" style={{ lineHeight: 0 }} aria-hidden={title ? undefined : 'true'} title={title}><SymbolParts size={Math.max(10, size - 1)} mono={mono} className={'mo-ref' + (busy ? ' mo-busy' : '')} /></span>;
+  return <span ref={ref} className="inline-flex" style={{ lineHeight: 0 }} aria-hidden={title ? undefined : 'true'} data-tip={title}><SymbolParts size={Math.max(10, size - 1)} mono={mono} className={'mo-ref' + (busy ? ' mo-busy' : '')} /></span>;
 }
 
 const toneOf = (status) => { const k = String(status || '').toLowerCase(); return k === 'crit' ? 'crit' : k === 'warn' ? 'warn' : k === 'ok' || k === 'open' || k === 'online' || k === 'active' ? 'brand' : 'off'; };

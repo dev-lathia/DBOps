@@ -9,6 +9,7 @@ import { dbLabel, timeAgo } from '../../lib/format';
 import { dbHealth, isDownState } from '../../lib/health';
 import { ENV_META } from '../../lib/constants';
 import { createPortal } from 'react-dom';
+import { Select } from '../../design/components/forms';
 
 export function nodeMatches(node, q) {
   if (!q) return true;
@@ -118,7 +119,7 @@ export function NotificationBell({ c, n, onNavigate, team, TeamList, onOpenTeam 
   const go = (x) => { if (x.databaseId != null) onNavigate('db-' + x.databaseId); else if (x.serverId != null) onNavigate('srv-' + x.serverId); close(); };
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => (open ? close() : setOpen(true))} className="focusable relative p-1.5 rounded-md transition-colors duration-150" title="Notifications" aria-label="Notifications" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
+      <button onClick={() => (open ? close() : setOpen(true))} className="focusable relative p-1.5 rounded-md transition-colors duration-150" data-tip="Notifications" aria-label="Notifications" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
         {n.unread + teamN > 0 ? <BellRing size={14} style={{ color: c.signal }} /> : <Bell size={14} style={{ color: c.textSecondary }} />}
         {n.unread + teamN > 0 && <span className="absolute -top-1.5 -right-1.5 text-[10px] mono px-1 rounded-full" style={{ backgroundColor: n.unread ? c.crit : c.signal, color: n.unread ? '#fff' : c.onSignal, minWidth: 16, textAlign: 'center' }}>{n.unread + teamN > 99 ? '99+' : n.unread + teamN}</span>}
       </button>
@@ -161,7 +162,7 @@ export function FleetStrip({ c, fleet, onNavigate }) {
     <div className="px-6 flex items-center gap-3" style={{ height: 18 }}>
       <div className="fleet-strip flex-1 flex gap-[3px]" role="list" aria-label={`Fleet health: ${dbs.length} databases, ${bad} need attention`}>
         {list.map(({ d, h }) => (
-          <button key={d.id} role="listitem" onClick={() => onNavigate('db-' + d.id)} title={`${dbLabel({ name: d.name, host: d.host })} · ${h === 'ok' ? 'healthy' : h === 'unknown' ? 'no data' : isDownState(d.instance_status) ? d.instance_status : h === 'crit' ? 'critical' : 'warning'}`}
+          <button key={d.id} role="listitem" onClick={() => onNavigate('db-' + d.id)} data-tip={`${dbLabel({ name: d.name, host: d.host })} · ${h === 'ok' ? 'healthy' : h === 'unknown' ? 'no data' : isDownState(d.instance_status) ? d.instance_status : h === 'crit' ? 'critical' : 'warning'}`}
             aria-label={`${d.name} ${h}`} className="flex-1 h-full rounded-full" style={{ minWidth: 6, backgroundColor: healthTint(c, h) }} />
         ))}
       </div>
@@ -172,18 +173,18 @@ export function FleetStrip({ c, fleet, onNavigate }) {
 export function LiveChip({ c, interval, setInterval: setIv, elapsed, options }) {
   const on = interval !== 'off';
   return (
-    <label className="relative flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-lg cursor-pointer" title="Auto-refresh interval" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
+    <label className="relative flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-lg cursor-pointer" data-tip="Auto-refresh interval" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
       <span className={on ? 'breathe' : ''} style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: on ? c.signal : c.textTertiary }} />
       <span className="text-xs" style={{ color: c.textSecondary }}>{on ? 'Live' : 'Paused'}<span className="mono ml-1.5" style={{ color: c.textTertiary }}>{elapsed}s</span></span>
-      <select value={interval} onChange={(e) => setIv(e.target.value)} aria-label="Auto-refresh interval" className="bare text-xs bg-transparent outline-none cursor-pointer" style={{ color: c.textPrimary, border: 'none' }}>
+      <Select value={interval} onChange={(e) => setIv(e.target.value)} aria-label="Auto-refresh interval" className="bare text-xs bg-transparent outline-none cursor-pointer" style={{ color: c.textPrimary, border: 'none' }}>
         {options.map(([v, l]) => <option key={v} value={v} style={{ color: '#111' }}>{l}</option>)}
-      </select>
+      </Select>
     </label>
   );
 }
 export function ThemeToggle({ c, mode, onToggle }) {
   return (
-    <button onClick={onToggle} aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} title={mode === 'dark' ? 'Light theme' : 'Dark theme'} className="focusable h-8 w-8 flex items-center justify-center rounded-lg overflow-hidden" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
+    <button onClick={onToggle} aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} data-tip={mode === 'dark' ? 'Light theme' : 'Dark theme'} className="focusable h-8 w-8 flex items-center justify-center rounded-lg overflow-hidden" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
       <span key={mode} className="pop-in inline-flex" style={{ color: c.textSecondary }}>{mode === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</span>
     </button>
   );
@@ -258,7 +259,7 @@ export function CommandPalette({ c, open, onClose, servers, fleet, perms, action
                 <span className={'text-sm truncate ' + (it.mono ? 'mono' : '')} style={{ color: c.textPrimary }}>{it.label}</span>
                 {it.sub && <span className="text-xs truncate" style={{ color: c.textTertiary }}>{it.sub}</span>}
                 <span className="ml-auto flex items-center gap-2 shrink-0">
-                  {it.env && <span className="inline-block rounded-full" title={it.env} style={{ width: 6, height: 6, backgroundColor: envHue(c, it.env) }} />}
+                  {it.env && <span className="inline-block rounded-full" data-tip={it.env} style={{ width: 6, height: 6, backgroundColor: envHue(c, it.env) }} />}
                   {it.health && <StatusDot status={it.health} c={c} size={6} />}
                   {it.hint && <kbd className="k">{it.hint}</kbd>}
                   {on && <CornerDownLeft size={13} style={{ color: c.textTertiary }} />}

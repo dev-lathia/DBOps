@@ -15,7 +15,7 @@ export function TsGauge({ c, t }) {
   const usedP = Math.min(100, ((Number(t.used_gb) || 0) / max) * 100), allocP = Math.min(100, ((Number(t.allocated_gb) || 0) / max) * 100);
   const risk = t.pct_used_of_max != null ? t.pct_used_of_max : t.pct_used; const tone = riskTone(c, Number(risk) || 0);
   return (
-    <div className="relative h-2.5 rounded-full overflow-hidden" title={`${fmtNum(t.used_gb, 2)} GB used · ${fmtNum(t.allocated_gb, 2)} GB allocated · can grow to ${fmtNum(max, 2)} GB`}
+    <div className="relative h-2.5 rounded-full overflow-hidden" data-tip={`${fmtNum(t.used_gb, 2)} GB used · ${fmtNum(t.allocated_gb, 2)} GB allocated · can grow to ${fmtNum(max, 2)} GB`}
       style={{ backgroundColor: c.raised, backgroundImage: `repeating-linear-gradient(135deg, ${hexToRgba(c.textTertiary, 0.14)} 0 3px, transparent 3px 7px)` }}>
       <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: allocP + '%', backgroundColor: c.hairline }} />
       <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: usedP + '%', backgroundColor: tone || seqFill(c, 0.35 + 0.5 * Math.min(1, (Number(risk) || 0) / 85)), transition: 'width 700ms cubic-bezier(.2,.8,.2,1)' }} />
@@ -33,8 +33,8 @@ export function UndoSplit({ c, u }) {
     <div className="mb-3">
       <div className="flex items-center justify-between text-[11px] mb-1.5"><span className="eyebrow" style={{ color: c.textTertiary }}>Undo extents (DBA_UNDO_EXTENTS)</span>
         <span className="mono" style={{ color: c.textTertiary }}>{u.retention_s != null && <>retention {fmtDur(u.retention_s)}</>}{u.tuned_retention_s != null && <> · tuned {fmtDur(u.tuned_retention_s)}</>}</span></div>
-      {tot > 0 && <div className="flex gap-[2px] h-2 rounded-full overflow-hidden">{parts.map(([l, v, col]) => v > 0 && <span key={l} title={`${l}: ${fmtNum(v, 2)} GB`} style={{ flexGrow: v, flexBasis: 0, backgroundColor: col }} />)}</div>}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5">{parts.map(([l, v, col, d]) => <span key={l} className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: c.textSecondary }} title={d}><span className="inline-block rounded-sm" style={{ width: 7, height: 7, backgroundColor: col }} />{l}<span className="mono" style={{ color: c.textTertiary }}>{fmtNum(v, 2)} GB</span></span>)}</div>
+      {tot > 0 && <div className="flex gap-[2px] h-2 rounded-full overflow-hidden">{parts.map(([l, v, col]) => v > 0 && <span key={l} data-tip={`${l}: ${fmtNum(v, 2)} GB`} style={{ flexGrow: v, flexBasis: 0, backgroundColor: col }} />)}</div>}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5">{parts.map(([l, v, col, d]) => <span key={l} className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: c.textSecondary }} data-tip={d}><span className="inline-block rounded-sm" style={{ width: 7, height: 7, backgroundColor: col }} />{l}<span className="mono" style={{ color: c.textTertiary }}>{fmtNum(v, 2)} GB</span></span>)}</div>
     </div>);
 }
 export function TsFiles({ c, t }) {
@@ -67,11 +67,11 @@ export function TsGaugeList({ c, rows, cap, open, toggle, onMap }) {
             className="focusable row-hover cursor-pointer grid items-center gap-4 px-5 py-3" style={{ gridTemplateColumns: '16px minmax(190px, 1.3fr) minmax(160px, 2fr) 72px minmax(120px, 0.9fr) minmax(110px, auto)' }}>
             <ChevronRight size={13} className={'chev' + (isOpen ? ' open' : '')} style={{ color: c.textTertiary }} />
             <div className="min-w-0"><div className="flex items-center gap-1.5 min-w-0"><span className="mono text-[13px] truncate">{t.ts_name}</span>{onMap && <MapButton c={c} onClick={() => onMap(t)} disabled={!REL_IDENT.test(t.ts_name || '')} />}</div>
-              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: c.textTertiary }}><span>{t.kind || t.contents}</span>{t.autoextensible_status && <span>· autoextend {String(t.autoextensible_status).toLowerCase()}</span>}{t.non_extensible_files > 0 && <span style={{ color: c.warn }}>· {t.non_extensible_files} fixed file{t.non_extensible_files === 1 ? '' : 's'}</span>}{t.undo && Number(t.undo.expired_gb) > 0 && <span title="Expired undo is reused by Oracle at once, so it is not counted as used.">· {fmtNum(t.undo.expired_gb, 1)} GB expired (reusable)</span>}{Number(t.recyclebin_gb) > 0 && <span title={`${t.recyclebin_objects || 0} dropped object(s) in the recycle bin. Counted as used; freed by PURGE or when space runs short.`}>· {fmtNum(t.recyclebin_gb, 2)} GB in recycle bin</span>}</div></div>
+              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: c.textTertiary }}><span>{t.kind || t.contents}</span>{t.autoextensible_status && <span>· autoextend {String(t.autoextensible_status).toLowerCase()}</span>}{t.non_extensible_files > 0 && <span style={{ color: c.warn }}>· {t.non_extensible_files} fixed file{t.non_extensible_files === 1 ? '' : 's'}</span>}{t.undo && Number(t.undo.expired_gb) > 0 && <span data-tip="Expired undo is reused by Oracle at once, so it is not counted as used.">· {fmtNum(t.undo.expired_gb, 1)} GB expired (reusable)</span>}{Number(t.recyclebin_gb) > 0 && <span data-tip={`${t.recyclebin_objects || 0} dropped object(s) in the recycle bin. Counted as used; freed by PURGE or when space runs short.`}>· {fmtNum(t.recyclebin_gb, 2)} GB in recycle bin</span>}</div></div>
             <TsGauge c={c} t={t} />
             <span className="mono text-[17px] font-medium text-right" style={{ color: tone || c.textPrimary }}>{risk >= 80 && risk < 100 ? Number(risk).toFixed(1) : fmtNum(risk, 0)}%</span>
             <span className="mono text-xs text-right" style={{ color: c.textSecondary }}>{fmtNum(t.used_gb, 1)} <span style={{ color: c.textTertiary }}>/ {fmtNum(Math.max(Number(t.max_extendable_gb) || 0, Number(t.allocated_gb) || 0), 1)} GB</span></span>
-            <span className="text-right">{full ? <span className="inline-flex text-[11px] mono px-2 py-0.5 rounded-md whitespace-nowrap" title={cp.growth_pct_per_day != null ? `growing ${fmtNum(cp.growth_pct_per_day, 2)}% per day` : ''} style={{ backgroundColor: hexToRgba(soon != null && soon < 30 ? c.crit : soon != null && soon < 90 ? c.warn : c.textTertiary, 0.12), color: soon != null && soon < 30 ? c.crit : soon != null && soon < 90 ? c.warn : c.textSecondary }}>full {fmtDate(String(full).slice(0, 10))}</span> : <span className="text-[11px]" style={{ color: c.textTertiary }}>{cp && cp.growth_pct_per_day != null ? `+${fmtNum(cp.growth_pct_per_day, 2)}%/day` : 'no trend yet'}</span>}</span>
+            <span className="text-right">{full ? <span className="inline-flex text-[11px] mono px-2 py-0.5 rounded-md whitespace-nowrap" data-tip={cp.growth_pct_per_day != null ? `growing ${fmtNum(cp.growth_pct_per_day, 2)}% per day` : ''} style={{ backgroundColor: hexToRgba(soon != null && soon < 30 ? c.crit : soon != null && soon < 90 ? c.warn : c.textTertiary, 0.12), color: soon != null && soon < 30 ? c.crit : soon != null && soon < 90 ? c.warn : c.textSecondary }}>full {fmtDate(String(full).slice(0, 10))}</span> : <span className="text-[11px]" style={{ color: c.textTertiary }}>{cp && cp.growth_pct_per_day != null ? `+${fmtNum(cp.growth_pct_per_day, 2)}%/day` : 'no trend yet'}</span>}</span>
           </div>
           <Collapse open={isOpen}><div className="px-6 pb-4 pt-1" style={{ backgroundColor: c.raised }}><TsFiles c={c} t={t} /></div></Collapse>
         </div>); })}
@@ -127,7 +127,7 @@ export function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRe
               <th className={th + ' text-right'}>Max ext. GB</th><th className={th + ' text-right'}>Free ext. GB</th>
               <th className={th + ' text-right'}>% used</th><th className={th + ' text-right'}>% free</th>
               <th className={th}>Autoext.</th><th className={th + ' text-right'}>Non-ext.</th>
-              <th className={th + ' text-right'} title="Trend over the last 7+ days of history">Growth %/day</th><th className={th}>Full in</th>
+              <th className={th + ' text-right'} data-tip="Trend over the last 7+ days of history">Growth %/day</th><th className={th}>Full in</th>
             </tr></thead>
             <tbody>{rows.flatMap((t) => {
               const isOpen = open.has(t.ts_name); const cp = cap[t.ts_name.toUpperCase()] || null;

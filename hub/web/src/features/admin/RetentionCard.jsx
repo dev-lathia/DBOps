@@ -7,6 +7,7 @@ import { api } from '../../lib/api';
 import { useToast } from '../../design/components/toast';
 import { SectionCard } from '../../design/components/card';
 import { fmtNum, fmtSince } from '../../lib/format';
+import { Check } from '../../design/components/forms';
 
 const ACTION_LABEL = { PURGE: 'delete rows older than', TRIM_READ_OUTPUT: 'clear read results older than' };
 const fmtMb = (mb) => (mb == null ? '—' : mb >= 1024 ? fmtNum(mb / 1024, 1) + ' GB' : fmtNum(mb, mb < 10 ? 1 : 0) + ' MB');
@@ -53,7 +54,7 @@ export function RetentionCard({ c, canEdit }) {
                   {bad(r) && <p className="text-[11px]" style={{ color: c.crit }}>{r.min_days}–{r.max_days}</p>}</>
                 : <span className="mono text-xs">{r.keep_days} days</span>}</td>
               <td className="px-4 py-2">{canEdit && r.can_disable
-                ? <input type="checkbox" checked={!!v.active} onChange={(e) => setF(r, { active: e.target.checked })} aria-label={'Cleanup on for ' + r.table} />
+                ? <Check c={c} checked={!!v.active} onChange={(on) => setF(r, { active: on })} ariaLabel={'Cleanup on for ' + r.table} />
                 : <span className="text-xs">{v.active ? 'on' : 'off'}</span>}</td>
               <td className="px-4 py-2 mono text-xs">{r.action === 'PURGE' ? fmtMb(r.size_mb) : '—'}</td>
               <td className="px-4 py-2 mono text-xs">{r.action === 'PURGE' && r.num_rows != null ? fmtNum(r.num_rows, 0) : '—'}</td>

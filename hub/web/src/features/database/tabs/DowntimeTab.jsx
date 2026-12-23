@@ -17,7 +17,7 @@ export function AvailabilityTiles({ c, sm }) {
     <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${tone ? hexToRgba(tone, 0.4) : c.hairline}`, boxShadow: c.shadow }}>
       <span className="eyebrow" style={{ color: c.textTertiary }}>{label}</span>
       <p className="text-[32px] leading-tight mono font-medium mt-1" style={{ color: tone || c.textPrimary }}>{v == null ? '—' : (v >= 99.995 ? '100' : v.toFixed(v >= 99 ? 3 : 2)) + '%'}</p>
-      <p className="text-xs" style={{ color: c.textTertiary }} title="Computed only from the downtime events DBOps has logged (restarts, outages it saw). Downtime before monitoring started, or while the agent was down, is not counted.">{fmtMin(down)} of logged downtime · from logged events</p>
+      <p className="text-xs" style={{ color: c.textTertiary }} data-tip="Computed only from the downtime events DBOps has logged (restarts, outages it saw). Downtime before monitoring started, or while the agent was down, is not counted.">{fmtMin(down)} of logged downtime · from logged events</p>
     </div>); };
   return <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tile('Availability · 30 days', a30, sm.downtime_min_30d)}{tile('Availability · 12 months', a365, sm.downtime_min_365d)}</div>;
 }
@@ -79,7 +79,7 @@ function UnplannedNote({ c, dbId, hist, sm }) {
   const f30 = unplannedMinutes(hist, w, 30), f365 = unplannedMinutes(hist, w, 365);
   const show = (v) => (v >= 99.995 ? '100' : v.toFixed(v >= 99 ? 3 : 2)) + '%';
   return (
-    <p className="text-xs -mt-2" style={{ color: c.textSecondary }} title="Downtime inside confirmed planned windows (or marked 'this was planned' on an outage review) is left out. Computed from the events listed below.">
+    <p className="text-xs -mt-2" style={{ color: c.textSecondary }} data-tip="Downtime inside confirmed planned windows (or marked 'this was planned' on an outage review) is left out. Computed from the events listed below.">
       <b>Unplanned only (SLA):</b> 30 days {show(pct(f30.unplanned, 30))} ({f30.planned} of {f30.total} min were planned) · 12 months {show(pct(f365.unplanned, 365))} ({f365.planned} of {f365.total} min planned){sm && sm.total_rows > (hist || []).length ? ' · from the newest ' + (hist || []).length + ' events' : ''}
     </p>);
 }

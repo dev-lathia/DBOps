@@ -11,6 +11,7 @@ import { api } from '../../../lib/api';
 import { DataTable } from '../../../design/components/DataTable';
 import { LogTableNote } from '../shared';
 import { OraIgnoreDialog } from './OraIgnoreDialog';   // Batch 78b: the ORA ignore-list editor
+import { Check, Select } from '../../../design/components/forms';
 
 // ---- Alert log tab (no live alert-log source -> real empty state) ----
 // ================= batch 25: Alert log — HISTORICAL (the de-noised record the monitoring script logged) | LIVE (raw tail of alert_<db>.log) =================
@@ -84,14 +85,14 @@ export function AlertHistory({ c, st, days, setDays, scope, setScope, dbName, on
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex gap-1">{ALERT_RANGES.map(([n, l]) => <button key={n} onClick={() => setDays(n)} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(days === n)}>{l}</button>)}</div>
             <span style={{ width: 1, height: 18, backgroundColor: c.hairline }} />
-            <div className="flex gap-1"><button onClick={() => setScope('this')} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(scope === 'this')} title={`Only entries whose database name is ${dbName}`}>This database</button><button onClick={() => setScope('all')} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(scope === 'all')} title="Every database that logs into this table (the monitoring script logs centrally)">All in this table</button></div>
+            <div className="flex gap-1"><button onClick={() => setScope('this')} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(scope === 'this')} data-tip={`Only entries whose database name is ${dbName}`}>This database</button><button onClick={() => setScope('all')} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(scope === 'all')} data-tip="Every database that logs into this table (the monitoring script logs centrally)">All in this table</button></div>
             <button onClick={onReload} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-md flex-1" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, minWidth: 220 }}><Search size={13} style={{ color: c.textTertiary }} /><input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search error text, code or remarks…" aria-label="Search alert log" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} /></div>
-            {(d.servers || []).length > 1 && <select aria-label="Server" value={f.server} onChange={(e) => setF({ ...f, server: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}><option value="">Any server</option>{d.servers.map((x) => <option key={x}>{x}</option>)}</select>}
-            {(d.roles || []).length > 1 && <select aria-label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}><option value="">Any role</option>{d.roles.map((x) => <option key={x}>{x}</option>)}</select>}
-            {(d.pdbs || []).length > 0 && <select aria-label="PDB" value={f.pdb} onChange={(e) => setF({ ...f, pdb: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}><option value="">Any PDB</option>{d.pdbs.map((x) => <option key={x}>{x}</option>)}</select>}
+            {(d.servers || []).length > 1 && <Select aria-label="Server" value={f.server} onChange={(e) => setF({ ...f, server: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}><option value="">Any server</option>{d.servers.map((x) => <option key={x}>{x}</option>)}</Select>}
+            {(d.roles || []).length > 1 && <Select aria-label="Role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}><option value="">Any role</option>{d.roles.map((x) => <option key={x}>{x}</option>)}</Select>}
+            {(d.pdbs || []).length > 0 && <Select aria-label="PDB" value={f.pdb} onChange={(e) => setF({ ...f, pdb: e.target.value })} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}><option value="">Any PDB</option>{d.pdbs.map((x) => <option key={x}>{x}</option>)}</Select>}
             {f.code && <button onClick={() => setF({ ...f, code: '' })} className="focusable flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full" style={{ backgroundColor: hexToRgba(c.signal, 0.16), color: c.textPrimary }}>{f.code}<X size={11} /></button>}
           </div>
         </div>
@@ -118,10 +119,10 @@ export function AlertHistory({ c, st, days, setDays, scope, setScope, dbName, on
       <SectionCard c={c} title={`Logged entries (${rows.length}${d.truncated ? ' of the newest ' + (d.rows || []).length + ' — narrow the range or filter' : ''})`}>
         <div className="tbl-scroll"><DataTable c={c} rows={rows} rowKey={(r) => r.srno} empty="No entries match." thClass="px-4 py-2" cols={[{ key: 'at', label: 'When' }, { key: 'db_name', label: 'Database' }, { key: 'db_role', label: 'Role' }, { key: 'pdb_name', label: 'PDB' }, { key: 'code', label: 'Error' }, { key: 'occurrences', label: 'Times', type: 'num' }, { key: 'line', label: 'Message' }, { key: 'remarks', label: 'Remarks' }]}
           renderRow={(r) => (
-            <tr className="row-hover cursor-pointer" onClick={() => setOpen(r)} style={{ borderTop: `1px solid ${c.hairline}` }} title="Open this entry with its context">
+            <tr className="row-hover cursor-pointer" onClick={() => setOpen(r)} style={{ borderTop: `1px solid ${c.hairline}` }} data-tip="Open this entry with its context">
               <td className="px-4 py-2 mono text-xs" style={{ color: c.textSecondary, whiteSpace: 'nowrap' }}>{r.at || '—'}</td><td className="px-4 py-2 mono text-xs">{r.db_name || '—'}</td><td className="px-4 py-2 text-xs" style={{ color: c.textTertiary }}>{r.db_role || '—'}</td><td className="px-4 py-2 mono text-xs" style={{ color: c.textTertiary }}>{r.pdb_name || '—'}</td>
               <td className="px-4 py-2 mono text-xs" style={{ color: c.crit, whiteSpace: 'nowrap' }}>{r.code}</td><td className="px-4 py-2 mono text-xs text-right">{r.occurrences != null ? r.occurrences : '—'}</td>
-              <td className="px-4 py-2 text-xs" style={{ maxWidth: 380, color: c.textSecondary }} title={r.line}>{(r.line || '').length > 110 ? r.line.slice(0, 109) + '…' : r.line}</td><td className="px-4 py-2 text-xs" style={{ color: c.textTertiary, maxWidth: 160 }}>{r.remarks || ''}</td>
+              <td className="px-4 py-2 text-xs" style={{ maxWidth: 380, color: c.textSecondary }} data-tip={r.line}>{(r.line || '').length > 110 ? r.line.slice(0, 109) + '…' : r.line}</td><td className="px-4 py-2 text-xs" style={{ color: c.textTertiary, maxWidth: 160 }}>{r.remarks || ''}</td>
             </tr>)} /></div>
       </SectionCard>
       <SectionCard c={c} title={`Ignore rules (${(d.rules || []).length})`} action={<button onClick={() => setShowRules(!showRules)} className="focusable text-xs" style={{ color: c.signal }}>{showRules ? 'Hide' : 'Show'}</button>}>
@@ -179,10 +180,10 @@ export function AlertLive({ c, read, rules, dbRole }) {
         <div className="p-3 flex items-center gap-2 flex-wrap">
           <button onClick={() => setRunning(!running)} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: running ? hexToRgba(c.crit, 0.16) : c.signal, color: running ? c.crit : c.onSignal }}>{running ? 'Pause' : (lines.length ? 'Resume' : 'Start')}</button>
           <button onClick={() => { setLines([]); pos.current = null; }} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}>Clear</button>
-          <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={f.errors} onChange={(e) => setF({ ...f, errors: e.target.checked })} style={{ accentColor: c.signal }} />Errors only</label>
-          <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={f.hideIgnored} onChange={(e) => setF({ ...f, hideIgnored: e.target.checked })} style={{ accentColor: c.signal }} />Hide ignored</label>
-          <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} style={{ accentColor: c.signal }} />Follow</label>
-          {pdbs.length > 0 && <select aria-label="PDB" value={f.pdb} onChange={(e) => setF({ ...f, pdb: e.target.value })} className="focusable text-xs px-2 py-1.5 rounded-md" style={sel}><option value="">All PDBs</option>{pdbs.map((x) => <option key={x}>{x}</option>)}</select>}
+          <Check c={c} checked={f.errors} onChange={(v) => setF({ ...f, errors: v })} label={"Errors only"} />
+          <Check c={c} checked={f.hideIgnored} onChange={(v) => setF({ ...f, hideIgnored: v })} label={"Hide ignored"} />
+          <Check c={c} checked={auto} onChange={(v) => setAuto(v)} label={"Follow"} />
+          {pdbs.length > 0 && <Select aria-label="PDB" value={f.pdb} onChange={(e) => setF({ ...f, pdb: e.target.value })} className="focusable text-xs px-2 py-1.5 rounded-md" style={sel}><option value="">All PDBs</option>{pdbs.map((x) => <option key={x}>{x}</option>)}</Select>}
           <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md flex-1" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, minWidth: 160 }}><Search size={13} style={{ color: c.textTertiary }} /><input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Filter lines…" aria-label="Filter lines" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} /></div>
         </div>
         <div className="px-3 pb-2 flex items-center gap-3 text-[11px] flex-wrap" style={{ color: c.textTertiary }}>
@@ -265,7 +266,7 @@ export function AlertLogTab({ c, dbId, dbName, canRun }) {
       <AlertWatchStrip c={c} dbId={dbId} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex gap-1 rounded-lg p-1 w-fit" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>{seg('history', 'Historical')}{seg('live', 'Live')}</div>
-        <button type="button" onClick={() => setIgnoreOpen(true)} title="Which ORA- errors are ignored on this database and the others; change them here"
+        <button type="button" onClick={() => setIgnoreOpen(true)} data-tip="Which ORA- errors are ignored on this database and the others; change them here"
           className="focusable ml-auto inline-flex items-center gap-2 text-xs font-medium px-3 py-2 rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
           <ListFilter size={14} style={{ color: c.signal }} />ORA ignore list</button>
       </div>

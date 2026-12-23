@@ -299,6 +299,24 @@ export async function testEmail(to, user) {
   await logAll([{ event: 'test', channel: 'EMAIL', target: addr + ' — by ' + who(user), ok: r.ok, error: r.error, title: titleOf(ev, now) }]);
   return r;
 }
+// Batch 82: the reachability test (services/reachTest.js) — one Chat card to a Google Chat destination, or one email to one address.
+// Logged as event 'test' like "Send test". -> { ok, error, target }
+export async function sendReachTest({ channel, destId, to }, msg, user) {
+  const cfg = await config(); need(cfg); let r; let target;
+  if (channel === 'GCHAT') {
+    const d = cfg.dests.find((x) => x.id === Number(destId) && x.dtype === 'GCHAT'); if (!d) throw err('choose a Google Chat destination', 400);
+    if (!d.active) throw err('that destination is switched off', 409);
+    let sec = null; try { sec = getSecret(d.id); } catch (e) { r = { ok: false, error: e.message }; }
+    if (!r) r = !sec || !sec.url ? { ok: false, error: 'the address of this destination is missing on the hub (enter it again)' } : await twice(() => postJson(sec.url, msg.chat, d.header_name && sec.header_value ? { [d.header_name]: sec.header_value } : {}));
+    target = { name: d.name, log: d.name + ' (' + d.masked + ')' };
+  } else {
+    const addr = String(to || '').trim();
+    r = await twice(() => sendMail({ to: [addr], subject: msg.email.subject, text: msg.email.text, html: msg.email.html, from: cfg.settings.email_from, fromName: cfg.settings.email_name, replyTo: cfg.settings.reply_to || undefined }));
+    target = { name: addr, log: addr };
+  }
+  await logAll([{ event: 'test', channel: channel === 'GCHAT' ? 'GCHAT' : 'EMAIL', dest_id: channel === 'GCHAT' ? Number(destId) : null, target: target.log + ' — reachability test by ' + who(user), ok: r.ok, error: r.error, title: msg.email.subject }]);
+  return { ok: r.ok, error: r.error || null, target: target.name };
+}
 // "Preview": what a message looks like (sample alert; nothing is sent).
 export async function preview(type, format) {
   const cfg = await config().catch(() => ({ ready: false }));

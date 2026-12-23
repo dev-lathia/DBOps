@@ -14,12 +14,15 @@
 //   PUT    /api/admin/notify/reports/:kind           { on, at, weekday, monthday, envs, groups, chat }   kind = daily | weekly | monthly
 //   GET    /api/admin/notify/reports/:kind/preview   the report as it would go out now (real data; nothing sent)
 //   POST   /api/admin/notify/reports/:kind/send      "Send now" to its groups (does not use up the scheduled one)
+//   GET    /api/admin/notify/reach-tests             Batch 82: the reachability tests (acknowledge from Chat / email: try first)
+//   POST   /api/admin/notify/reach-test              { channel: GCHAT|EMAIL, dest_id | to } send one
 // Writes are audited (audit.js); webhook addresses and header values are never part of an audit record or an answer.
 import { requirePerm } from '../http/helpers.js';
 import { addDestination, adminOverview, changeDestination, listDeliveries, preview, removeDestination, removeGroup, removeRule, saveGroup, saveRule, saveSettings,
   testDestination, testEmail } from '../services/notifyOut.js';
 import { previewReport, reportsOverview, saveReportSettings, sendReportNow } from '../services/reports.js';   // Batch 77
 import { NOT_HANDLED } from './notHandled.js';
+import { listReachTests, sendReachTestFor } from '../services/reachTest.js';   // Batch 82
 
 const TYPES = ['raise', 'worse', 'resolve', 'remind', 'review', 'group', 'test'];
 export async function notifyAdminRoutes({ req, pathname, body, send }) {
@@ -32,6 +35,8 @@ export async function notifyAdminRoutes({ req, pathname, body, send }) {
   let m;
   if (pathname === '/api/admin/notify' && M === 'GET') return run(() => adminOverview());
   if (pathname === '/api/admin/notify/settings' && M === 'PUT') return run(() => saveSettings(b, u));
+  if (pathname === '/api/admin/notify/reach-tests' && M === 'GET') return run(() => listReachTests());            // Batch 82
+  if (pathname === '/api/admin/notify/reach-test' && M === 'POST') return run(() => sendReachTestFor(b, u));        // Batch 82
   if (pathname === '/api/admin/notify/destinations' && M === 'POST') return run(() => addDestination(b, u));
   if ((m = /^\/api\/admin\/notify\/destinations\/(\d{1,12})$/.exec(pathname))) {
     if (M === 'PUT') return run(() => changeDestination(m[1], b, u));

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, Component } from 'react';
 import OpsDashboard from './OpsDashboard.jsx';
+import { TipLayer } from './design/components/tip';   // Batch 82: the one designed tooltip, for every data-tip element
 import LoginPage from './LoginPage.jsx';
 import { ENTRY_CSS } from './features/entry/entryStyle';
 import { Backdrop, bgChoice, setBgChoice } from './features/entry/Backdrop';
@@ -113,6 +114,7 @@ export default function App() {
   return (
     <>
       <style>{ENTRY_CSS}</style>
+      <TipLayer />
       {user && (<ErrorBoundary key={user.username}>{notFound
         ? <NotFoundPage pathname={here()} onGo={go} onPalette={toPalette} />
         : <OpsDashboard user={user} onLogout={handleLogout} onProgress={onProgress} onNotFound={showNotFound} brandBuild={boot === 'fast'} />}</ErrorBoundary>)}
