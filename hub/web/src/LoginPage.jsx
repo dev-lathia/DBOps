@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
-import { Lock, User, ArrowRight, Loader2, AlertTriangle, Eye, EyeOff, Check } from 'lucide-react';
+import { Lock, User, ArrowRight, AlertTriangle, Eye, EyeOff, Check } from 'lucide-react';
+import { Heartbeat } from './design/components/motion';
 import { Lockup } from './brand.jsx';
 
 // Login — Brand 2: the entry moment. No header and no footer: the logo, one focused form and the admin hint, on the shared
@@ -9,7 +10,6 @@ import { Lockup } from './brand.jsx';
 const C = { textPrimary: '#ECEFF2', textSecondary: '#A3ABB4', textTertiary: '#6B747E', signal: '#B8F24A', onSignal: '#0B0D10', crit: '#FF5C6C', warn: '#F5B53D', ok: '#2DD4BF' };
 const CSS = `
   @keyframes lp-rise { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-  @keyframes lp-spin { to { transform: rotate(360deg); } }
   .lp-rise { animation: lp-rise 520ms cubic-bezier(.2,.8,.2,1) backwards; }
   .lp-input { background: rgba(8,16,11,.62); border: 1px solid rgba(120,255,120,.16); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: border-color 120ms, box-shadow 120ms; }
   .lp-input:focus-within { border-color: rgba(184,242,74,.75); box-shadow: 0 0 0 3px rgba(184,242,74,.20); }
@@ -84,7 +84,7 @@ export default function LoginPage({ onLogin, choice = 'cine', onChoice }) {
             </label>
             {error && <div role="alert" className="flex items-start gap-2 text-xs px-3 py-2.5 rounded-lg" style={{ backgroundColor: hexA(C.crit, 0.12), border: `1px solid ${hexA(C.crit, 0.35)}`, color: C.crit, backdropFilter: 'blur(6px)' }}><AlertTriangle size={14} className="shrink-0 mt-px" />{error}</div>}
             <button type="submit" disabled={busy || done || !ready} className="lp-btn mt-2 h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2" style={{ backgroundColor: done ? C.ok : C.signal, color: C.onSignal, opacity: ready || done ? (busy ? 0.75 : 1) : 0.5, cursor: ready ? 'pointer' : 'not-allowed' }}>
-              {done ? <><Check size={16} />Signed in</> : busy ? <><Loader2 size={16} style={{ animation: 'lp-spin 0.9s linear infinite' }} />Signing in…</> : <>Sign in<ArrowRight size={16} /></>}
+              {done ? <><Check size={16} />Signed in</> : busy ? <><Heartbeat size={14} mono label="Signing in" />Signing in…</> : <>Sign in<ArrowRight size={16} /></>}
             </button>
           </form>
           <p className="text-xs mt-8 leading-relaxed lp-rise" style={{ color: C.textTertiary, animationDelay: '560ms' }}>No account, or forgot your password? Ask a DBOps administrator.</p>

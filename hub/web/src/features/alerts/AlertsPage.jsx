@@ -3,6 +3,7 @@
 // B (an event or an "unplanned outage — please review" record: closed by a person, or expires after 7 days); and the people side:
 // "I'm on it", notes, assign, snooze, close with a reason, each on the alert's timeline (and in the audit trail).
 // Tabs: Open · Needs review · Acknowledged · Snoozed · Unconfirmed / clearing · Resolved. Click an alert -> its panel.
+import { AllClear } from '../../design/components/motion';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { Chip, LiveErr, LiveSpinner, Modal } from '../../design/components/core';
@@ -28,7 +29,7 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {
   const setOpenId = (id) => { setOpenId0(id); if (id == null) { try { if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname); } catch (_) { /* ignore */ } } };
   const load = useCallback(() => { api('/api/alerts').then((d) => setSt({ loading: false, error: null, alerts: d.alerts || [], pending: d.pending || [], reviews: d.reviews || [], resolved: d.resolved || [], history: d.history || [], thresholds: d.thresholds || null, lifecycle: d.lifecycle || null })).catch((e) => setSt((p) => ({ ...p, loading: false, error: e.message }))); }, []);
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
-  if (st.loading) return <LiveSpinner c={c} />;
+  if (st.loading) return <LiveSpinner c={c} label="Reading the alerts…" />;
   if (st.error && !st.alerts.length) return <LiveErr c={c} msg={st.error} />;
   const keep = (a) => f === 'all' || a.sev === f;
   const openA = st.alerts.filter((a) => !a.ack_by && !a.snoozed_until), ackA = st.alerts.filter((a) => a.ack_by && !a.snoozed_until), snzA = st.alerts.filter((a) => a.snoozed_until);
@@ -60,8 +61,8 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {
           {tab === 'review' && <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>Things that <b>happened</b> (an unplanned outage, an ORA- error in a database's alert log) wait here until someone says what it was. A repeated error adds to its count instead of opening another. They close after 7 days if nobody does ("expired, not reviewed").</p>}
           {tab === 'pending' && <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}><b>Unconfirmed</b>: the hub cannot check right now (server offline, database down, a check could not run) — never marked resolved on missing information. <b>Clearing</b>: no longer seen; resolved after {t.resolve_after_min ?? 2} min without coming back.</p>}
           {tab === 'snoozed' && <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>Hidden from the Overview until the time shown; an alert that gets worse comes back at once.</p>}
-          {list.length === 0 ? (<div className="p-10 text-center"><span style={{ color: c.ok }}><CheckCircle2 size={34} /></span><p className="text-sm font-medium mt-3">Nothing here</p>
-            {tab === 'open' && <p className="text-xs mt-1" style={{ color: c.textTertiary }}>Evaluated from the latest telemetry: database down or unreachable, tablespace ≥ {t.ts_warn_pct ?? 85} %, filesystem ≥ {t.disk_warn_pct ?? 85} %, Fast Recovery Area ≥ {t.fra_warn_pct ?? 85} %, backups, accounts.</p>}</div>)
+          {list.length === 0 && tab === 'open' ? (<AllClear c={c} title="All clear" sub="No open alerts: nothing needs action."><p className="text-xs mt-2 max-w-xl" style={{ color: c.textTertiary }}>Evaluated from the latest telemetry: database down or unreachable, tablespace ≥ {t.ts_warn_pct ?? 85} %, filesystem ≥ {t.disk_warn_pct ?? 85} %, Fast Recovery Area ≥ {t.fra_warn_pct ?? 85} %, backups, accounts.</p></AllClear>)
+            : list.length === 0 ? (<div className="p-10 text-center"><span style={{ color: c.ok }}><CheckCircle2 size={34} /></span><p className="text-sm font-medium mt-3">Nothing here</p></div>)
             : list.map((a, i) => <AlertRow key={a.key || i} c={c} a={a} onNavigate={onNavigate} onOpen={open} last={i} />)}
         </SectionCard>)}
 

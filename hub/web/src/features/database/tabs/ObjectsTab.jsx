@@ -1,16 +1,16 @@
 // features/database/tabs/ObjectsTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useState } from 'react';
 import { Chip, LiveEmpty, LiveErr, LiveSpinner, TabSearch, WarnNote } from '../../../design/components/core';
 import { CAT_HUES, hexToRgba, seqFill } from '../../../design/tokens';
 import { SectionCard } from '../../../design/components/card';
 import { fmtNum } from '../../../lib/format';
-import { RefreshCw } from 'lucide-react';
 import { DataTable, STATUS_STYLE, selStyle } from '../../../design/components/DataTable';
 import { MapButton, REL_IDENT } from '../../maps/relations';
 
 export function ObjectsTabLive({ c, data, loading, error, onRefresh, onMap }) {
   const [owner, setOwner] = useState('ALL'); const [type, setType] = useState('ALL'); const [top, setTop] = useState('50'); const [shown, setShown] = useState(50); const [bad, setBad] = useState(false); const [q, setQ] = useState('');
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the objects…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No object data" subtitle="Nothing returned by the agent yet." />;
   const base = bad ? (data.invalid || []) : (data.objects || []);
@@ -57,7 +57,7 @@ export function ObjectsTabLive({ c, data, loading, error, onRefresh, onMap }) {
         <select value={type} onChange={(e) => setType(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{types.map((t) => <option key={t} value={t}>{t === 'ALL' ? 'All types' : t}</option>)}</select>
         <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['10', 'Top 10'], ['20', 'Top 20'], ['50', 'Top 50'], ['ALL', 'All']].map(([v, l]) => <Chip key={v} c={c} active={!bad && top === v} onClick={() => { setBad(false); setTop(v); setShown(v === '50' ? 50 : Number(v)); }}>{l}</Chip>)}</div>
         <button onClick={() => setBad(!bad)} className="focusable text-[11px] px-2.5 py-1.5 rounded-md" style={{ backgroundColor: bad ? hexToRgba(c.crit, 0.16) : c.raised, color: bad ? c.crit : c.textSecondary, border: `1px solid ${c.hairline}` }}>Invalid only ({totalInvalid})</button>
-        <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter objects…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>} />
+        <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter objects…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>} />
         <span className="text-xs ml-auto" style={{ color: c.textTertiary }}>{rows.length} of {matched} shown{bad ? ' (invalid)' : ''}{!bad && data.truncated ? ' · segment list = 500 largest' : ''}{!bad && data.truncatedOther ? ' · other objects capped at 1500' : ''}</span>
       </div>
       <SectionCard c={c}>

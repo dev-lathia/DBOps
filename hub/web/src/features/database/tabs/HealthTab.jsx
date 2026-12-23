@@ -1,8 +1,9 @@
 // features/database/tabs/HealthTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useState } from 'react';
 import { LiveEmpty, LiveErr, LiveSpinner, WarnNote } from '../../../design/components/core';
 import { hexToRgba } from '../../../design/tokens';
-import { AlertTriangle, CheckCircle2, Circle, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle } from 'lucide-react';
 import { SectionCard } from '../../../design/components/card';
 import { MapButton, REL_IDENT } from '../../maps/relations';
 
@@ -16,7 +17,7 @@ export const HEALTH_DEFS = [
 ];
 export function HealthTab({ c, data, loading, error, onRefresh, onMap }) {
   const [sel, setSel] = useState(null);
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Checking health…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No health data" subtitle="Nothing returned by the agent yet." />;
   const chk = data.checks || {}; const cur = HEALTH_DEFS.find((d) => d.key === sel); const det = cur ? ((chk[cur.key] || {}).details || []) : [];
@@ -27,7 +28,7 @@ export function HealthTab({ c, data, loading, error, onRefresh, onMap }) {
         return (<div className="flex items-center gap-3">
           <span className="h-8 w-8 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: hexToRgba(col, 0.14), color: col }}>{bad ? <AlertTriangle size={16} /> : <CheckCircle2 size={16} />}</span>
           <div className="flex-1 min-w-0"><p className="text-[15px] font-semibold tracking-tight">{bad ? `${bad} of ${known.length} checks need attention` : known.length ? `All ${known.length} checks clear` : 'Checks unavailable'}</p><p className="text-xs" style={{ color: c.textTertiary }}>User schemas only — Oracle-maintained schemas are excluded.</p></div>
-          <button onClick={onRefresh} className="focusable flex items-center gap-1.5 text-xs px-3 h-8 rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+          <button onClick={onRefresh} className="focusable flex items-center gap-1.5 text-xs px-3 h-8 rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
         </div>); })()}
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">{HEALTH_DEFS.map((d) => { const n = (chk[d.key] || {}).count; const on = sel === d.key;
         return (<button key={d.key} disabled={!n} onClick={() => setSel(on ? null : d.key)} className={'focusable text-left rounded-xl p-4 fade-up' + (n ? ' lift' : '')} style={{ backgroundColor: c.surface, border: `1px solid ${on ? c.signal : n > 0 ? hexToRgba(c.warn, 0.35) : c.hairline}`, boxShadow: c.shadow, cursor: n ? 'pointer' : 'default' }}>

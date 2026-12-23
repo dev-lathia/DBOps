@@ -19,7 +19,7 @@ export const FRAG_QUERY_NOTES = {
 };
 export function FragTabLive({ c, data, loading, error, onMap }) {
   const [sec, setSec] = useState('ts');
-  if (loading) return <LiveSpinner c={c} />;
+  if (loading) return <LiveSpinner c={c} label="Measuring fragmentation…" />;
   if (error) return <LiveErr c={c} msg={error} />;
   const ts = (data && data.tablespaceFrag) || [];
   const tbl = (data && data.tableFrag) || [];

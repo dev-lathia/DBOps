@@ -1,11 +1,12 @@
 // features/cron/CronPage.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../design/components/motion';
 import { useCallback, useEffect, useState } from 'react';
 import { actionSummary, api, runAction } from '../../lib/api';
 import { copyText } from '../../lib/exportTables';
 import { Chip, ConfirmDialog, EmptyState, Modal } from '../../design/components/core';
 import { hexToRgba } from '../../design/tokens';
 import { fmtNum } from '../../lib/format';
-import { Copy, Download, FileText, Power, PowerOff, RefreshCw, Trash2 } from 'lucide-react';
+import { Copy, Download, FileText, Power, PowerOff, Trash2 } from 'lucide-react';
 import { useToast } from '../../design/components/toast';
 import { cronHuman, cronParse } from '../../lib/cron';
 import { SectionCard } from '../../design/components/card';
@@ -95,7 +96,7 @@ export function CronPage({ c, server, canManage, tick = 0 }) {
       {isProd && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.12), color: c.warn }}>PRODUCTION server. If Jenkins also manages this crontab it may overwrite changes made here — every change asks for an extra confirmation.</div>}
       {err && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{err}</div>}
       <SectionCard c={c} title={`Crontab (${server.hostname}) — ${jobs.length} job${jobs.length === 1 ? '' : 's'} · ${on} on · ${jobs.length - on} off`}
-        action={<button onClick={() => { setLoading(true); load(); }} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>}>
+        action={<button onClick={() => { setLoading(true); load(); }} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>}>
         {loading ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>Loading from the agent…</p> : jobs.length === 0 ? (
           <EmptyState c={c} title="No cron jobs" subtitle={err ? 'Could not read the crontab.' : 'This host has no crontab entries.'} />
         ) : (

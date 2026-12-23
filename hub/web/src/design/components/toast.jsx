@@ -27,7 +27,7 @@ export function ToastItem({ c, t, dismiss }) {
         <div className="flex-1 min-w-0"><p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: col }}>{t.kind === 'err' ? 'Error' : t.kind === 'ok' ? 'Done' : 'Notice'}</p><p className="text-xs mt-0.5" style={{ color: c.textPrimary, lineHeight: 1.45 }}>{t.msg}</p></div>
         <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="focusable shrink-0 p-1 rounded-md" style={{ color: c.textTertiary }}><X size={14} /></button>
       </div>
-      <div style={{ height: 3, backgroundColor: hexToRgba(col, 0.15) }}><div style={{ height: 3, backgroundColor: col, transformOrigin: 'left', animation: `toast-bar ${t.dur}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} /></div>
+      <div style={{ height: 3, backgroundColor: hexToRgba(col, 0.15) }}><div className="toast-bar" style={{ height: 3, backgroundColor: col, transformOrigin: 'left', animation: `toast-bar ${t.dur}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} /></div>
     </div>
   );
 }

@@ -13,7 +13,7 @@ export function useRegistry() {
       const d = await api('/api/registry/servers');
       if (d.servers && d.servers.length > 0) { setServers(d.servers); setDemo(false); }
       else { setServers([]); setDemo(false); setErr('Registry is empty — add a server.'); }
-    } catch (e) { setServers([]); setDemo(false); setErr(e.message); }
+    } catch (e) { setDemo(false); setErr(e.message); }   // Brand 3: a failed reload (e.g. the hub is lost) keeps what is on screen; the open page stays open
     setLoading(false);
   }
   useEffect(() => { load(); }, []);

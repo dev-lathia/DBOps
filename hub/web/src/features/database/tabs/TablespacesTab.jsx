@@ -1,7 +1,8 @@
 // features/database/tabs/TablespacesTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { CAT_HUES, hexToRgba, riskTone, seqFill } from '../../../design/tokens';
 import { fmtDate, fmtDur, fmtNum } from '../../../lib/format';
-import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Bar1, Collapse, KpiTile, LiveEmpty, LiveErr, LiveSpinner, TabSearch, WarnNote } from '../../../design/components/core';
 import { useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
@@ -91,7 +92,7 @@ export function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRe
     }).catch(() => { if (live) setCap({}); });
     return () => { live = false; };
   }, [dbId, tick, noCapacity]);
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the tablespaces…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   const all = (data && data.tablespaces) || [];
   if (!all.length) return <LiveEmpty c={c} title="No tablespaces" subtitle="The agent returned no tablespaces for this database." />;
@@ -116,7 +117,7 @@ export function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRe
       </div>
       <SectionCard c={c} source="Read live by the agent (read_tablespaces): DBA_DATA_FILES + DBA_FREE_SPACE. Used = allocated − free; % = used ÷ what it can grow to (autoextend files: GREATEST(MAXBYTES, BYTES)). UNDO: used = ACTIVE + UNEXPIRED extents (DBA_UNDO_EXTENTS); expired undo is reusable. Temp: DBA_TEMP_FREE_SPACE. Growth and 'full' dates: the collector's daily history."
         title={`Tablespaces (${rows.length}${rows.length !== all.length ? ' of ' + all.length : ''}) · ${fmtNum(totals.used)} / ${fmtNum(totals.alloc)} GB used`}
-        action={<TabSearch c={c} value={q} onChange={setQ} placeholder="Filter tablespaces…" right={<div className="flex items-center gap-2">{viewToggle}<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button></div>} />}>
+        action={<TabSearch c={c} value={q} onChange={setQ} placeholder="Filter tablespaces…" right={<div className="flex items-center gap-2">{viewToggle}<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button></div>} />}>
         {view === 'gauge' ? <TsGaugeList c={c} rows={rows} cap={cap} open={open} toggle={toggle} onMap={onMap} /> : (<div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>

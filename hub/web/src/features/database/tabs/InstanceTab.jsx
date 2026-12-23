@@ -1,9 +1,9 @@
 // features/database/tabs/InstanceTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { CAT_HUES, hexToRgba } from '../../../design/tokens';
 import { fmtB, fmtNum } from '../../../lib/format';
 import { useState } from 'react';
 import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, WarnNote } from '../../../design/components/core';
-import { RefreshCw } from 'lucide-react';
 import { SectionCard } from '../../../design/components/card';
 import { DataTable } from '../../../design/components/DataTable';
 import { MapHeaderButton, StaticMapModal, instanceMemoryTree } from '../../maps/relations';
@@ -43,7 +43,7 @@ export function SgaComposition({ c, breakdown }) {
 }
 export function InstanceTab({ c, data, loading, error, onRefresh }) {
   const [mem, setMem] = useState(false);       // 28: memory map
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the instance…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No instance data" subtitle="Nothing returned by the agent yet." />;
   const { sga = {}, pga = {}, os: osr = {}, ram_check: rc = {} } = data;
@@ -60,7 +60,7 @@ export function InstanceTab({ c, data, loading, error, onRefresh }) {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2"><span className="text-xs" style={{ color: c.textTertiary }}>Instance <span className="mono">{data.instance && data.instance.name}</span> · {modeName} · read-only view (resizing is a separate action)</span>
         <span className="ml-auto"><MapHeaderButton c={c} onClick={() => setMem(true)} label="Memory map" /></span>
-        <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button></div>
+        <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button></div>
       <WarnNote c={c} list={data.warnings} /><FindingList c={c} list={findings} />
       {mem && <StaticMapModal c={c} title="Instance memory" root={instanceMemoryTree(data)} note="Read-only. SGA components, PGA and the planned share of server RAM, from this tab's own data." onClose={() => setMem(false)} />}
       <div className="grid grid-cols-4 gap-4">

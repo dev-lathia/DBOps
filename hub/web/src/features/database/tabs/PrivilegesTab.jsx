@@ -1,7 +1,8 @@
 // features/database/tabs/PrivilegesTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { hexToRgba } from '../../../design/tokens';
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, RefreshCw, Search, Share2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, Share2, X } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, WarnNote } from '../../../design/components/core';
 import { fmtNum } from '../../../lib/format';
@@ -96,7 +97,7 @@ export function PrivPicker({ c, list, sel, onPick, q, setQ, filter, onRefresh, w
               <select value={filter.sortBy} onChange={(e) => filter.setSortBy(e.target.value)} aria-label="Sort" className="focusable text-xs px-2 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }}><option value="name">Name</option><option value="objects">Most object privileges</option><option value="system">Most system privileges</option></select></label>
           </div>
         </Popover>
-        {onRefresh && <button onClick={onRefresh} aria-label="Refresh list" className="focusable p-1.5 rounded-md" style={{ color: c.textTertiary }}><RefreshCw size={13} /></button>}
+        {onRefresh && <button onClick={onRefresh} aria-label="Refresh list" className="focusable p-1.5 rounded-md" style={{ color: c.textTertiary }}><RefreshMark size={13} /></button>}
       </div>
       <div style={{ maxHeight: wide ? 520 : 360, overflowY: 'auto', borderTop: `1px solid ${c.hairline}`, display: 'grid', gridTemplateColumns: wide ? 'repeat(2, minmax(0, 1fr))' : '1fr' }}>
         {list.length === 0 ? <p className="p-4 text-xs" style={{ color: c.textTertiary, gridColumn: '1 / -1' }}>Nothing matches.</p> : list.map((p) => (
@@ -125,7 +126,7 @@ export function PrivilegesTab({ c, dbId, pdbId }) {
   }, [read]);
   useEffect(() => { if (sel) { setMem(null); loadG(sel.name, null, false); } }, [sel, loadG]);
   useEffect(() => { if (view === 'map' && sel && sel.kind === 'ROLE' && !mem) read({ mode: 'members', principal: sel.name }).then(setMem).catch(() => setMem({ found: false })); }, [view, sel, mem, read]);
-  if (pr.loading && !pr.data) return <LiveSpinner c={c} />;
+  if (pr.loading && !pr.data) return <LiveSpinner c={c} label="Reading the privileges…" />;
   if (pr.error && !pr.data) return <LiveErr c={c} msg={pr.error} />;
   const all = (pr.data && pr.data.principals) || []; const s = q.trim().toLowerCase();
   const list = all.filter((p) => kinds[p.kind] && (showOra || !p.oracle_maintained || p.kind === 'PUBLIC' || p.name === (sel && sel.name)) && (!s || p.name.toLowerCase().includes(s)))
@@ -171,7 +172,7 @@ export function PrivilegesTab({ c, dbId, pdbId }) {
 }
 export function PrivGrants({ c, g, onExpand, onRefresh }) {
   const [sysF, setSysF] = useState({ q: '', source: '', admin: false }); const [objF, setObjF] = useState({ q: '', source: '', owner: '', priv: '', grantable: false });
-  if (g.loading && !g.data) return <LiveSpinner c={c} />;
+  if (g.loading && !g.data) return <LiveSpinner c={c} label="Reading the privileges…" />;
   if (g.error && !g.data) return <LiveErr c={c} msg={g.error} />;
   const d = g.data; if (!d) return null;
   if (d.kind === 'NOT_FOUND') return <SectionCard c={c}><LiveEmpty c={c} title="Not found" subtitle={`${d.principal} is not a user or role in this container.`} /></SectionCard>;
@@ -197,7 +198,7 @@ export function PrivGrants({ c, g, onExpand, onRefresh }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2 flex-wrap"><h2 className="text-lg mono">{d.principal}</h2>{privChip(c, d.kind.toLowerCase(), 'signal')}{d.oracle_maintained && privChip(c, 'Oracle-maintained', 'muted')}{d.account_status && d.account_status !== 'OPEN' && privChip(c, d.account_status.toLowerCase(), 'warn')}
-        <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button></div>
+        <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button></div>
       <WarnNote c={c} list={d.warnings} /><FindingList c={c} list={findings} />
       <div className="grid grid-cols-4 gap-4">{kv('Roles (direct / all)', `${t.direct_roles} / ${t.roles_total}`)}{kv('System privileges (effective)', t.effective_sys)}{kv('Direct object privileges', t.direct_objects)}{kv('Object privileges via PUBLIC', t.public_objects, t.public_objects ? c.warn : undefined)}</div>
       <PrivSection c={c} title={`Roles (${(d.via_roles || []).length})`} summary={rolesSummary}>
@@ -279,7 +280,7 @@ export function PrivCheck({ c, read, sel }) {
   );
 }
 export function PrivMap({ c, g, sel, mem }) {
-  if (g.loading && !g.data) return <LiveSpinner c={c} />;
+  if (g.loading && !g.data) return <LiveSpinner c={c} label="Reading the privileges…" />;
   if (g.error && !g.data) return <LiveErr c={c} msg={g.error} />;
   const d = g.data; if (!d || d.kind === 'NOT_FOUND') return <SectionCard c={c}><LiveEmpty c={c} title="Nothing to map" /></SectionCard>;
   return (
@@ -290,7 +291,7 @@ export function PrivMap({ c, g, sel, mem }) {
       </SectionCard>
       {sel.kind === 'ROLE' && (
         <SectionCard c={c} title={`Who holds ${sel.name} (members)`}>
-          <div className="p-4">{!mem ? <LiveSpinner c={c} compact /> : mem.found === false ? <p className="text-xs" style={{ color: c.textTertiary }}>No member information.</p> : <MindMap key={'m-' + sel.name} root={buildMembersTree(mem)} c={c} defaultExpanded={['root', 'us']} />}</div>
+          <div className="p-4">{!mem ? <LiveSpinner c={c} label="Reading the privileges…" compact /> : mem.found === false ? <p className="text-xs" style={{ color: c.textTertiary }}>No member information.</p> : <MindMap key={'m-' + sel.name} root={buildMembersTree(mem)} c={c} defaultExpanded={['root', 'us']} />}</div>
         </SectionCard>)}
     </div>
   );

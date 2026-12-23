@@ -1,11 +1,11 @@
 // features/atp/AtpPackView.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../design/components/motion';
 import { SectionCard } from '../../design/components/card';
 import { hexToRgba, seqFill } from '../../design/tokens';
 import { fmtDateTime, fmtNum } from '../../lib/format';
 import { Donut } from '../../design/components/charts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
-import { RefreshCw } from 'lucide-react';
 import { LiveSpinner } from '../../design/components/core';
 import { DataTable } from '../../design/components/DataTable';
 
@@ -89,13 +89,13 @@ export function AtpPackView({ c, dbId, pack }) {
   const pending = secs.filter((x) => x.pending_grants).length;
   return (
     <div className="flex flex-col gap-5">
-      <SectionCard c={c} title={copy.title} action={<button onClick={run} disabled={loading} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: res ? c.raised : c.signal, color: res ? c.textPrimary : c.onSignal, opacity: loading ? 0.5 : 1 }}><RefreshCw size={13} style={loading ? { animation: 'spin-loop 0.9s linear infinite' } : undefined} />{res ? 'Refresh' : 'Run checks'}</button>}>
+      <SectionCard c={c} title={copy.title} action={<button onClick={run} disabled={loading} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: res ? c.raised : c.signal, color: res ? c.textPrimary : c.onSignal, opacity: loading ? 0.5 : 1 }}><RefreshMark size={13} busy={loading} />{res ? 'Refresh' : 'Run checks'}</button>}>
         <div className="p-5 flex flex-wrap items-center gap-3">
           <p className="text-xs flex-1" style={{ color: c.textTertiary, minWidth: 260 }}>{copy.blurb} Runs only when you press the button.</p>
           {d && d.queried_at && <span className="text-xs" style={{ color: c.textTertiary }}>Checked {fmtDateTime(d.queried_at)}{d.duration_ms != null ? ` · ${(d.duration_ms / 1000).toFixed(1)}s` : ''}</span>}
         </div>
       </SectionCard>
-      {loading && <LiveSpinner c={c} variant="table" />}
+      {loading && <LiveSpinner c={c} label="Asking the ATP…" variant="table" />}
       {!loading && err && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{err}</div>}
       {!loading && d && !d.ok && (
         <div className="rounded-lg p-4 text-sm" style={{ backgroundColor: hexToRgba(c.warn, 0.08), border: `1px solid ${hexToRgba(c.warn, 0.3)}` }}>

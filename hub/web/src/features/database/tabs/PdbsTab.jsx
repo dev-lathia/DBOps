@@ -23,7 +23,7 @@ export function PdbCard({ c, p, totalGb, onOpenPdb, onMap }) {
 export function PdbsTab({ c, pdbs, loading, onOpenPdb, cdbSizeGb, onMap }) {
   const list = (pdbs || []).filter((p) => !p.is_seed);
   const seed = (pdbs || []).find((p) => p.is_seed);
-  if (loading && !pdbs) return <LiveSpinner c={c} />;
+  if (loading && !pdbs) return <LiveSpinner c={c} label="Reading the PDBs…" />;
   if (!list.length) return <SectionCard c={c}><EmptyState c={c} title="No pluggable databases" subtitle="This container database has no PDBs yet. A PDB created later appears here on the next database poll (about 20 s)." /></SectionCard>;
   const totalGb = list.reduce((a, p) => a + (Number(p.size_gb) || 0), 0);
   const open = list.filter((p) => String(p.open_mode || '').startsWith('READ')).length;

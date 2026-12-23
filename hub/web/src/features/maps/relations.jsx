@@ -1,6 +1,7 @@
 // features/maps/relations.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Relation / object / tablespace maps and the map buttons.
-import { RefreshCw, Share2 } from 'lucide-react';
+import { RefreshMark } from '../../design/components/motion';
+import { Share2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { EmptyState, LiveErr, Modal, WarnNote } from '../../design/components/core';
@@ -57,7 +58,7 @@ export function RelationMapModal({ c, dbId, start, pdbs, onClose }) {
       <div className="p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <span className="mono text-xs px-1.5 py-0.5 rounded" style={{ color: c.textPrimary, backgroundColor: c.raised }}>{cur.label || cur.object || cur.tablespace || cur.principal || 'Database'}</span>
-          <button onClick={() => { cache.current = {}; setGrown(new Map()); load(cur, true); }} disabled={st.loading} className="focusable flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: st.loading ? 0.6 : 1 }}><RefreshCw size={12} className={st.loading ? 'spin-once' : ''} />Refresh</button>
+          <button onClick={() => { cache.current = {}; setGrown(new Map()); load(cur, true); }} disabled={st.loading} className="focusable flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: st.loading ? 0.6 : 1 }}><RefreshMark size={12} busy={st.loading} />Refresh</button>
         </div>
         {st.loading && !d && <div className="p-10 text-center text-sm" style={{ color: c.textTertiary }}>Reading relations…</div>}
         {st.error && <LiveErr c={c} msg={st.error} />}

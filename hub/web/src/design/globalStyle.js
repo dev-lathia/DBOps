@@ -27,9 +27,7 @@ export const GLOBAL_STYLE = `
   @keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(2.6); opacity: 0; } }
   @keyframes skel-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
   .skel { background: linear-gradient(90deg, var(--c-raised) 25%, var(--c-hairline) 50%, var(--c-raised) 75%); background-size: 800px 100%; animation: skel-shimmer 1.4s ease-in-out infinite; border-radius: 6px; }
-  @keyframes spin-loop { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  @keyframes spin-once { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  .spin-once { animation: spin-once 0.6s var(--ease-out); }
+  /* Brand 3: no spinners any more (the rotating keyframes are gone): every wait is the Heartbeat (design/components/motion.jsx) */
   .row-hover:hover { background-color: var(--c-raised); }
   /* Batch 73 (E6): compact density for every DataTable */
   table.dt-compact > tbody > tr > td { padding-top: 4px !important; padding-bottom: 4px !important; }
@@ -76,6 +74,10 @@ export const GLOBAL_STYLE = `
   .dg-flow { animation: dg-flow 0.9s linear infinite; } .dg-flow.slow { animation-duration: 2.2s; }
   .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; } }
+  /* Brand 3 (reduced-motion audit): a stopped toast bar stays full instead of emptying at once; html.reduce-motion = Profile › Reduce motion
+     (set on <html> so pop-ups and menus outside the app frame follow it). The loaders keep breathing on purpose: design/motionStyle.js. */
+  @media (prefers-reduced-motion: reduce) { .toast-bar { animation: none !important; } }
+  .reduce-motion .toast-bar { animation: none !important; }
   .tbl-scroll { max-height: 460px; overflow: auto; }
   .tbl-scroll thead th { position: sticky; top: 0; background: var(--c-surface); z-index: 1; }
   .card-export { opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }

@@ -1,9 +1,10 @@
 // features/database/tabs/AlertLogTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, Modal, StatusDot } from '../../../design/components/core';
 import { SectionCard } from '../../../design/components/card';
 import { hexToRgba } from '../../../design/tokens';
-import { ArrowDown, ListFilter, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowDown, ListFilter, Search, X } from 'lucide-react';
 import { ago, fmtB, fmtNum, fmtSince } from '../../../lib/format';   // ago, fmtSince: Batch 78
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../../lib/api';
@@ -46,7 +47,7 @@ export function AlertDetail({ c, open, onClose, read, row }) {
   return (
     <Modal open={open} onClose={onClose} title={row ? `${row.code} · entry ${row.srno}` : 'Entry'} c={c} width={760}>
       <div className="p-5 flex flex-col gap-3">
-        {st.loading && <LiveSpinner c={c} compact />}
+        {st.loading && <LiveSpinner c={c} label="Reading the alert log…" compact />}
         {st.error && <LiveErr c={c} msg={st.error} />}
         {st.data && !d && <p className="text-sm" style={{ color: c.textTertiary }}>This entry is no longer in the table.</p>}
         {d && (<>
@@ -61,7 +62,7 @@ export function AlertDetail({ c, open, onClose, read, row }) {
 }
 export function AlertHistory({ c, st, days, setDays, scope, setScope, dbName, onReload, read, canRun, dbId }) {
   const [f, setF] = useState({ server: '', role: '', pdb: '', code: '', q: '' }); const [open, setOpen] = useState(null); const [showRules, setShowRules] = useState(false);
-  if (st.loading && !st.data) return <LiveSpinner c={c} />;
+  if (st.loading && !st.data) return <LiveSpinner c={c} label="Reading the alert log…" />;
   if (st.error && !st.data) return <LiveErr c={c} msg={st.error} />;
   const d = st.data; if (!d) return <LiveEmpty c={c} title="No alert-log data" subtitle="Nothing returned by the agent yet." />;
   const note = <LogTableNote c={c} lt={d.logtable} tables={d.logtables} dbId={dbId} pdbId={null} canRun={canRun} onDone={onReload} />;
@@ -84,7 +85,7 @@ export function AlertHistory({ c, st, days, setDays, scope, setScope, dbName, on
             <div className="flex gap-1">{ALERT_RANGES.map(([n, l]) => <button key={n} onClick={() => setDays(n)} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(days === n)}>{l}</button>)}</div>
             <span style={{ width: 1, height: 18, backgroundColor: c.hairline }} />
             <div className="flex gap-1"><button onClick={() => setScope('this')} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(scope === 'this')} title={`Only entries whose database name is ${dbName}`}>This database</button><button onClick={() => setScope('all')} className="focusable text-xs px-2.5 py-1 rounded-md" style={pill(scope === 'all')} title="Every database that logs into this table (the monitoring script logs centrally)">All in this table</button></div>
-            <button onClick={onReload} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+            <button onClick={onReload} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-md flex-1" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, minWidth: 220 }}><Search size={13} style={{ color: c.textTertiary }} /><input value={f.q} onChange={(e) => setF({ ...f, q: e.target.value })} placeholder="Search error text, code or remarks…" aria-label="Search alert log" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} /></div>

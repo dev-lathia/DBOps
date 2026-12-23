@@ -1,4 +1,5 @@
 // features/database/tabs/ArchivelogTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
 import { fmtAxis, fmtDateTime, fmtNum } from '../../../lib/format';
@@ -6,7 +7,6 @@ import { SectionCard } from '../../../design/components/card';
 import { Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Bar1, KpiTile, LiveEmpty, LiveErr, LiveSpinner, WarnNote } from '../../../design/components/core';
 import { CAT_HUES, hexToRgba, riskTone, seqFill } from '../../../design/tokens';
-import { RefreshCw } from 'lucide-react';
 import { Donut, HeatStrip } from '../../../design/components/charts';
 import { DataTable } from '../../../design/components/DataTable';
 import { MapHeaderButton, StaticMapModal, archivelogFlowTree } from '../../maps/relations';
@@ -52,7 +52,7 @@ export function ArchTrend({ c, dbId, refreshKey }) {
 export function ArchivelogTab({ c, data, loading, error, onRefresh, onChanged, canRun, dbId, dbName, env }) {
   const [modal, setModal] = useState(null);
   const [flow, setFlow] = useState(false);        // 28: archivelog flow map
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the archive logs…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No archivelog data" subtitle="Nothing returned by the agent yet." />;
   const db = data.db || {}; const fra = data.fra; const inv = data.inventory; const primary = db.role === 'PRIMARY'; const act = canRun && primary;
@@ -71,7 +71,7 @@ export function ArchivelogTab({ c, data, loading, error, onRefresh, onChanged, c
         {act && data.archiving && <PillBtn c={c} onClick={() => setModal('archive')}>Archive current log</PillBtn>}
           {act && fra && <PillBtn c={c} onClick={() => setModal('fra')}>FRA size…</PillBtn>}
           {act && data.archiving && <PillBtn c={c} tone="danger" onClick={() => setModal('purge')}>Purge…</PillBtn>}
-          <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+          <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
         </div>
       </div>
       {!canRun && <p className="text-[11px]" style={{ color: c.textTertiary }}>Your role can view this tab but not run actions.</p>}

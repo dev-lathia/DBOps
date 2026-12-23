@@ -1,12 +1,13 @@
 // design/components/StepList.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Step-by-step progress lists for multi-step actions.
-import { AlertTriangle, CheckCircle2, Circle, Loader2, MinusCircle, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Circle, MinusCircle, XCircle } from 'lucide-react';
+import { Heartbeat } from './motion';
 import { STEP_LABELS } from '../../lib/constants';
 
 // ---- forms ----
 export function StepIcon({ c, status }) {
   const sz = 16;
-  if (status === 'running') return <Loader2 size={sz} style={{ color: c.signal, animation: 'spin-loop 0.9s linear infinite' }} />;
+  if (status === 'running') return <Heartbeat size={sz - 3} label="Running" style={{ width: sz, justifyContent: 'center' }} />;   // Brand 3: the Heartbeat replaces the spinner
   if (status === 'ok') return <CheckCircle2 size={sz} style={{ color: c.ok }} />;
   if (status === 'warn') return <AlertTriangle size={sz} style={{ color: c.warn }} />;
   if (status === 'error') return <XCircle size={sz} style={{ color: c.crit }} />;

@@ -1,9 +1,9 @@
 // features/capacity/CapacityPage.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../design/components/motion';
 import { Bar1, EmptyState } from '../../design/components/core';
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { SectionCard } from '../../design/components/card';
-import { RefreshCw } from 'lucide-react';
 
 // ===========================================================================
 // PHASE 5 UI — Capacity planning (live) + full audit log (live)
@@ -108,7 +108,7 @@ export function CapacityPage({ c, servers, onNavigate }) {
             ))}
           </div>
           <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, color: c.textSecondary }} title="Refresh">
-            <RefreshCw size={13} /> Refresh
+            <RefreshMark size={13} /> Refresh
           </button>
         </div>
         <p className="px-5 pb-3 text-xs" style={{ color: c.textTertiary }}>

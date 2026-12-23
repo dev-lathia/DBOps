@@ -1,8 +1,17 @@
 // lib/api.js — moved verbatim from OpsDashboard.jsx (Batch 43, code reform D1a). Only `export` was added.
 // The one fetch wrapper, plus queueing an action and summarising its result.
+import { beginLive, configure, isLinkFailure, liveTarget, noteLost, noteOk } from './hubLink';
 
+// Brand 3: every request also tells lib/hubLink.js whether the hub was reachable (the lost-hub banner) and which database a live
+// read is for (the sidebar status icons). Nothing else about a request changes.
+configure({ ping: () => fetch('/api/health', { credentials: 'include', cache: 'no-store' }).then((r) => r.ok, () => false) });
 export async function api(path, opts) {
-  const r = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opts });
+  const done = beginLive(liveTarget(path));
+  let r;
+  try { r = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opts }); }
+  catch (e) { done(); if (isLinkFailure({ error: e })) noteLost(); throw e; }
+  done();
+  if (isLinkFailure({ status: r.status })) noteLost(); else noteOk();
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || d.msg || `HTTP ${r.status}`);
   return d;

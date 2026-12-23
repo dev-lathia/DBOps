@@ -3,6 +3,7 @@
 import { Archive, Bell, CheckCircle2, ChevronRight, Clock, Cloud, Database, FileText, Folder, GitBranch, HardDrive, Info, KeyRound, LayoutDashboard, List, Plus, RefreshCw, Server, Settings, ShieldCheck, TrendingUp, User, Users } from 'lucide-react';
 import { envHue, hexToRgba, prefersReducedMotion } from '../../design/tokens';
 import { Collapse, StatusDot } from '../../design/components/core';
+import { DbMark } from '../../design/components/motion';
 import { filterInfra, infraAncestors } from '../../lib/infraTree';
 import { useEffect, useRef, useState } from 'react';
 
@@ -51,7 +52,7 @@ export function PdbItem({ c, p, selectedId, onSelect }) {
   return (
     <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} title={p.label + ' · PDB' + (p.note ? ' · ' + p.note : '')} aria-current={sel ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2 h-7 pl-2.5 pr-2 rounded-md text-left row-hover" style={treeRow(c, sel)}>
       {sel && <SelMark c={c} />}
-      <StatusDot status={p.status} c={c} size={6} />
+      <DbMark status={p.status} id={p.id} />
       <span className="text-[13px] flex-1 truncate mono" style={{ letterSpacing: 0 }}>{p.label}</span>
       {p.note && <span className="text-[11px]" style={{ color: c.warn }}>{p.note}</span>}
     </button>
@@ -69,7 +70,7 @@ export function CdbContainer({ c, d, isOpen, toggle, selectedId, onSelect }) {
         <span className="text-[13px] font-medium flex-1 truncate mono" style={{ letterSpacing: 0, color: sel || childSel ? c.textPrimary : undefined }}>{d.label}</span>
         <span className="text-[10px] font-semibold tracking-wider" style={{ color: c.textTertiary }}>CDB</span>
         {has && !isOpen && <span className="text-[11px] mono" style={{ color: c.textTertiary }}>{d.children.length}</span>}
-        <StatusDot status={d.status} c={c} size={6} />
+        <DbMark status={d.status} id={d.id} />
       </button>
       {has && (<Collapse open={isOpen}>
         <div className="ml-[13px] pl-1.5 pb-1 pr-0.5 flex flex-col gap-px" style={{ borderLeft: `1px solid ${c.hairline}` }}>
@@ -103,7 +104,7 @@ export function ServerContainer({ c, s, isOpen, toggle, selectedId, onSelect }) 
                 <Database size={14} strokeWidth={1.75} style={{ color: selectedId === d.id ? c.textPrimary : c.textTertiary }} />
                 <span className="text-[13px] flex-1 truncate mono" style={{ letterSpacing: 0 }}>{d.label}</span>
                 {d.atp && <span className="text-[10px] font-semibold tracking-wider px-1 rounded" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }}>ATP</span>}
-                <StatusDot status={d.status} c={c} size={6} />
+                <DbMark status={d.status} id={d.id} />
               </button>)))}
           {s.utils.map((u) => { const UI = kindIcon[u.kind] || Folder; const on = selectedId === u.id; return (
             <button key={u.id} onClick={() => onSelect({ id: u.id, kind: u.kind })} aria-current={on ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-7 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, on, { color: on ? c.textPrimary : c.textTertiary })}>

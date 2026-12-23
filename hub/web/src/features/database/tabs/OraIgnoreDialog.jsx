@@ -7,7 +7,8 @@
 //   * Applying writes each chosen database's OWN table through its agent, one after another; each gets its own result. PROD needs the
 //     PRODUCTION acknowledgement and the typed word. The table stays the source of truth: DBOps' copy refreshes from what the agent read back.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Circle, CircleSlash, Copy, Loader2, Pencil, Plus, Trash2, Undo2, XCircle } from 'lucide-react';
+import { CheckCircle2, Circle, CircleSlash, Copy, Pencil, Plus, Trash2, Undo2, XCircle } from 'lucide-react';
+import { Heartbeat } from '../../../design/components/motion';
 import { EnvChip, Field, LiveErr, LiveSpinner, Modal, ProdAck, ToneChip } from '../../../design/components/core';
 import { Check, Segmented } from '../../../design/components/forms';
 import { hexToRgba } from '../../../design/tokens';
@@ -192,7 +193,7 @@ function RunView({ c, run }) {
     <div className="flex flex-col gap-1.5">
       {run.items.map((x) => {
         const icon = x.status === 'done' ? <CheckCircle2 size={16} color={c.ok} /> : x.status === 'failed' ? <XCircle size={16} color={c.crit} /> : x.status === 'same' ? <CircleSlash size={16} color={c.textTertiary} /> 
-          : x.status === 'queued' ? <Circle size={16} color={c.textTertiary} /> : <Loader2 size={16} style={{ color: c.signal, animation: 'spin-loop 0.9s linear infinite' }} />;
+          : x.status === 'queued' ? <Circle size={16} color={c.textTertiary} /> : <Heartbeat size={13} label="Saving" style={{ width: 16, justifyContent: 'center' }} />;
         const text = x.status === 'done' ? `Saved: ${x.summary}${x.rules_after ? ' · ' + x.rules_after.length + ' rules now' : ''}${x.note ? ' · ' + x.note : ''}` : x.status === 'failed' ? x.error : RUN_WORDS[x.status] || x.status;
         return (<div key={x.id} className="flex items-center gap-3 px-3 py-2 rounded-lg" style={{ backgroundColor: x.status === 'failed' ? hexToRgba(c.crit, 0.07) : x.status === 'done' ? hexToRgba(c.ok, 0.06) : c.raised }}>
           <span className="w-4 flex justify-center">{icon}</span><span className="text-[13px] w-[120px] truncate">{x.name}</span><EnvChip c={c} env={x.env} />
@@ -244,7 +245,7 @@ export function OraIgnoreDialog({ c, open, onClose, dbId, dbName, canEdit }) {
   return (
     <Modal open={open} onClose={step === 'run' && !done ? () => {} : onClose} title={title} c={c} width={860}>
       <div className="px-5 pt-4 pb-3 flex flex-col gap-4">
-        {st.loading && !data ? <LiveSpinner c={c} /> : st.error ? <LiveErr c={c} msg={st.error} /> : !data ? null : step === 'edit' ? (<>
+        {st.loading && !data ? <LiveSpinner c={c} label="Reading the ignore list…" /> : st.error ? <LiveErr c={c} msg={st.error} /> : !data ? null : step === 'edit' ? (<>
           <div className="flex flex-wrap items-center gap-3">
             <Segmented c={c} value={view} onChange={setView} ariaLabel="Which databases" options={[['this', 'This database'], ['all', 'All databases']]} />
             {view === 'this' && db && <span className="text-[11px]" style={{ color: c.textTertiary }}>

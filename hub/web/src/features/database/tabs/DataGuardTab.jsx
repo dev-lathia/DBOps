@@ -430,10 +430,10 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
   const ovLabel = overall === 'ok' ? 'IN SYNC' : overall === 'warn' ? 'NEEDS ATTENTION' : overall === 'crit' ? 'PROBLEM' : 'UNKNOWN';
 
   // g is null until the first (non-fresh) group doc arrives — show a spinner, never a false "not configured".
-  if (!g) return (error ? <LiveErr c={c} msg={error} /> : <LiveSpinner c={c} />);
+  if (!g) return (error ? <LiveErr c={c} msg={error} /> : <LiveSpinner c={c} label="Reading Data Guard…" />);
   if (!g.configured) return <SectionCard c={c}><EmptyState c={c} title="Data Guard is not configured here" subtitle="No standby destinations, not a standby, and V$DATAGUARD_STATS returned no rows." /></SectionCard>;
   const p = (g && g.primary) || null;
-  if (!p) return <LiveSpinner c={c} />;   // configured but primary not yet composed — first poll in flight
+  if (!p) return <LiveSpinner c={c} label="Reading Data Guard…" />;   // configured but primary not yet composed — first poll in flight
   const viewed = g.viewed_db || null;   // set when you opened a STANDBY; the group is re-anchored on the primary
   const primaryDbId = (p && p.db_id) || dbId;   // the real primary's id (history + actions target this)
   const stbys = g.standbys || [];

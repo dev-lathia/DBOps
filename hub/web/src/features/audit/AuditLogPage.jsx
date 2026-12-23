@@ -1,10 +1,11 @@
 // features/audit/AuditLogPage.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../design/components/motion';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { copyText } from '../../lib/exportTables';
 import { createPortal } from 'react-dom';
 import { hexToRgba } from '../../design/tokens';
-import { Copy, Download, RefreshCw, Search, X } from 'lucide-react';
+import { Copy, Download, Search, X } from 'lucide-react';
 import { ago, fmtDateTime, fmtMs, fmtTime } from '../../lib/format';
 import { SectionCard } from '../../design/components/card';
 import { EmptyState } from '../../design/components/core';
@@ -193,7 +194,7 @@ export function AuditLogPage({ c }) {
               <span className="flex-1" />
               <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={reads} onChange={(e) => setReads(e.target.checked)} style={{ accentColor: c.signal }} />Include read-only lookups</label>
               {liveBox}
-              <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshCw size={13} />Refresh</button>
+              <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshMark size={13} mono />Refresh</button>
               <button onClick={exportCsv} disabled={!entries || !entries.length} title="Exports everything matching these filters (up to 5000 rows), not just what is loaded" className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, opacity: entries && entries.length ? 1 : 0.5 }}><Download size={13} />Export CSV</button>
             </div>
           </div>
@@ -225,7 +226,7 @@ export function AuditLogPage({ c }) {
       </>)}
 
       {tab === 'signins' && (<>
-        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshCw size={13} />Refresh</button></div>
+        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshMark size={13} mono />Refresh</button></div>
         {tabErr && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{tabErr}</div>}
         {sig && sig.ready === false && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.12), color: c.warn }}>Sign-ins are not being recorded yet — apply migration 026.</div>}
         <SectionCard c={c} title={'Signed in now' + (sess ? ` (${sess.length})` : '')}>
@@ -250,7 +251,7 @@ export function AuditLogPage({ c }) {
       </>)}
 
       {tab === 'people' && (<>
-        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshCw size={13} />Refresh</button></div>
+        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshMark size={13} mono />Refresh</button></div>
         {tabErr && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{tabErr}</div>}
         <SectionCard c={c} title={'People' + (people ? ` (${people.length})` : '')}>
           {people === null ? <div className="p-16 text-center text-sm" style={{ color: c.textTertiary }}>Loading…</div> : people.length === 0 ? <EmptyState c={c} title="Nobody was active in this range" subtitle="Widen the time range." /> : (

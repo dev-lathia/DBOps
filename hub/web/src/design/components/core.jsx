@@ -1,5 +1,6 @@
 // design/components/core.jsx — moved verbatim from OpsDashboard.jsx (Batch 43, code reform D1a). Only `export` was added.
 // The small Quiet Signal kit: dots, bars, chips, tiles, fields, modal, empty / loading / error states, confirmations.
+import { Loading } from './motion';
 import { AlertTriangle, Database, Info, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { envLabel } from '../../lib/constants';
@@ -104,12 +105,17 @@ export function SkelTable({ c, rows = 6, cols = 5, title = true }) {
     </div>
   );
 }
-export function LiveSpinner({ c, variant = 'mixed', compact }) {
-  if (compact) return (<div role="status" aria-busy="true" aria-label="Loading" className="flex flex-col gap-2 py-1"><SkelBar w="80%" h={10} /><SkelBar w="60%" h={10} /><SkelBar w="70%" h={10} /></div>);
+// Brand 3: the Heartbeat (and past 2 s Full speed) says that it is working and what it is reading; the faint skeleton under it keeps
+// the page's shape so nothing jumps when the data arrives. label = what is being read ("Reading tablespaces…"); compact = one line.
+export function LiveSpinner({ c, variant = 'mixed', compact, label = 'Loading…' }) {
+  if (compact) return (<div aria-busy="true" className="flex flex-col gap-2 py-1"><Loading c={c} inline label={label} /><SkelBar w="70%" h={10} style={{ opacity: 0.5 }} /></div>);
   return (
-    <div role="status" aria-busy="true" aria-label="Loading" className="flex flex-col gap-5">
-      {(variant === 'mixed' || variant === 'tiles') && <SkelTiles c={c} />}
-      {variant !== 'tiles' && <SkelTable c={c} rows={variant === 'table' ? 8 : 5} />}
+    <div aria-busy="true" className="flex flex-col gap-4">
+      <Loading c={c} label={label} />
+      <div className="flex flex-col gap-5" style={{ opacity: 0.45 }}>
+        {(variant === 'mixed' || variant === 'tiles') && <SkelTiles c={c} />}
+        {variant !== 'tiles' && <SkelTable c={c} rows={variant === 'table' ? 8 : 5} />}
+      </div>
     </div>
   );
 }

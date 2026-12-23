@@ -1,7 +1,8 @@
 // features/database/tabs/UsersTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useState } from 'react';
 import { Chip, KpiTile, LiveEmpty, LiveErr, LiveSpinner, TabSearch, ToneChip, WarnNote } from '../../../design/components/core';
-import { ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { SectionCard } from '../../../design/components/card';
 import { hexToRgba } from '../../../design/tokens';
 import { DataTable } from '../../../design/components/DataTable';
@@ -10,7 +11,7 @@ import { MapButton, REL_IDENT } from '../../maps/relations';
 export function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, onMap }) {
   const [profOpen, setProfOpen] = useState(null);   // R8: which profile is expanded (null = all collapsed)
   const [st, setSt] = useState('ALL'); const [hideSys, setHideSys] = useState(true); const [q, setQ] = useState('');
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the users…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No user data" subtitle="Nothing returned by the agent yet." />;
   const all = data.users || []; const ql = q.toLowerCase(); const now = Date.now();
@@ -36,7 +37,7 @@ export function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, o
       <div className="flex flex-wrap gap-2 items-center">
         <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['ALL', 'All'], ['OPEN', 'Open (' + counts.OPEN + ')'], ['LOCKED', 'Locked (' + counts.LOCKED + ')'], ['EXPIRED', 'Expired (' + counts.EXPIRED + ')']].map(([v, l]) => <Chip key={v} c={c} active={st === v} onClick={() => setSt(v)}>{l}</Chip>)}</div>
         <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={hideSys} onChange={(e) => setHideSys(e.target.checked)} style={{ accentColor: c.signal }} />Hide Oracle-maintained</label>
-        <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter users…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>} />
+        <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter users…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>} />
         <span className="text-xs ml-auto" style={{ color: c.textTertiary }}>{rows.length} of {all.length}</span>
       </div>
       <SectionCard c={c} title="Database users">
@@ -56,7 +57,7 @@ export function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, o
             <td className="px-4 py-2.5 mono text-right">{u.sessions || 0}</td></tr>); }} /></div>
       </SectionCard>
       {profiles && profiles.profiles && profiles.profiles.length > 0 && (
-        <SectionCard c={c} title={'Profiles & resource limits (' + profiles.profiles.length + ' in use)' + (profiles.warnings && profiles.warnings.length ? '' : '')} action={<button onClick={onRefresh} className="focusable text-xs px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>}>
+        <SectionCard c={c} title={'Profiles & resource limits (' + profiles.profiles.length + ' in use)' + (profiles.warnings && profiles.warnings.length ? '' : '')} action={<button onClick={onRefresh} className="focusable text-xs px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>}>
           <div className="p-4"><p className="text-[11px] mb-3" style={{ color: c.textTertiary }}>Each profile is a set of resource + password limits. Expand one to see its limits and the users that use it. Resource = per-session limits (sessions, idle, CPU); Password = password policy (life time, failed logins, complexity).</p>
           <div className="flex flex-col gap-2">
             {profiles.profiles.map((p) => { const open = profOpen === p.profile; const lim = (p.limits || []); const res = lim.filter((l) => l.type === 'RESOURCE' || l.type === 'KERNEL'); const pwd = lim.filter((l) => l.type === 'PASSWORD');

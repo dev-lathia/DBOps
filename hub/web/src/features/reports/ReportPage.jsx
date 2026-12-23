@@ -2,13 +2,14 @@
 // Every report email's button lands here (/reports?kind=weekly). Anyone signed in may open it; the hub builds it for the
 // environments that person may see, and the chips narrow it further. The report is the same HTML as the email (one engine,
 // lib/reportBuild.js on the hub), shown in a sandboxed frame; "Print" prints just the report (the monthly one fits a page).
+import { RefreshMark, WaitBand } from '../../design/components/motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { fmtSince } from '../../lib/format';
 import { SectionCard } from '../../design/components/card';
 import { ChoiceChips, Segmented } from '../../design/components/forms';
 import { envHue } from '../../design/tokens';
-import { CalendarDays, CalendarRange, Printer, RefreshCw, Sunrise } from 'lucide-react';
+import { CalendarDays, CalendarRange, Printer, Sunrise } from 'lucide-react';
 
 const KINDS = [['daily', 'Daily', { icon: Sunrise }], ['weekly', 'Weekly', { icon: CalendarDays }], ['monthly', 'Monthly', { icon: CalendarRange }]];
 const kindFromUrl = () => { try { const k = new URLSearchParams(window.location.search).get('kind'); return KINDS.some(([x]) => x === k) ? k : 'daily'; } catch (_) { return 'daily'; } };
@@ -33,11 +34,13 @@ export function ReportPage({ c }) {
         {r && r.environments && r.environments.length > 1 && <ChoiceChips c={c} ariaLabel="Environments" anyLabel="All I can see" value={envs} onChange={setEnvs} options={r.environments.map((e) => [e, e, { dot: envHue(c, e) }])} />}
         <span className="flex-1" />
         {r && <span className="text-[11px]" style={{ color: c.textTertiary }}>built {fmtSince(r.generated)}</span>}
-        <button type="button" onClick={load} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md inline-flex items-center gap-1.5" style={{ backgroundColor: c.raised, color: c.textSecondary }}><RefreshCw size={12} className={busy ? 'spin' : ''} />Refresh</button>
+        <button type="button" onClick={load} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md inline-flex items-center gap-1.5" style={{ backgroundColor: c.raised, color: c.textSecondary }}><RefreshMark size={12} busy={busy} />Refresh</button>
         <button type="button" onClick={print} disabled={!r} className="focusable text-xs px-3 py-1.5 rounded-md inline-flex items-center gap-1.5" style={{ backgroundColor: c.raised, color: c.textSecondary }}><Printer size={12} />Print</button>
       </div>
       {err ? <SectionCard c={c} title="Report"><p className="p-5 text-xs" style={{ color: c.crit }}>{err}</p></SectionCard>
-        : !r ? <SectionCard c={c} title="Report"><p className="p-5 text-xs" style={{ color: c.textTertiary }}>Building the report from the data as it is now…</p></SectionCard> : (<>
+        : !r ? <SectionCard c={c} title="Report"><div className="p-5"><WaitBand c={c} busy={busy || !r} showShort title="Building the report…" detail="From the data as it is now" /></div></SectionCard> : (<>
+          {/* Brand 3: a rebuild that takes over 2 s races (Full speed) above the old report, then brakes and says it is ready */}
+          <WaitBand c={c} busy={busy} title={'Rebuilding the ' + kind + ' report…'} detail="From the data as it is now" doneTitle="Report ready" />
           {r.gaps && r.gaps.length ? <p className="text-[11px]" style={{ color: c.warn }}>Left out because it could not be read: {r.gaps.join(', ')}.</p> : null}
           <div className="rounded-2xl overflow-hidden" style={{ backgroundColor: '#E9ECE6', border: `1px solid ${c.hairline}`, opacity: busy ? 0.6 : 1, transition: 'opacity var(--dur-2) var(--ease-out)' }}>
             <iframe ref={frame} title={r.subject} sandbox="allow-same-origin allow-modals allow-popups allow-popups-to-escape-sandbox" srcDoc={r.html.replace('<head>', '<head><base target="_blank">')} onLoad={fit}

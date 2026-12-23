@@ -1,15 +1,16 @@
 // features/database/tabs/ParametersTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useState } from 'react';
 import { KpiTile, LiveEmpty, LiveErr, LiveSpinner } from '../../../design/components/core';
 import { hexToRgba } from '../../../design/tokens';
 import { fmtNum } from '../../../lib/format';
 import { SectionCard } from '../../../design/components/card';
-import { RefreshCw, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { DataTable } from '../../../design/components/DataTable';
 
 export function ParametersTab({ c, data, loading, error, onRefresh }) {
   const [q, setQ] = useState(''); const [f, setF] = useState({ modified: false, restart: false, spfile: false, basic: false }); const [type, setType] = useState(''); const [scope, setScope] = useState('');
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the parameters…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No parameter data" subtitle="Nothing returned by the agent yet." />;
   const all = data.params || []; const s = q.trim().toLowerCase();
@@ -35,7 +36,7 @@ export function ParametersTab({ c, data, loading, error, onRefresh }) {
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-md flex-1" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, minWidth: 220 }}><Search size={13} style={{ color: c.textTertiary }} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, value or description…" aria-label="Search parameters" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} /></div>
             <select aria-label="Type" value={type} onChange={(e) => setType(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selSt}><option value="">Any type</option>{types.map((x) => <option key={x} value={x}>{x}</option>)}</select>
             <select aria-label="Change scope" value={scope} onChange={(e) => setScope(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selSt}><option value="">Any change scope</option><option value="immediate">Changeable now (ALTER SYSTEM)</option><option value="deferred">Deferred (new sessions)</option><option value="static">Needs restart</option><option value="session">Changeable per session</option></select>
-            <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+            <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
           </div>
           <div className="flex items-center gap-2 flex-wrap">{tog('modified', 'Changed from default')}{tog('restart', 'Restart required')}{tog('spfile', 'Set in spfile')}{tog('basic', 'Basic only')}
             <span className="text-xs ml-auto" style={{ color: c.textTertiary }}>{rows.length} of {all.length} parameters{data.truncated ? ' (list capped)' : ''} · {data.using_spfile ? <>spfile <span className="mono">{data.spfile}</span></> : 'started from a text pfile (no spfile)'}</span></div>

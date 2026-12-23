@@ -1,9 +1,11 @@
+import { HubLinkCard, RefreshMark } from './design/components/motion';
+import { onReconnect } from './lib/hubLink';
 import { useState, useEffect, useRef, Fragment, useCallback, createContext, useContext, useMemo, cloneElement } from 'react';
 import {
   LayoutDashboard, Folder, Server, Database, HardDrive, Users, User, GitBranch, Archive,
   Bell, ShieldCheck, Settings, ChevronRight, ChevronDown, ChevronLeft, Search, RefreshCw,
   Sun, Moon, XCircle, Plus, TrendingUp, TrendingDown, Minus, LogOut, Clock, Trash2,
-  X, Copy, Share2, List, Maximize2, CheckCircle2, AlertTriangle, MinusCircle, Loader2, Circle,
+  X, Copy, Share2, List, Maximize2, CheckCircle2, AlertTriangle, MinusCircle, Circle,
  CloudUpload, Cloud, ArrowUp, CornerDownLeft, Sparkles, ArrowDown, Filter, Power, PowerOff, FileText, Download, BellRing, Info, Calendar, KeyRound,} from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { Lockup } from './brand.jsx';
@@ -275,6 +277,12 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   const roleColor = c.signal;   // the avatar is "you" — lime, never a status colour
 
   useEffect(() => { document.documentElement.style.fontSize = (FONT_PX[prefs.fontSize] || 16) + 'px'; }, [prefs.fontSize]);
+  // Brand 3 (reduced-motion audit): Profile › Reduce motion also covers what renders outside the app frame (pop-ups, palette,
+  // menus, the sign-in moments), so the class goes on <html> too; the entry moments read it there (features/entry/useReducedMotion.js).
+  useEffect(() => { document.documentElement.classList.toggle('reduce-motion', !!prefs.reduceMotion); try { window.dispatchEvent(new Event('dbops-motion')); } catch (_e) { /* ignore */ } }, [prefs.reduceMotion]);
+  // Brand 3: when the hub answers again after being lost, read everything once so the screen is current
+  const reloadRef = useRef(reload); reloadRef.current = reload;
+  useEffect(() => onReconnect(() => { reloadRef.current(); setTick((n) => n + 1); }), []);
   useEffect(() => { const t = setInterval(() => setElapsed((e) => e + 1), 1000); return () => clearInterval(t); }, []);
   useEffect(() => { if (refreshInterval === 'off') return; const t = setInterval(() => { reload(); setTick((n) => n + 1); doRefresh(); }, Number(refreshInterval) * 1000); return () => clearInterval(t); }, [refreshInterval]);
 
@@ -345,7 +353,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   return (
     <ToastCtx.Provider value={toastApi}>
     <PipCtx.Provider value={{ activeFor: pipDb, start: startPip, stop: () => setPip(null) }}>
-    <div className={"app-root w-full h-screen flex overflow-hidden" + (prefs.reduceMotion ? " reduce-motion" : "")} style={{ backgroundColor: c.void, color: c.textPrimary, '--c-signal-a': hexToRgba(c.signal, 0.28), '--shadow-hover': c.shadowHover, '--c-void': c.void, '--c-surface': c.surface, '--c-raised': c.raised, '--c-hairline': c.hairline, '--c-text-primary': c.textPrimary, '--c-text-secondary': c.textSecondary, '--c-text-tertiary': c.textTertiary, '--c-signal': c.signal }}>
+    <div data-mode={c.mode} className={"app-root w-full h-screen flex overflow-hidden" + (prefs.reduceMotion ? " reduce-motion" : "")} style={{ backgroundColor: c.void, color: c.textPrimary, '--c-signal-a': hexToRgba(c.signal, 0.28), '--shadow-hover': c.shadowHover, '--c-void': c.void, '--c-surface': c.surface, '--c-raised': c.raised, '--c-hairline': c.hairline, '--c-text-primary': c.textPrimary, '--c-text-secondary': c.textSecondary, '--c-text-tertiary': c.textTertiary, '--c-signal': c.signal }}>
       <style>{GLOBAL_STYLE}</style>
       <aside className="shrink-0 h-full relative" style={{ width: sidebarOpen ? sideW : 64, borderRight: `1px solid ${c.hairline}`, transition: resizing ? 'none' : 'width 220ms cubic-bezier(.2,.8,.2,1)', zIndex: 30, backgroundColor: c.surface, userSelect: resizing ? 'none' : undefined }}
         onMouseEnter={() => { if (sidebarOpen) return; clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setHoverOpen(true), 120); }}
@@ -362,7 +370,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
           </>
         )}
       </aside>
-      <main className="flex-1 flex flex-col min-w-0 h-full">
+      <main className="flex-1 flex flex-col min-w-0 h-full relative">
         <header className="shrink-0 flex items-center gap-4 px-6 h-16" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.void }}>
           <div className="min-w-0 flex-1">
             {path.length > 1 && <Breadcrumb path={path} onNavigate={handleBreadcrumbNav} c={c} />}
@@ -373,7 +381,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
           </button>
           <div className="flex items-center gap-2 shrink-0">
             <LiveChip c={c} interval={refreshInterval} setInterval={setRefreshInterval} elapsed={elapsed} options={refreshOptions} />
-            <button onClick={() => { reload(); setTick((n) => n + 1); doRefresh(); }} aria-label="Refresh now" title="Refresh now" className="focusable h-8 w-8 flex items-center justify-center rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><RefreshCw size={14} className={spinning ? 'spin-once' : ''} style={{ color: c.textSecondary }} /></button>
+            <button onClick={() => { reload(); setTick((n) => n + 1); doRefresh(); }} aria-label="Refresh now" title="Refresh now" className="focusable h-8 w-8 flex items-center justify-center rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><RefreshMark size={14} busy={spinning} /></button>
             <NotificationBell c={c} n={notif} onNavigate={navigateTo} />
             <ThemeToggle c={c} mode={mode} onToggle={() => setTheme(mode === 'dark' ? 'light' : 'dark')} />
             <button onClick={() => navigateTo('profile')} className="focusable h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold ml-1" style={{ backgroundColor: hexToRgba(roleColor, 0.16), color: c.mode === 'light' ? c.signal : roleColor, boxShadow: selectedId === 'profile' ? `0 0 0 2px ${roleColor}` : 'none' }} title={((user && user.username) || '') + ' · profile & settings'} aria-label="Profile and settings">{(user && user.username ? user.username[0] : (userRole && userRole[0]) || '?').toUpperCase()}</button>
@@ -381,6 +389,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
           </div>
         </header>
         <FleetStrip c={c} fleet={fleet} onNavigate={navigateTo} />
+        <div className="relative" style={{ height: 0 }}><HubLinkCard c={c} /></div>
         <Modal open={!!setupFor} onClose={() => setSetupFor(null)} title="Server connected — confirm its details" c={c} width={680}><div className="p-5">{setupFor && <PostConnectForm c={c} serverId={setupFor.id} onDone={async () => { setSetupFor(null); await reload(); }} />}</div></Modal>
         <ExportCtx.Provider value={{ lines: [['Page', path.map((x) => x.label).join(' › ')], ...(selectedServer ? [['Server', selectedServer.hostname], ['Environment', selectedServer.environment || '—']] : [])] }}>
         <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">

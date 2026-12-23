@@ -1,4 +1,5 @@
 // features/database/tabs/DowntimeTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { hexToRgba } from '../../../design/tokens';
 import { fmtDur, fmtMin } from '../../../lib/format';
 import { SectionCard } from '../../../design/components/card';
@@ -6,7 +7,6 @@ import { EmptyState, KpiTile, StatusDot, WarnNote } from '../../../design/compon
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../lib/api';
 import { unplannedMinutes } from '../../../lib/downtime';
-import { RefreshCw } from 'lucide-react';
 import { DataTable } from '../../../design/components/DataTable';
 
 // ---- Downtime: availability as the headline number ----
@@ -93,7 +93,7 @@ export function DowntimeTab({ c, dbId, pdbId }) {
   }, [dbId, pdbId]);
   useEffect(() => { alive.current = true; setSt({ loading: true, data: null, error: null }); load(false); const t = setInterval(() => load(false), 60000); return () => { alive.current = false; clearInterval(t); }; }, [load]);
   const d = st.data;
-  const refresh = (<button onClick={() => load(true)} disabled={st.loading} className="focusable flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: st.loading ? 0.6 : 1 }}><RefreshCw size={12} className={st.loading ? 'spin-once' : ''} />Refresh</button>);
+  const refresh = (<button onClick={() => load(true)} disabled={st.loading} className="focusable flex items-center gap-1.5 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: st.loading ? 0.6 : 1 }}><RefreshMark size={12} busy={st.loading} />Refresh</button>);
   if (!d) return (<div className="flex flex-col gap-4"><div className="flex justify-end">{refresh}</div>{st.error ? <SectionCard c={c}><EmptyState c={c} title="Could not read the downtime log" subtitle={st.error} /></SectionCard> : <SectionCard c={c}><div className="p-8 text-center text-sm" style={{ color: c.textTertiary }}>Reading the downtime log…</div></SectionCard>}</div>);
   if (d.resolved === false) return (<div className="flex flex-col gap-4"><div className="flex justify-end">{refresh}</div><SectionCard c={c}><EmptyState c={c} title="No downtime log found on this database" subtitle="DOWNTIME_DETAILS was not found under any non-Oracle schema. If the startup/shutdown triggers are installed, open Admin → Registry and re-detect the log tables." /></SectionCard></div>);
   const facts = d.facts || {};

@@ -1,9 +1,10 @@
 // features/overview/Overview.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { AllClear } from '../../design/components/motion';
 import { Bar1, CountUp, EmptyState, EnvChip, KpiCard, LiveErr, LiveSpinner, SegBar, SevChip, SplitBar, StatusDot, ToneChip, DataAgeBadge } from '../../design/components/core';
 import { dbLabel, fmtNum, fmtSince } from '../../lib/format';
 import { dbHealth, isDownState, serverHealth } from '../../lib/health';
 import { useState } from 'react';
-import { hexToRgba } from '../../design/tokens';
+import { hexToRgba, prefersReducedMotion } from '../../design/tokens';
 import { ENV_ORDER, envLabel } from '../../lib/constants';
 import { AlertTriangle, Bell, CheckCircle2, Database, HardDrive, Search, Server } from 'lucide-react';
 import { SectionCard } from '../../design/components/card';
@@ -39,7 +40,7 @@ export const invType = (d) => (d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '' 
 export const invState = (d) => (isDownState(d.instance_status) ? d.instance_status : (d.open_mode || d.instance_status || 'no data'));
 export function Overview({ c, fleet, onNavigate }) {
   const [envF, setEnvF] = useState(''); const [invQ, setInvQ] = useState('');
-  if (fleet.loading && !fleet.data) return <LiveSpinner c={c} />;
+  if (fleet.loading && !fleet.data) return <LiveSpinner c={c} label="Reading the fleet…" />;
   if (!fleet.data) return <LiveErr c={c} msg={fleet.error} />;
   const o = fleet.data; const cn = o.counts || {};
   const dbs = o.databases || [], srvs = o.servers || [];
@@ -92,7 +93,7 @@ export function Overview({ c, fleet, onNavigate }) {
       </div>
 
       <SectionCard c={c} title="Needs attention" action={<button onClick={() => onNavigate('alerts')} className="focusable text-xs font-medium px-2.5 h-7 rounded-md row-hover" style={{ color: c.signal }}>All alerts →</button>}>
-        {needs.length === 0 ? (<div className="p-6 flex items-center gap-4"><span className="h-9 w-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: hexToRgba(c.ok, 0.12), color: c.ok }}><CheckCircle2 size={18} /></span><div><p className="text-sm font-medium">Nothing needs you right now</p><p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>Every database is reachable and no tablespace, disk or heartbeat threshold is crossed.</p></div></div>) : (
+        {needs.length === 0 ? (<AllClear c={c} row title="All clear · nothing needs you right now" sub="Every database is reachable and no tablespace, disk or heartbeat threshold is crossed." />) : (
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Resource', 'Host', 'Environment', 'Severity', 'Problem', 'Since'].map((h) => <th key={h} className="text-left font-medium px-5 py-2.5 whitespace-nowrap">{h}</th>)}</tr></thead>
             <tbody>{needs.map((a, i) => (
@@ -144,7 +145,7 @@ export function Overview({ c, fleet, onNavigate }) {
             <div className="p-4" style={{ height: Math.max(150, sizeChart.length * 34 + 40) }}><ResponsiveContainer width="100%" height="100%"><BarChart data={sizeChart} layout="vertical" margin={{ left: 10, right: 20 }}>
               <XAxis type="number" stroke={c.textTertiary} fontSize={11} tickLine={false} axisLine={{ stroke: c.hairline }} /><YAxis type="category" dataKey="name" stroke={c.textTertiary} fontSize={11} width={96} tickLine={false} axisLine={false} />
               <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, borderRadius: 10, fontSize: 12, boxShadow: c.shadowPop }} formatter={(v) => [v + ' GB', 'size']} />
-              <Bar dataKey="gb" radius={[0, 5, 5, 0]} maxBarSize={18}>{sizeChart.map((e, i) => <Cell key={i} fill={hexToRgba(c.signal, 0.8)} />)}</Bar></BarChart></ResponsiveContainer></div>)}
+              <Bar dataKey="gb" radius={[0, 5, 5, 0]} maxBarSize={18} isAnimationActive={!prefersReducedMotion()}>{sizeChart.map((e, i) => <Cell key={i} fill={hexToRgba(c.signal, 0.8)} />)}</Bar></BarChart></ResponsiveContainer></div>)}
         </SectionCard>
       </div>
     </div>

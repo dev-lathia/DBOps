@@ -320,7 +320,7 @@ export function PostConnectForm({ c, serverId, onDone }) {
     catch (e) { setErr(e.message); }
     setBusy(false);
   }
-  if (!st && !err) return <LiveSpinner c={c} />;
+  if (!st && !err) return <LiveSpinner c={c} label="Reading the registry…" />;
   return (
     <div className="flex flex-col gap-4">
       {st && (<div className="flex flex-wrap gap-2 text-xs">{[['Hostname', st.agent.hostname], ['IP', st.agent.ip], ['OS', st.agent.os], ['Agent', st.agent.version], ['Install path', st.agent.install_dir]].map(([k, v]) => (<span key={k} className="px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}><span style={{ color: c.textTertiary }}>{k} </span><span className="mono">{v || '—'}</span></span>))}</div>)}

@@ -1,8 +1,10 @@
 // features/database/tabs/RedoTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { prefersReducedMotion } from '../../../design/tokens';
+import { RefreshMark } from '../../../design/components/motion';
 import { CAT_HUES, hexToRgba } from '../../../design/tokens';
 import { Fragment, useEffect, useState } from 'react';
 import { fmtNum } from '../../../lib/format';
-import { ChevronRight, RefreshCw } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import { useToast } from '../../../design/components/toast';
 import { actionSummary, runAction } from '../../../lib/api';
 import { Field, KpiTile, LiveEmpty, LiveErr, LiveSpinner, Modal, ProdAck, WarnNote } from '../../../design/components/core';
@@ -148,14 +150,14 @@ export function SwitchChart({ c, rows, unit }) {
   return (<div style={{ height: 150 }} className="px-3 pt-3"><ResponsiveContainer width="100%" height="100%"><BarChart data={data} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
     <XAxis dataKey="h" tick={{ fontSize: 10, fill: c.textTertiary }} axisLine={false} tickLine={false} interval="preserveStartEnd" /><YAxis tick={{ fontSize: 10, fill: c.textTertiary }} axisLine={false} tickLine={false} allowDecimals={false} />
     <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 11, color: c.textPrimary }} />
-    <Bar dataKey="v" name={unit === 'mb' ? 'MB' : 'switches'} fill={c.signal} radius={[3, 3, 0, 0]} /></BarChart></ResponsiveContainer></div>);
+    <Bar dataKey="v" name={unit === 'mb' ? 'MB' : 'switches'} fill={c.signal} radius={[3, 3, 0, 0]} isAnimationActive={!prefersReducedMotion()} /></BarChart></ResponsiveContainer></div>);
 }
 export const PillBtn = ({ c, onClick, children, disabled, tone, title }) => (
   <button onClick={onClick} disabled={disabled} title={title} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: tone === 'danger' ? hexToRgba(c.crit, 0.12) : c.raised, border: `1px solid ${tone === 'danger' ? hexToRgba(c.crit, 0.4) : c.hairline}`, color: tone === 'danger' ? c.crit : c.textPrimary, opacity: disabled ? 0.45 : 1, cursor: disabled ? 'not-allowed' : 'pointer' }}>{children}</button>);
 export function RedoTab({ c, data, loading, error, onRefresh, onChanged, canRun, dbId, dbName, env }) {
   const [modal, setModal] = useState(null);      // 'switch' | 'checkpoint' | 'addGroup' | {kind:'addMember'|'dropGroup', group}
   const [layout, setLayout] = useState(false);   // 28: redo layout map
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the redo logs…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No redo data" subtitle="Nothing returned by the agent yet." />;
   const info = data.info || {}; const sw = data.switches || {}; const lay = data.layout || {}; const primary = info.role === 'PRIMARY'; const act = canRun && primary;
@@ -176,7 +178,7 @@ export function RedoTab({ c, data, loading, error, onRefresh, onChanged, canRun,
         <div className="flex flex-wrap items-center gap-2 ml-auto">
           {act && <PillBtn c={c} onClick={() => setModal('switch')}>Switch log file</PillBtn>}
           {act && <PillBtn c={c} onClick={() => setModal('checkpoint')}>Checkpoint</PillBtn>}
-          <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+          <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
         </div>
       </div>
       {!canRun && <p className="text-[11px]" style={{ color: c.textTertiary }}>Your role can view this tab but not run actions.</p>}

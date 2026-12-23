@@ -1,4 +1,5 @@
 // features/database/tabs/BackupsTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { _pad2, fmtAgeH, fmtAxis, fmtB, fmtDate, fmtDateTime, fmtDur, fmtNum, fmtSecs } from '../../../lib/format';
 import { hexToRgba } from '../../../design/tokens';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { api } from '../../../lib/api';
 import { Area, Bar, BarChart, Cell, ComposedChart, Legend, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { SectionCard } from '../../../design/components/card';
 import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, WarnNote } from '../../../design/components/core';
-import { Calendar, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { DataTable } from '../../../design/components/DataTable';
 import { FindingList, LogTableNote, toneCol } from '../shared';
 import { groupIntoSets } from '../../../lib/bucketParser';   // Batch 66: ATP bucket check
@@ -153,7 +154,7 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
     setLoadingMore(false);
   };
   
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the backups…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No logical backup data" subtitle="Nothing returned by the agent yet." />;
   const note = <LogTableNote c={c} lt={data.logtable} tables={data.logtables} dbId={dbId} pdbId={pdbId} canRun={canRun} onDone={onRefresh} />;
@@ -250,7 +251,7 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-xs" style={{ color: c.textTertiary }}>Data Pump (expdp) backups logged by the daily logical backup script · status is the script's own: Successful / Failed/Warning / Failed</span>
         {(data.db_names || []).length > 1 && <select value={dbf} onChange={(e) => setDbf(e.target.value)} aria-label="Database name" className="focusable text-xs px-2 py-1 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><option value="">All names</option>{data.db_names.map((n) => <option key={n} value={n}>{n}</option>)}</select>}
-        <button onClick={onRefresh} className={'focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md' + ((data.db_names || []).length > 1 ? '' : ' ml-auto')} style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+        <button onClick={onRefresh} className={'focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md' + ((data.db_names || []).length > 1 ? '' : ' ml-auto')} style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
         <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} style={{ accentColor: c.crit }} />Errors only</label>
       </div>
       </div>
@@ -469,7 +470,7 @@ export function AtpBucketCheck({ c, dbId, history }) {
   };
   const th = 'text-left font-normal px-4 py-2 text-xs';
   return (
-    <SectionCard c={c} title="Are the latest runs in the bucket?" action={<button onClick={load} disabled={busy} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }}><RefreshCw size={12} />{busy ? 'Checking…' : 'Check again'}</button>}>
+    <SectionCard c={c} title="Are the latest runs in the bucket?" action={<button onClick={load} disabled={busy} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }}><RefreshMark size={12} />{busy ? 'Checking…' : 'Check again'}</button>}>
       {err && <div className="px-5 py-2 text-xs" style={{ color: c.warn }}>The bucket could not be listed: {err}</div>}
       <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Database', 'Type', 'Run date', 'Log status', 'In the bucket'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
         <tbody>{rows.map((h, i) => { const m = find(h); return (
@@ -487,7 +488,7 @@ export function AtpBucketCheck({ c, dbId, history }) {
 export function PhysicalBackups({ c, data, loading, error, onRefresh, dbId }) {
   const [alerts, setAlerts] = useState([]);
   useEffect(() => { let live = true; api('/api/alerts').then((d) => { if (live) setAlerts((d.alerts || []).filter((a) => Number(a.db_id) === Number(dbId) && BK_KINDS.includes(a.kind))); }).catch(() => {}); return () => { live = false; }; }, [dbId, data]);
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the backups…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No backup data" subtitle="Nothing returned by the agent yet." />;
   const sm = data.summary || {}; const last = sm.last || {};
@@ -499,7 +500,7 @@ export function PhysicalBackups({ c, data, loading, error, onRefresh, dbId }) {
       <WarnNote c={c} list={data.warnings} />
       <div className="flex items-center gap-2">
         <span className="text-xs" style={{ color: c.textTertiary }}>RMAN history of the last 90 days · alert thresholds: DB backup warn 36 h / crit 72 h, archivelog backup warn 6 h / crit 24 h, a failed latest job within 48 h</span>
-        <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>
+        <button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md ml-auto" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>
       </div>
       <FindingList c={c} list={findings} />
       <div className="grid grid-cols-4 gap-4">

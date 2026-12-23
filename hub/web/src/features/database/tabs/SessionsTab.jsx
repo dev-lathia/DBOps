@@ -1,10 +1,11 @@
 // features/database/tabs/SessionsTab.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../../design/components/motion';
 import { useToast } from '../../../design/components/toast';
 import { useState } from 'react';
 import { actionSummary, runAction } from '../../../lib/api';
 import { CountUp, LiveEmpty, LiveErr, LiveSpinner, Modal, TabSearch, WarnNote } from '../../../design/components/core';
 import { fmtDateTime, fmtDur, fmtNum } from '../../../lib/format';
-import { CheckCircle2, List, RefreshCw, Share2, XCircle } from 'lucide-react';
+import { CheckCircle2, List, Share2, XCircle } from 'lucide-react';
 import { CAT_HUES, hexToRgba } from '../../../design/tokens';
 import { SectionCard, SqlCell } from '../../../design/components/card';
 import { MindMap } from '../../../design/components/MindMap';
@@ -128,7 +129,7 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(null);                  // 28: the session whose details / kill modal is open
   const [showMap, setShowMap] = useState(false);          // 27A: the blocking-session map lives in THIS tab (list <-> map), not in a shared view
-  if (loading && !data) return <LiveSpinner c={c} />;
+  if (loading && !data) return <LiveSpinner c={c} label="Reading the sessions…" />;
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No session data" subtitle="Nothing returned by the agent yet." />;
   const sm = data.summary || {}; const ql = q.toLowerCase();
@@ -145,7 +146,7 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex-1 min-w-[320px]"><SessionActivity c={c} sm={sm} active={data.active || []} blocked={blocked} /></div>
       </div>
-      <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter sessions (SID, user, SQL…)" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>} />
+      <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter sessions (SID, user, SQL…)" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>} />
       <WarnNote c={c} list={data.warnings} />
 
       {tree.length > 0 && showMap ? (

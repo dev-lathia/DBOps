@@ -1,4 +1,5 @@
 // features/admin/AdminCollectorsPage.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
+import { RefreshMark } from '../../design/components/motion';
 import { useCallback, useEffect, useState } from 'react';
 import { Toggle } from '../../design/components/core';
 import { fmtDateTime } from '../../lib/format';
@@ -6,7 +7,6 @@ import { useToast } from '../../design/components/toast';
 import { api } from '../../lib/api';
 import { hexToRgba } from '../../design/tokens';
 import { SectionCard } from '../../design/components/card';
-import { RefreshCw } from 'lucide-react';
 
 export const INTERVAL_PRESETS = [10, 15, 20, 30, 45, 60, 120, 300, 600, 900, 1800, 3600];
 export const fmtInterval = (sec) => (sec < 60 ? sec + ' s' : sec % 3600 === 0 ? sec / 3600 + ' h' : sec % 60 === 0 ? sec / 60 + ' min' : sec + ' s');
@@ -53,7 +53,7 @@ export function AdminCollectorsPage({ c }) {
   return (
     <div className="flex flex-col gap-5">
       {err && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{err}</div>}
-      <SectionCard c={c} title="Collectors" action={<button onClick={load} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>}>
+      <SectionCard c={c} title="Collectors" action={<button onClick={load} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshMark size={12} />Refresh</button>}>
         {!cols ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>Loading…</p> : (
           <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Collector', 'Runs every', 'Enabled', 'Last data', 'Servers reporting'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
             <tbody>{cols.map((col) => <CollectorRow key={col.key} c={c} col={col} onSave={save} />)}</tbody></table>

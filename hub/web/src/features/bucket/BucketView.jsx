@@ -1,5 +1,6 @@
 // features/bucket/BucketView.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
-import { AlertTriangle, Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, Clock, Download, List, RefreshCw, Search } from 'lucide-react';
+import { RefreshMark } from '../../design/components/motion';
+import { AlertTriangle, Calendar, CheckCircle2, ChevronDown, ChevronRight, Circle, Clock, Download, List, Search } from 'lucide-react';
 import { hexToRgba } from '../../design/tokens';
 import { BK_KIND_ORDER, BK_SCHED, BK_TYPES, bucketCoverage, bucketSetsCsv, groupIntoSets } from '../../lib/bucketParser';
 import { _pad2, fmtBytes, fmtDate, fmtDateTime, fmtNum } from '../../lib/format';
@@ -199,7 +200,7 @@ export function BucketView({ c, dbId = null, embedded = false, onlyDb = null }) 
     <div className="flex flex-col gap-5">
       {onlyKey && <div className="text-xs" style={{ color: c.textTertiary }}>Only the backup sets of <span className="mono" style={{ color: c.textSecondary }}>{onlyKey}</span> (matched by the database name in the folder name).{objects && objects.length > 0 && sets.length === 0 ? ' None found in the buckets — the Bucket under the ATP server shows every database.' : ''}</div>}
       {!embedded && !onlyKey && <div className="text-xs" style={{ color: c.textTertiary }}>Backups in OCI Object Storage, read through the ATP database (metadata only, SELECT-only), grouped into backup sets — one row per run, expand for its pieces. Auto-refreshes; use Refresh to reload now.</div>}
-      <SectionCard c={c} title="Object Storage backups" action={<button onClick={() => load(false)} disabled={!dId || busy} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: !dId || busy ? 0.5 : 1 }}><RefreshCw size={13} style={busy ? { animation: 'spin-loop 0.9s linear infinite' } : undefined} />Refresh</button>}>
+      <SectionCard c={c} title="Object Storage backups" action={<button onClick={() => load(false)} disabled={!dId || busy} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: !dId || busy ? 0.5 : 1 }}><RefreshMark size={13} busy={busy} />Refresh</button>}>
         <div className="px-5 py-3 flex flex-wrap items-center gap-3">
           {cfgErr && <span className="text-xs" style={{ color: c.crit }}>{cfgErr}</span>}
           {!cfg && !cfgErr && <span className="text-xs" style={{ color: c.textTertiary }}>Loading…</span>}
@@ -211,7 +212,7 @@ export function BucketView({ c, dbId = null, embedded = false, onlyDb = null }) 
         {autoNote && <div className="px-5 pb-3 text-[11px]" style={{ color: c.textTertiary }}>{autoNote}</div>}
       </SectionCard>
 
-      {loading && !res && <LiveSpinner c={c} variant="mixed" />}
+      {loading && !res && <LiveSpinner c={c} label="Listing the bucket…" variant="mixed" />}
       {err && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{err}</div>}
       {allPending && (
         <div className="rounded-lg p-4 text-sm" style={{ backgroundColor: hexToRgba(c.info, 0.08), border: `1px solid ${hexToRgba(c.info, 0.3)}` }}>

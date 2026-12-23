@@ -33,7 +33,7 @@ export function MaintenancePage({ c, servers, canManage }) {
   const [st, setSt] = useState({ loading: true, data: null, error: null }); const [form, setForm] = useState(false);
   const load = useCallback(() => { api('/api/maintenance?days_back=30&days_ahead=30').then((d) => setSt({ loading: false, data: d, error: null })).catch((e) => setSt({ loading: false, data: null, error: e.message })); }, []);
   useEffect(() => { load(); }, [load]);
-  if (st.loading) return <LiveSpinner c={c} />;
+  if (st.loading) return <LiveSpinner c={c} label="Reading maintenance…" />;
   if (st.error) return <LiveErr c={c} msg={st.error} />;
   const now = new Date();
   const occ = [];
