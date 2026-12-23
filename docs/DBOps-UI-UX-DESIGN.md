@@ -2,7 +2,7 @@
 
 > The single reference for how DBOps looks, moves, and speaks. Every new view, batch, or patch should follow it.
 > First implemented in **Batch 34**, which covers the foundation, the shell, the sidebar, the Overview and the login page. Views not yet restyled pick up the tokens automatically; see §12 for the rest of the roadmap.
-> Owner: product/UI. Version 1.0, 21-11-2026. The logo is **temporary** until the final brand files arrive (§10).
+> Owner: product/UI. Version 1.1, 21-11-2026 (Batch 35: one-scroll sidebar with dock and environment jump, database page, simpler login, per-tab briefs in §13). The logo is **temporary** until the final brand files arrive (§10).
 
 ---
 
@@ -153,8 +153,15 @@ A 4 px bar under the header with **one segment per database**, coloured by healt
 - It works like a hospital monitor's heartbeat line: you notice a red segment from the corner of your eye, from any page. When everything is healthy it is almost invisible.
 
 ### 7.3 Sidebar
-- **Top:** the logo mark and wordmark; the collapse control (`[`); the filter field (`/` focuses it).
-- **Primary:** Overview, All servers.
+**Layout (Batch 35): one scroller, never nested.** A scroll area inside a scroll area traps the mouse wheel and squeezes the tree, so the panel has exactly one scroll region:
+- **Pinned top:** the logo mark and wordmark; the collapse control (`[`); the filter field (`/` focuses it).
+- **Scroll region:** Overview and All servers, then the **INFRASTRUCTURE** row (sticky inside the scroll, so it never scrolls away), then the environment sections.
+- **Pinned bottom dock:** Capacity · Alerts (badge) · Audit · Admin, as icon + label buttons. **Admin opens a small menu upwards** (Users & roles, Registry, Collectors, System settings) instead of expanding inline, so it can never shrink the tree.
+- **Environment jump diamonds:** on the right of the INFRASTRUCTURE row, one ◆ per environment (PROD → TEST → DEV → R&D, plus UNASSIGNED if used), in its identity hue.
+  - Click opens that environment, scrolls the panel so its header sits under the sticky row, and flashes the header once. (An environment near the end of the list scrolls as far as it can and is fully visible.)
+  - The environment you are *in* (it contains the current selection) has a **slow-glowing** diamond.
+  - An environment with problems shows a 5 px rose/amber dot on the diamond's corner.
+  - An empty environment shows a hollow diamond and is disabled.
 - **Infrastructure tree** (data from Batch 32's `buildInfra`):
   - **Environment** is a *section header*, not a box. It shows a 6 px identity dot, the label (11 px uppercase, tracked), and a health summary on the right: "✓ 3" in quiet teal, or rose/amber counts of servers that need attention. A 2 px identity-coloured rail runs down the left of the section.
   - **Server** is a row: icon, hostname, issue count, status dot.
@@ -162,7 +169,6 @@ A 4 px bar under the header with **one segment per database**, coloured by healt
   - **Non-CDB / ATP DB** is a row directly under its server. ATP carries a small "ATP" tag.
   - **Utility rows** (Cron jobs / Bucket) are smaller tertiary text.
   - **Selected** = `raised` background, primary text, and a **2 px lime indicator** on the left edge. It's the same for every level, so "where am I" is always one consistent mark.
-- **Footer:** Capacity, Alerts (badge), Audit log, Admin (expands).
 - Expand/collapse is animated and remembered. Search keeps the hierarchy. Width is resizable (232–480 px). A collapsed icon rail is available.
 
 ---
@@ -219,7 +225,11 @@ Shortcuts are ignored while typing in an input.
 - **Mark:** the ideation logo is a lime → green "D" whose right side is an arrow/play chevron, with three "server" stripes on the left. It is drawn as an inline SVG component (`LogoMark`) plus `web/public/favicon.svg`.
 - **Wordmark:** "DBOPS", Geist 600, tracked +0.08em, with the **O drawn as a power symbol** (a nod to the ideation file).
 - **Replacement plan:** when the final logo files arrive, swap `LogoMark`'s SVG and `favicon.svg`. Nothing else references the artwork.
-- **Login page:** the brand moment. A graphite canvas with two soft diagonal lime light-streaks (echoing the ideation artwork), the mark, the tagline *"Every database. One quiet console."*, and a single focused form. The seed password is no longer printed on the login screen; that was a security leak.
+- **Login page (Batch 35): sign-in only.** DBOps is an internal tool, so there is no marketing copy and no tagline panel.
+  - **On the page:** a calm graphite (or paper) canvas, two soft corner glows, two lime light-streaks that sweep in once and then stay still, the logo and wordmark top-left, a live clock top-right (DD-MM-YYYY HH:MI:SS AM), a one-line footer, and a single centred form.
+  - **Small conveniences:** the last username is remembered ("Welcome back"), show/hide password, a Caps Lock warning, and a brief "Signed in" confirmation.
+  - **Tried and rejected:** an animated node constellation, a heartbeat line and a glass card. They read as gimmicky, so keep this page quiet.
+  - The seed password is never printed on the page.
 
 ---
 
@@ -236,9 +246,39 @@ Shortcuts are ignored while typing in an input.
 | Phase | Scope | Status |
 |---|---|---|
 | **1. Foundation + shell (Batch 34)** | tokens (dark/light/**system**), fonts, global CSS (focus, scrollbars, selection, motion, min type size), shared components (card, KPI, table header, chips, modal, toast, tabs, toggle), header (Live chip, ⌘K, fleet strip), command palette, keyboard shortcuts, sidebar restyle, Overview (hero status line, 4 real-data KPI cards, attention table, inventory), login, logo + favicon | **this batch** |
-| 2. Database page | Health tab hero (state, role, uptime, version as a single summary row); tab bar as an underline segmented control with an overflow menu; per-tab empty/pending states unified | next |
+| 2. Database page | health-tinted hero header (name, health/type/role/environment chips, fact grid); underline tabs with a sliding lime indicator, ← → keys and a right-edge fade; Health tab summary line + check cards; eyebrow table headers app-wide; one empty/error state | **Batch 35** |
+| 2b. Per-tab designs | every tab designed for its own purpose (§13) | **Batch 36** |
 | 3. Data views | Tablespaces/Sessions/Objects/Backups: consistent toolbars (search · filters · export), sticky headers, row detail drawers instead of inline cards where the content is long | later |
 | 4. Admin & settings | forms on a single 2-column pattern, inline validation, destructive actions with typed confirmation (pattern already used by kill session) | later |
 | 5. Alert lifecycle UI (with F-1) | acknowledge, recovered chips that fade, timeline | with F-1 |
 
 **Definition of done for any new UI:** it uses only `c.*` tokens; status uses a chip or dot (§8.4); it has keyboard access and a focus ring; it has an empty state that explains itself; it works in light and dark; it passes reduced motion.
+
+---
+
+## 13. Per-tab design briefs (Batch 36+)
+Every tab is designed **for its job**, not stamped from one template. Individuality comes from the **form of the visualisation and the layout**, not from new colours. The rules that keep it one app:
+- **Status colours keep their meaning everywhere** (§3.1).
+- **Magnitude** (size, rate, utilisation) uses one *sequential* scale, from `hairline` up to lime (`signal`) at 25 / 45 / 65 / 85 % strength. It turns amber or rose only when a threshold is crossed.
+- **Categories** (wait classes, object types, backup types) use one fixed *categorical* set that avoids status hues: violet, sky, orchid, sand, slate, lime. Each category keeps the same hue on every tab.
+- **Motion only where the data is live:** Data Guard, Alert log, Sessions. Everything else is still.
+
+| Tab | Purpose | Design |
+|---|---|---|
+| **Health** | "Is this DB OK?" | **Done (35):** summary line + 4 check cards → details table. |
+| **PDBs** | many small databases | Card grid: open mode chip, size, restricted flag, and the PDB's share of the CDB size as a thin bar. Clicking a card opens the PDB. |
+| **Tablespaces** | running out of space | "Fuel gauge" rows sorted by % used: used on the sequential scale, autoextend headroom as a ghost bar, 85 % and 95 % threshold ticks, and a "full in ~N days" chip. Datafiles open in a row drawer. |
+| **Sessions** *(live)* | who is doing what, who blocks whom | Counters at the top (active / inactive / blocked) that tick. **Blocking chains as a tree** (blocker → waiters, rose rail). A wait-class colour stripe per row. Kill stays behind a typed confirmation. |
+| **Objects** | catalogue | Facet chips by type with counts, an owner filter, and the size column as an inline bar. The map entry point is prominent. |
+| **Users** | identity & access | Account status chips (OPEN / LOCKED / EXPIRED(GRACE)), a password-expiry countdown and a profile link. Locked and expired accounts float to the top. |
+| **Data Guard** *(live)* | is the standby keeping up | **Topology diagram:** primary → standby nodes with an animated flow along the link (transport vs apply). Lag gauges with thresholds, a lag sparkline for history, and a switchover-readiness checklist. The PiP watch stays. |
+| **Archivelog** | FRA pressure & generation | An FRA fill gauge (used / reclaimable / free), generation-per-hour bars on the sequential scale, and a destinations list with status dots. |
+| **Redo** | log switching health | Log groups as slots (CURRENT = lime, ACTIVE = sand, INACTIVE = hairline), plus a **switch-frequency heatmap** (hour × day) that turns amber above 4 switches an hour. |
+| **Backups** | can we restore | A **run timeline** (one block per run per day, coloured by result), an RPO meter ("last good backup N h ago" against the target) and a size trend. The Batch 13 KPIs stay. |
+| **Alert log** *(live)* | what is the database saying | A terminal-style stream in mono, on a dark inset panel even in the light theme. ORA- codes highlighted rose, timestamps tertiary. New lines slide in. An **auto-follow** toggle with a "N new lines ↓" pill, and severity chips. Historical mode is a searchable table. |
+| **Privileges** | who has what | An explorer: grantee → roles → privileges as an expandable tree with search. ADMIN and GRANT OPTION are flagged. |
+| **Instance** | memory shape | SGA/PGA composition as a stacked bar plus a component table, showing targets against actual. |
+| **Parameters** | configuration | Non-default rows first with a "modified" badge, search, values in mono, and a diff-like layout (default → current). |
+| **Downtime** | availability | A large availability % for the range, a day-strip timeline of up/down, and an incident list. |
+| **ATP Resources / Analysis** | autoscale & tuning | An OCPU gauge with the autoscale ceiling, throttle meters and consumer-group bars. Disabled action cards stay visibly disabled. |
+| **Bucket** | backup coverage | Keep the 31b layout; restyle its chips and cards to the tokens. Coverage cells use status semantics. |
