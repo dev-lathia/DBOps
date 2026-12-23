@@ -9,7 +9,7 @@ import { envScoped, ipParts, validateParams } from './agentBus.js';
 import { runReadAtp } from './atpHub.js';
 import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
-import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // Generic READ-lane runner. target = {type:'DATABASE'|'SERVER', id}. Returns parsed JSON.
@@ -258,15 +258,13 @@ export async function archHistory(dbId, days, user) {
     if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
     let rows = [], cur = null;
     try {
-      rows = (await conn.execute(
-        MET_SQL.ARCH_HISTORY_SELECT_ARCH_RAW, { d: id, n: nd })).rows;
+      rows = await metRepo.archHistory(conn, id, nd);   // D3c3: already mapped to points
       const c = (await conn.execute(
         CUR_SQL.ARCH_HISTORY_SELECT_ARCH_STATUS, [id])).rows[0];
       if (c) cur = { fra_pct: c[0], fra_used_gb: c[1], fra_limit_gb: c[2], arch_logs: c[3], arch_gb: c[4], not_backed_up: c[5], switches_24h: c[6], avg_interval_min: c[7], collected_at: c[8] ? new Date(c[8]).toISOString() : null };
     } catch (e) { if (/ORA-00942/.test(String(e.message))) return { days: nd, points: [], current: null, missing: true }; throw e; }
     const stride = Math.max(1, Math.ceil(rows.length / 300));       // at most ~300 points to the browser
-    const points = rows.filter((_, i) => i % stride === 0 || i === rows.length - 1)
-      .map((r) => ({ t: r[0] ? new Date(r[0]).toISOString() : null, fra_pct: r[1], fra_used_gb: r[2], arch_logs: r[3], arch_gb: r[4], switches_24h: r[5] }));
+    const points = rows.filter((_, i) => i % stride === 0 || i === rows.length - 1);
     return { days: nd, points, current: cur, missing: false };
   } finally { conn.release(); }
 }
@@ -282,14 +280,13 @@ export async function backupHistory(dbId, days, user) {
     if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
     let rows = [], cur = null;
     try {
-      rows = (await conn.execute(
-        MET_SQL.BACKUP_HISTORY_SELECT_RMAN_JOBS, { d: id, n: nd })).rows;
+      rows = await metRepo.rmanJobHistory(conn, id, nd);   // D3c3: already mapped to jobs
       const c = (await conn.execute(
         CUR_SQL.BACKUP_HISTORY_SELECT_RMAN_STATUS, [id])).rows[0];
       if (c) cur = { jobs_90d: c[0], db_ok_h: c[1], arch_ok_h: c[2], failed_7d: c[3], warned_7d: c[4], running: c[5], last_type: c[6], last_status: c[7], collected_at: c[8] ? new Date(c[8]).toISOString() : null };
     } catch (e) { if (/ORA-00942/.test(String(e.message))) return { days: nd, jobs: [], current: null, missing: true }; throw e; }
     return { days: nd, missing: false, current: cur,
-             jobs: rows.map((r) => ({ session_key: r[0], type: r[1], status: r[2], start: r[3] ? new Date(r[3]).toISOString() : null, elapsed_s: r[4], input_gb: r[5], output_gb: r[6] })) };
+             jobs: rows };
   } finally { conn.release(); }
 }
 export async function readCron(serverId, user) {

@@ -8,7 +8,7 @@ import { recordAgentHost } from './install.js';
 import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
-import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // ===========================================================================
@@ -84,11 +84,8 @@ export async function ingestTelemetry(p) {
     );
 
     // 5b. INSERT one raw point (Layer 1 — append-only)
-    await conn.execute(
-      MET_SQL.INGEST_TELEMETRY_INSERT_SERVER_RAW,
-      { sid: sid, cpu: cpu_pct, mem: mem_used_pct, dr: disk_root_pct, du: du01,
-        l1: load_1, l5: load_5, l15: load_15 }
-    );
+    await metRepo.insertServerSample(conn, { serverId: sid, cpu: cpu_pct, mem: mem_used_pct, diskRoot: disk_root_pct, diskU01: du01,
+      load1: load_1, load5: load_5, load15: load_15 });   // D3c3
 
     // 5b2. every real partition: UPSERT the ones reported, drop the ones that vanished (best effort: needs migration 025)
     if (fsList) {
@@ -223,9 +220,7 @@ export async function ingestOneDb(conn, db) {
   const toS = label(dbStatus, istat), fromS = prev ? label(prev[0], prev[1]) : null;
   if (toS !== fromS) {
     try {
-      await conn.execute(
-        MET_SQL.INGEST_ONE_DB_INSERT_STATUS_TRANSITIONS,
-        { id: did, f: fromS, t: toS, d: detail });
+      await metRepo.insertDbTransition(conn, { databaseId: did, from: fromS, to: toS, detail });   // D3c3
     } catch (_) { /* migration 020 not applied yet */ }
     if (fromS !== null) {                       // the first-ever reading is not an "event"
       try {
@@ -245,9 +240,7 @@ export async function ingestOneDb(conn, db) {
   }
 
   // raw layer 1
-  await conn.execute(
-    MET_SQL.INGEST_ONE_DB_INSERT_DB_RAW,
-    { dbid: did, st: dbStatus, om: db.open_mode || null });
+  await metRepo.insertDbSample(conn, { databaseId: did, status: dbStatus, openMode: db.open_mode || null });   // D3c3
 
   // Phase C1 (agent 1.21.0, migration 045): state of the DBOps accounts in this database, reported at most hourly.
   // No secrets: name, status, profile, dates. Best effort: a missing table or a bad row never breaks telemetry.
@@ -316,9 +309,7 @@ export async function ingestOneDb(conn, db) {
       CUR_SQL.INGEST_ONE_DB_MERGE_TABLESPACE_STATUS,
       { dbid: did, tsn: tsName, st: tsStatus, pct: ts.used_pct, umb: usedMb, smb: sizeMb, ae: auto, fgb: freeGb });
     if (ts.used_pct != null) {          // never store a guess in the history the capacity predictions are built from
-      await conn.execute(
-        MET_SQL.INGEST_ONE_DB_INSERT_TABLESPACE_RAW,
-        { dbid: did, tsn: tsName, pct: ts.used_pct, fgb: freeGb, tgb: ts.total_gb != null ? round1(ts.total_gb) : null });
+      await metRepo.insertTablespaceSample(conn, { databaseId: did, name: tsName, usedPct: ts.used_pct, freeGb, totalGb: ts.total_gb != null ? round1(ts.total_gb) : null });   // D3c3
     }
   }
 
@@ -337,12 +328,11 @@ export async function ingestOneDb(conn, db) {
       await conn.execute(
         CUR_SQL.INGEST_ONE_DB_MERGE_ARCH_STATUS, v);
       if (v.pct != null || v.al != null) {
-        await conn.execute(
-          MET_SQL.INGEST_ONE_DB_INSERT_ARCH_RAW, { d: did, pct: v.pct, used: v.used, al: v.al, ag: v.ag, sw: v.sw });
+        await metRepo.insertArchSample(conn, { databaseId: did, fraPct: v.pct, fraUsedGb: v.used, archLogs: v.al, archGb: v.ag, switches24h: v.sw });   // D3c3
       }
       if (Date.now() - (archTrimmed.get(did) || 0) > 3600e3) {       // keep the history bounded: 90 days, trimmed at most hourly per database
         archTrimmed.set(did, Date.now());
-        await conn.execute(MET_SQL.INGEST_ONE_DB_DELETE_ARCH_RAW, { d: did });
+        await metRepo.trimArchSamples(conn, did);
       }
     } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 029 not applied yet */ }
   }
@@ -366,16 +356,15 @@ export async function ingestOneDb(conn, db) {
         const st = clip(j.status, 40) || ''; const mk = did + ':' + key; const prev = rmanSeen.get(mk);
         if (prev === st && !/^RUNNING/.test(st)) continue;                     // unchanged and finished: nothing to write
         rmanSeen.set(mk, st); if (rmanSeen.size > 5000) rmanSeen.clear();
-        await conn.execute(
-          MET_SQL.INGEST_ONE_DB_MERGE_RMAN_JOBS,
-          { d: did, k: key, ty: clip(j.type, 32), st, sa: hrs(j.start_age_h), el: n(j.elapsed_s), ig: n(j.input_gb), og: n(j.output_gb), dv: clip(j.device, 32) });
+        await metRepo.upsertRmanJob(conn, { databaseId: did, sessionKey: key, type: clip(j.type, 32), status: st, startAgeH: hrs(j.start_age_h),
+          elapsedS: n(j.elapsed_s), inputGb: n(j.input_gb), outputGb: n(j.output_gb), device: clip(j.device, 32) });   // D3c3
       }
       if (Date.now() - (rmanTrimmed.get(did) || 0) > 3600e3) {          // keep the history bounded: 365 days, trimmed at most hourly per database
         rmanTrimmed.set(did, Date.now());
         // 26ai quirk: an inline 'SYSTIMESTAMP - INTERVAL '365' DAY' in a DML WHERE overflows (ORA-01873) for large day counts.
         // Precompute the cutoff as a bound TIMESTAMP so the comparison is a plain timestamp-vs-timestamp test.
         const rmanCutoff = new Date(Date.now() - 365 * 86400e3);
-        await conn.execute(MET_SQL.INGEST_ONE_DB_DELETE_RMAN_JOBS, { d: did, cutoff: rmanCutoff });
+        await metRepo.trimRmanJobs(conn, did, rmanCutoff);
       }
     } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 030 not applied yet */ }
   }

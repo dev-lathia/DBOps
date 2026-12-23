@@ -1,7 +1,7 @@
 // services/capacity.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 import { getPool } from '../db/pool.js';
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
-import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 
 // ===========================================================================
 // PHASE 5: capacity planning (Layer 2 rollups) reads
@@ -23,23 +23,19 @@ export async function listCapacityTablespaces(dbId) {
     // 2) growth/prediction per (db, tablespace). Batch 40 (migration 044): MET_TABLESPACE_CAPACITY_V, one row per tablespace,
     //    REGR_SLOPE of the daily used % (MET_TABLESPACE_1D) over the last 90 days. Before 044 is applied (view missing or not
     //    granted) the old MET_TABLESPACE_DAILY_MV query below is used, unchanged.
-    const growV = MET_SQL.selectCapacityGrowthView(!!dbId);
-    const grow = dbId
-      ? MET_SQL.CAPACITY_SELECT_DAILY_MV_BY_DB
-      : MET_SQL.CAPACITY_SELECT_DAILY_MV_ALL;
-    let gr;
-    try { gr = await conn.execute(growV, dbId ? [Number(dbId)] : []); }
+    let gr;   // D3c3: both reads (and the row mapping) are in db/repositories/met.js; the fallback rule stays here
+    try { gr = await metRepo.capacityGrowth(conn, dbId); }
     catch (e) {
       if (!/ORA-00942|ORA-00904|ORA-01031|ORA-04063/.test(String(e.message))) throw e;
-      gr = await conn.execute(grow, dbId ? [Number(dbId)] : []);
+      gr = await metRepo.capacityGrowthDailyMv(conn, dbId);
     }
     // index growth by (db_id|ts_name)
     const gmap = {};
-    for (const g of (gr.rows || [])) {
-      gmap[g[0] + '|' + g[1]] = {
-        hist_days: g[5] ? Number(g[5]) : null,
-        growth_pct_per_day: g[6] != null ? Number(g[6]) : null,
-        predicted_full_date: g[7] ? g[7].toISOString().slice(0, 10) : null,
+    for (const g of gr) {
+      gmap[g.database_id + '|' + g.tablespace_name] = {
+        hist_days: g.hist_days,
+        growth_pct_per_day: g.growth_pct_per_day,
+        predicted_full_date: g.predicted_full_date,
       };
     }
     // merge

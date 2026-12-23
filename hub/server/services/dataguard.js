@@ -4,7 +4,7 @@ import { getPool } from '../db/pool.js';
 import { DG_GAP_CRIT, DG_GAP_WARN, DG_GROUP_CACHE_MS, DG_LAG_CRIT_S, DG_LAG_WARN_S } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { assertDbScope, readDataGuard } from './reads.js';
-import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 export function dgGapTone(g) { return g == null ? 'unknown' : g <= 1 ? 'ok' : g > DG_GAP_CRIT ? 'crit' : 'warn'; }
@@ -177,9 +177,7 @@ export async function readDgGroup(id, user, opts) {
     // Record drift (transition + notification) — best effort, never breaks the read.
     for (const d of drift) {
       try {
-        await conn.execute(
-          MET_SQL.READ_DG_GROUP_INSERT_STATUS_TRANSITIONS,
-          { id: d.db_id, nm: d.name, f: d.from, t: d.to });
+        await metRepo.insertDgRoleTransition(conn, { databaseId: d.db_id, name: d.name, from: d.from, to: d.to });   // D3c3
         await conn.commit();
       } catch (_) {}
       try {

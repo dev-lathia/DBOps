@@ -7,7 +7,7 @@ import { loadSchedule } from './collectorsConfig.js';
 import { listRecentJobs } from './agentBus.js';
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
-import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 import * as SEC_SQL from '../db/sql/sec.js';   // D3c: SQL catalogue
 
@@ -124,9 +124,7 @@ export async function listAlerts() {
     const alerts = await buildAlerts(conn);
     let history = [];
     try {
-      history = (await conn.execute(
-        MET_SQL.LIST_ALERTS_SELECT_STATUS_TRANSITIONS)).rows
-        .map((r) => ({ entity_type: r[0], entity_id: Number(r[1]), name: r[2], from: r[3], to: r[4], detail: r[5], at: r[6] ? new Date(r[6]).toISOString() : null }));
+      history = await metRepo.listRecentTransitions(conn);   // D3c3
     } catch (_) { /* migration 020 not applied */ }
     return { alerts, history };
   } finally { conn.release(); }

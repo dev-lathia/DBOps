@@ -13,8 +13,8 @@
 // ===========================================================================
 import { currentCtx } from './reqctx.js';
 import * as ACT_SQL from './db/sql/act.js';   // D3c: SQL catalogue
-import * as AUDIT_SQL from './db/sql/audit.js';   // D3c: SQL catalogue
-import * as MISC_SQL from './db/sql/misc.js';   // D3c: SQL catalogue
+import * as AUDIT_SQL from './db/sql/audit.js';   // D3c: SQL catalogue (rangeWhere, for the job side)
+import * as auditRepo from './db/repositories/audit.js';   // D3c3: repository (AUDIT_EVENTS)
 
 let getPool = null;
 export function init(poolFn) { getPool = poolFn; }
@@ -145,10 +145,7 @@ export async function record(ev) {
   let conn;
   try {
     conn = await (await getPool()).getConnection();
-    await conn.execute(
-      AUDIT_SQL.RECORD_INSERT_EVENTS,
-      { cat: ev.category, act: String(ev.action).slice(0, 64), out: ev.outcome, auid: ev.actorUserId, un: ev.actorName, tt: ev.targetType, tid: ev.targetId,
-        tl: ev.targetLabel, d: ev.detail, ip: ev.ip ? String(ev.ip).slice(0, 64) : null, ua: ev.ua ? String(ev.ua).slice(0, 200) : null });
+    await auditRepo.insertEvent(conn, ev);   // D3c3: binds in the repository
     await conn.commit();
     return true;
   } catch (e) {
@@ -191,8 +188,7 @@ async function runLogHasIp(conn) {
   if (runLogHasIp.t && Date.now() - runLogHasIp.t < 300000) return false;     // re-check every 5 min so the migration can land later
   runLogHasIp.t = Date.now();
   try {
-    const r = await conn.execute(MISC_SQL.RUN_LOG_HAS_IP_SELECT);
-    runLogHasIp.v = Number(r.rows[0][0]) > 0;
+    runLogHasIp.v = await auditRepo.runLogHasClientIp(conn);   // D3c3
   } catch (_) { runLogHasIp.v = false; }
   return runLogHasIp.v === true;
 }
@@ -227,11 +223,8 @@ export async function list(opts = {}) {
   try {
     const out = [];
     if (wantEvents) {
-      const ev = AUDIT_SQL.selectEventsPage({ before, limit, from, to, f, cats, q });   // D3c2: WHERE + binds built in the catalogue
       try {
-        const r = await conn.execute(ev.sql, ev.binds);
-        for (const x of r.rows) out.push({ key: 'evt-' + x[0], kind: 'event', at: iso(x[1]), category: x[2], action: x[3], outcome: x[4], actorId: x[5] != null ? Number(x[5]) : null,
-          actor: x[6], targetType: x[7], targetId: x[8] != null ? Number(x[8]) : null, target: x[9], summary: x[10], ip: x[11], userAgent: x[12], durationMs: null });
+        out.push(...(await auditRepo.listEventsPage(conn, { before, limit, from, to, f, cats, q })));   // D3c3
       } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; }
     }
     if (wantJobs) {
@@ -260,10 +253,9 @@ export async function getEntry(key) {
   try {
     const text = async (v) => { if (v == null) return null; let s; if (typeof v === 'string') s = v; else if (Buffer.isBuffer(v)) s = v.toString('utf8'); else if (typeof v.getData === 'function') s = await v.getData(); else s = String(v); return s.length > 60000 ? s.slice(0, 60000) + '…[truncated]' : s; };
     if (m[1] === 'evt') {
-      const r = await conn.execute(AUDIT_SQL.GET_ENTRY_SELECT_EVENTS, { id: Number(m[2]) });
-      if (!r.rows.length) throw Object.assign(new Error('not found'), { status: 404 });
-      const x = r.rows[0];
-      return { key, kind: 'event', id: Number(x[0]), at: iso(x[1]), category: x[2], action: x[3], outcome: x[4], actorId: x[5], actor: x[6], targetType: x[7], targetId: x[8], target: x[9], detail: x[10], ip: x[11], userAgent: x[12] };
+      const ev = await auditRepo.getEvent(conn, Number(m[2]));   // D3c3
+      if (!ev) throw Object.assign(new Error('not found'), { status: 404 });
+      return { key, kind: 'event', ...ev };
     }
     const hasIp = await runLogHasIp(conn);
     const r = await conn.execute(ACT_SQL.selectJobEntry(hasIp), { id: Number(m[2]) });   // D3c2
@@ -285,17 +277,13 @@ export async function summary() {
       ACT_SQL.SUMMARY_SELECT_RUN_LOG);
     for (const [lane, st, n] of j.rows) { if (lane === 'WRITE') s.writes += Number(n); else s.reads += Number(n); if (st === 'FAILED' || st === 'TIMED_OUT') s.failed += Number(n); if (st === 'REJECTED') s.denied += Number(n); }
     try {
-      const e = await conn.execute(AUDIT_SQL.SUMMARY_SELECT_EVENTS);
-      for (const [cat, act, out, n] of e.rows) {
-        const c = Number(n);
+      for (const { category: cat, action: act, outcome: out, count: c } of await auditRepo.eventCountsLastDay(conn)) {   // D3c3
         if (out === 'FAILED') s.failed += c; if (out === 'DENIED') s.denied += c;
         if (cat === 'AUTH' && act === 'login') s.loginOk += c;
         if (cat === 'AUTH' && act === 'login_failed') s.loginFailed += c;
         if (['USER', 'REGISTRY', 'AGENT', 'SETTINGS'].includes(cat) && out === 'OK') s.adminChanges += c;
       }
-      const a = await conn.execute(
-        AUDIT_SQL.SUMMARY_SELECT_EVENTS_2);
-      s.actors = Number(a.rows[0][0]);
+      s.actors = await auditRepo.distinctActorsLastDay(conn);
     } catch (e) { if (/ORA-00942/.test(String(e.message))) s.eventsReady = false; else throw e; }
     return s;
   } finally { conn.release(); }
@@ -314,9 +302,7 @@ export async function facets(opts = {}) {
   try {
     const actors = new Set(), actions = new Set(), ips = new Set();
     try {
-      const b = {}; const r = rangeBind(opts, 'event_at', b);
-      const e = await conn.execute(AUDIT_SQL.selectEventFacets(r), b);
-      for (const [a, act, ip] of e.rows) { if (a) actors.add(a); if (act) actions.add(act); if (ip) ips.add(ip); }
+      for (const { actor: a, action: act, ip } of await auditRepo.eventFacets(conn, opts)) { if (a) actors.add(a); if (act) actions.add(act); if (ip) ips.add(ip); }   // D3c3
     } catch (e) { if (!isMissing(e)) throw e; }
     const b2 = {}; const r2 = rangeBind(opts, 'j.started_at', b2);
     const j = await conn.execute(ACT_SQL.selectJobFacets(r2), b2);
@@ -334,18 +320,15 @@ export async function people(opts = {}) {
     const get = (n) => { const k = String(n || 'system'); if (!map.has(k)) map.set(k, { actor: k, signIns: 0, signInsFailed: 0, changes: 0, actions: 0, failed: 0, denied: 0, lastAt: null, lastIp: null }); return map.get(k); };
     const bump = (r, at, ip) => { if (at && (!r.lastAt || at > r.lastAt)) { r.lastAt = at; if (ip) r.lastIp = ip; } };
     try {
-      const b = {}; const rr = rangeBind(opts, 'event_at', b);
-      const e = await conn.execute(AUDIT_SQL.selectEventPeople(rr), b);
-      for (const [name, cat, act, out, n, at] of e.rows) {
-        const r = get(name); const c = Number(n);
+      for (const { actor: name, category: cat, action: act, outcome: out, count: c, lastAt } of await auditRepo.eventPeople(conn, opts)) {   // D3c3
+        const r = get(name);
         if (cat === 'AUTH' && act === 'login') r.signIns += c; else if (cat === 'AUTH' && act === 'login_failed') r.signInsFailed += c;
         else if (out === 'OK' && cat !== 'AUTH') r.changes += c;
         if (out === 'FAILED') r.failed += c; if (out === 'DENIED' && act !== 'login_failed') r.denied += c;
-        bump(r, iso(at));
+        bump(r, lastAt);
       }
       // last source IP per person (one cheap query over the newest rows of each person in range)
-      const l = await conn.execute(AUDIT_SQL.selectEventPeopleIps(rr), b);
-      for (const [name, ip, at] of l.rows) { const r = get(name); const t = iso(at); if (ip && (!r._ipAt || t > r._ipAt)) { r._ipAt = t; r.lastIp = ip; } }
+      for (const { actor: name, ip, lastAt: t } of await auditRepo.eventPeopleIps(conn, opts)) { const r = get(name); if (ip && (!r._ipAt || t > r._ipAt)) { r._ipAt = t; r.lastIp = ip; } }
     } catch (e) { if (!isMissing(e)) throw e; }
     const b2 = {}; const r2 = rangeBind(opts, 'j.started_at', b2);
     const j = await conn.execute(ACT_SQL.selectJobPeople(r2), b2);
@@ -362,11 +345,8 @@ export async function signins(opts = {}) {
   try {
     const out = { byIp: [], byUser: [], ready: true };
     try {
-      const b = {}; const rr = rangeBind(opts, 'event_at', b);
-      const ip = await conn.execute(AUDIT_SQL.selectSigninsByIp(rr), b);
-      out.byIp = ip.rows.map((x) => ({ ip: x[0], ok: Number(x[1]), failed: Number(x[2]), accounts: Number(x[3]), lastAt: iso(x[4]) }));
-      const us = await conn.execute(AUDIT_SQL.selectSigninsByUser(rr), b);
-      out.byUser = us.rows.map((x) => ({ actor: x[0], ok: Number(x[1]), failed: Number(x[2]), ips: Number(x[3]), lastAt: iso(x[4]), lastOkAt: iso(x[5]) }));
+      out.byIp = await auditRepo.signinsByIp(conn, opts);   // D3c3
+      out.byUser = await auditRepo.signinsByUser(conn, opts);
     } catch (e) { if (isMissing(e)) out.ready = false; else throw e; }
     return out;
   } finally { conn.release(); }
