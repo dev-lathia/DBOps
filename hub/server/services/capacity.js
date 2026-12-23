@@ -1,6 +1,6 @@
 // services/capacity.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 import { getPool } from '../db/pool.js';
-import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 
 // ===========================================================================
@@ -16,10 +16,7 @@ export async function listCapacityTablespaces(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
     // 1) current state per tablespace
-    const cur = dbId   // D3c2: the statements are fixed text in the catalogue
-      ? CUR_SQL.CAPACITY_SELECT_TABLESPACE_STATUS_BY_DB
-      : CUR_SQL.CAPACITY_SELECT_TABLESPACE_STATUS_ALL;
-    const cr = await conn.execute(cur, dbId ? [Number(dbId)] : []);
+    const cr = await curRepo.capacityTablespaces(conn, dbId);   // D3c3
     // 2) growth/prediction per (db, tablespace). Batch 40 (migration 044): MET_TABLESPACE_CAPACITY_V, one row per tablespace,
     //    REGR_SLOPE of the daily used % (MET_TABLESPACE_1D) over the last 90 days. Before 044 is applied (view missing or not
     //    granted) the old MET_TABLESPACE_DAILY_MV query below is used, unchanged.
@@ -39,9 +36,8 @@ export async function listCapacityTablespaces(dbId) {
       };
     }
     // merge
-    const out = (cr.rows || []).map((row) => {
-      const [db_id, ts_name, ts_type, size_mb, used_mb, used_pct,
-             autoextensible, free_gb, status, collected_at] = row;
+    const out = cr.map((row) => {
+      const { db_id, ts_name, ts_type, size_mb, used_mb, used_pct, autoextensible, free_gb, status, collected_at } = row;
       const g = gmap[Number(db_id) + '|' + ts_name] || null;
       return {
         database_id: Number(db_id),

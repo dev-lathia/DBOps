@@ -9,7 +9,7 @@ import { envScoped, runWriteAndWait } from './agentBus.js';
 import { runRead } from './reads.js';
 import { readLive } from './live.js';
 import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
-import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // Abandoned Add-Server cleanup: a "start Add Server" creates a PENDING reg_servers row + an
@@ -28,8 +28,8 @@ export async function sweepAbandonedSetups() {
     if (ids.length === 0) return 0;
     // child -> parent, in one transaction
     for (const id of ids) {
-      await conn.execute(AGT_SQL.SWEEP_ABANDONED_SETUPS_DELETE_ENROLLMENT_TOKENS, { s: id });
-      await conn.execute(AGT_SQL.SWEEP_ABANDONED_SETUPS_DELETE_CREDENTIALS, { s: id });
+      await agtRepo.deleteTokensForServer(conn, id);   // D3c3
+      await agtRepo.deleteCredentialsForServer(conn, id);
       await conn.execute(REG_SQL.SWEEP_ABANDONED_SETUPS_DELETE_SERVERS, { s: id });
     }
     await conn.commit();

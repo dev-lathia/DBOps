@@ -5,7 +5,7 @@ import { httpErr } from '../lib/util.js';
 import { COLLECTOR_DEFS, DSN_RE, SCHED_CACHE_MS, SID_RE } from '../config/constants.js';
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
-import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 
 export let schedCache = { at: 0, rows: null };
 export function invalidateAgentConfig() { schedCache = { at: 0, rows: null }; cfgCache.clear(); }
@@ -53,9 +53,7 @@ export async function listCollectors() {
       const thr = 3 * cur.interval + 30;                  // "reporting" = heard from within 3 intervals
       let last = null, total = 0, fresh = 0;
       try {
-        const r = await conn.execute(
-          CUR_SQL.selectCollectorFreshness(tbl, thr));   // D3c2
-        last = r.rows[0][0] ? new Date(r.rows[0][0]).toISOString() : null; total = Number(r.rows[0][1]); fresh = Number(r.rows[0][2]);
+        ({ last, total, fresh } = await curRepo.collectorFreshness(conn, tbl, thr));   // D3c3
       } catch (_) {}
       out.push({ key, label: def.label, description: def.desc, interval_seconds: cur.interval, enabled: def.lockedOn ? true : cur.enabled,
                  locked_on: !!def.lockedOn, min_seconds: def.min, max_seconds: def.max, last_run: last, reporting: fresh, total, updated_at: cur.updated_at, updated_by: cur.updated_by });

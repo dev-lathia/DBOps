@@ -5,9 +5,9 @@ import { badPayload, clip, isDbPct, isNum, isPct, round1, safeHexEqual, sha256he
 import { ACCT_TS_RE, DBOPS_ACCT_RE, DOWNISH } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { recordAgentHost } from './install.js';
-import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
-import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
@@ -42,16 +42,12 @@ export async function ingestTelemetry(p) {
   const conn = await (await getPool()).getConnection();
   try {
     // 1. authenticate: the ACTIVE credential row for this server
-    const c = await conn.execute(
-      AGT_SQL.AUTHENTICATE_AGENT_SELECT_CREDENTIALS,
-      { sid: sid }
-    );
-    const credRow = c.rows[0];
-    if (!credRow || !safeHexEqual(credRow[2], credHash))
+    const cred = await agtRepo.activeCredential(conn, sid);   // D3c3
+    if (!cred || !safeHexEqual(cred.hash, credHash))
       throw Object.assign(new Error('unauthorized'), { status: 401 });
 
     // 2. HARD identity binding: authenticated row's server_id must equal the claimed server_id
-    if (Number(credRow[1]) !== sid)
+    if (Number(cred.serverId) !== sid)
       throw Object.assign(new Error('unauthorized'), { status: 401 });
 
     // 3. defense in depth: server_id must be a real REG_SERVERS row
@@ -77,11 +73,8 @@ export async function ingestTelemetry(p) {
     //     placeholder is reused across the branches — they reference src.<col> instead).
     const du01 = disk_u01_pct != null ? disk_u01_pct : null;
     const status = deriveStatus({ cpu_pct, mem_used_pct, disk_root_pct, disk_u01_pct });
-    await conn.execute(
-      CUR_SQL.INGEST_TELEMETRY_MERGE_SERVER_STATUS,
-      { sid: sid, st: status, cpu: cpu_pct, mem: mem_used_pct, megb: mem_used_gb, mtgb: mem_total_gb,
-        l1: load_1, l5: load_5, l15: load_15, dr: disk_root_pct, du: du01, up: uptime }
-    );
+    await curRepo.upsertServerStatus(conn, { sid: sid, st: status, cpu: cpu_pct, mem: mem_used_pct, megb: mem_used_gb, mtgb: mem_total_gb,
+      l1: load_1, l5: load_5, l15: load_15, dr: disk_root_pct, du: du01, up: uptime });   // D3c3
 
     // 5b. INSERT one raw point (Layer 1 — append-only)
     await metRepo.insertServerSample(conn, { serverId: sid, cpu: cpu_pct, mem: mem_used_pct, diskRoot: disk_root_pct, diskU01: du01,
@@ -90,22 +83,13 @@ export async function ingestTelemetry(p) {
     // 5b2. every real partition: UPSERT the ones reported, drop the ones that vanished (best effort: needs migration 025)
     if (fsList) {
       try {
-        for (const f of fsList) {
-          await conn.execute(
-            CUR_SQL.INGEST_TELEMETRY_MERGE_FILESYSTEM_STATUS,
-            { sid, mp: f.mount, dev: f.device, ft: f.fstype, sz: f.size_gb, ug: f.used_gb, up: f.pct,
-              dev2: f.device, ft2: f.fstype, sz2: f.size_gb, ug2: f.used_gb, up2: f.pct });
-        }
-        const gone = CUR_SQL.deleteFilesystemsNotReported(sid, fsList);   // D3c2: text + :m0.. binds built in the catalogue
-        await conn.execute(gone.sql, gone.binds);
+        for (const f of fsList) await curRepo.upsertFilesystem(conn, sid, f);   // D3c3
+        await curRepo.deleteFilesystemsNotReported(conn, sid, fsList);
       } catch (e) { if (!/ORA-00942/.test(String(e.message))) console.error('[agent] filesystem upsert:', e.message); }
     }
 
     // 5c. bump heartbeat + reported version
-    await conn.execute(
-      AGT_SQL.INGEST_TELEMETRY_UPDATE_CREDENTIALS,
-      { rv: agent_version != null ? String(agent_version) : null, id: credRow[0] }
-    );
+    await agtRepo.touchHeartbeat(conn, cred.id, agent_version);   // D3c3
 
     // 5d. OFFLINE -> VERIFIED (agent recovered)
     const sv = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS, { sid: sid });
@@ -146,15 +130,11 @@ export async function ingestDbTelemetry(p) {
   const conn = await (await getPool()).getConnection();
   try {
     // 1. authenticate (identical pattern to Phase 1 OS telemetry)
-    const c = await conn.execute(
-      AGT_SQL.AUTHENTICATE_AGENT_SELECT_CREDENTIALS,
-      { sid: sid }
-    );
-    const credRow = c.rows[0];
-    if (!credRow || !safeHexEqual(credRow[2], credHash))
+    const cred = await agtRepo.activeCredential(conn, sid);   // D3c3
+    if (!cred || !safeHexEqual(cred.hash, credHash))
       throw Object.assign(new Error('unauthorized'), { status: 401 });
     // 2. hard identity binding
-    if (Number(credRow[1]) !== sid)
+    if (Number(cred.serverId) !== sid)
       throw Object.assign(new Error('unauthorized'), { status: 401 });
 
     // 3. DB-level identity binding: every database_id must belong to THIS server.
@@ -186,8 +166,7 @@ export async function ingestOneDb(conn, db) {
   // previous state (for the transition log + down_since)
   let prev = null;
   try {
-    const r = await conn.execute(CUR_SQL.INGEST_ONE_DB_SELECT_DB_STATUS, { d: did });
-    prev = r.rows[0] || null;
+    prev = await curRepo.previousDbState(conn, did);   // D3c3
   } catch (_) { /* first ever push */ }
   const downNow = DOWNISH.has(String(istat || '').toUpperCase());
 
@@ -199,25 +178,22 @@ export async function ingestOneDb(conn, db) {
     pc: Array.isArray(db.pdbs) ? db.pdbs.filter((x) => !x.is_seed).length : null, det: detail, down: downNow ? 1 : 0,
   };
   try {
-    await conn.execute(
-      CUR_SQL.INGEST_ONE_DB_MERGE_DB_STATUS, binds);
+    await curRepo.upsertDbStatus(conn, binds);   // D3c3
   } catch (e) {
     if (!/ORA-00904|ORA-00957/.test(String(e.message))) throw e;
     // migration 020 not applied yet: legacy column set
-    await conn.execute(
-      CUR_SQL.INGEST_ONE_DB_MERGE_DB_STATUS_2,
-      { dbid: did, st: dbStatus, istat, om: binds.om, ls: binds.ls, up: binds.up });
+    await curRepo.upsertDbStatusLegacy(conn, { dbid: did, st: dbStatus, istat, om: binds.om, ls: binds.ls, up: binds.up });
   }
 
   // 26c: is Data Guard configured here? A separate, tolerant statement: before migration 037 (column missing) it is skipped, and the main MERGE above is untouched.
   if (db.dg_configured === true || db.dg_configured === false) {
-    try { await conn.execute(CUR_SQL.INGEST_ONE_DB_UPDATE_DB_STATUS, { dg: db.dg_configured ? 1 : 0, d: did }); }
+    try { await curRepo.setDgConfigured(conn, did, db.dg_configured); }
     catch (e) { if (!/ORA-00904/.test(String(e.message))) throw e; }
   }
 
   // status transition log: a row ONLY when the state actually changed (went down, came back, degraded)
   const label = (st, is) => (DOWNISH.has(String(is || '').toUpperCase()) ? String(is).toUpperCase() : st);
-  const toS = label(dbStatus, istat), fromS = prev ? label(prev[0], prev[1]) : null;
+  const toS = label(dbStatus, istat), fromS = prev ? label(prev.status, prev.instance_status) : null;
   if (toS !== fromS) {
     try {
       await metRepo.insertDbTransition(conn, { databaseId: did, from: fromS, to: toS, detail });   // D3c3
@@ -257,11 +233,9 @@ export async function ingestOneDb(conn, db) {
         const nm = String(p.name || '').toUpperCase();
         if (!/^[A-Z][A-Z0-9_$#]{0,127}$/.test(nm.replace(/\$/g, '$'))) continue;
         seen.push(nm);
-        await conn.execute(
-          CUR_SQL.INGEST_ONE_DB_MERGE_PDB_STATUS,
-          { d: did, n: nm, cid: Number.isFinite(Number(p.con_id)) ? Number(p.con_id) : null, om: clip(p.open_mode, 32),
-            rs: clip(p.restricted, 8), os: clip(p.open_since, 24), sz: typeof p.size_gb === 'number' ? p.size_gb : null,
-            rec: clip(p.recovery_status, 16) });
+        await curRepo.upsertPdbStatus(conn, did, { n: nm, cid: Number.isFinite(Number(p.con_id)) ? Number(p.con_id) : null, om: clip(p.open_mode, 32),
+          rs: clip(p.restricted, 8), os: clip(p.open_since, 24), sz: typeof p.size_gb === 'number' ? p.size_gb : null,
+          rec: clip(p.recovery_status, 16) });   // D3c3
         if (!p.is_seed) {
           await conn.execute(
             REG_SQL.INGEST_ONE_DB_INSERT_PDBS,
@@ -275,10 +249,9 @@ export async function ingestOneDb(conn, db) {
       //       by the DOWNISH branch below, so it never reaches here.
       {
         if (seen.length) {
-          const gone = CUR_SQL.deletePdbStatusNotReported(did, seen);   // D3c2
-          await conn.execute(gone.sql, gone.binds);
+          await curRepo.deletePdbStatusNotReported(conn, did, seen);   // D3c3
         } else {
-          await conn.execute(CUR_SQL.INGEST_ONE_DB_DELETE_PDB_STATUS, { d: did });
+          await curRepo.clearPdbStatus(conn, did);
           // also drop any rogue registry PDB rows for this db (a non-CDB must have zero)
           try { await conn.execute(REG_SQL.INGEST_ONE_DB_DELETE_PDBS, { d: did }); }
           catch (e2) { if (!/ORA-00942|ORA-41900/.test(String(e2.message))) throw e2; }
@@ -288,7 +261,7 @@ export async function ingestOneDb(conn, db) {
   } else if (DOWNISH.has(String(istat || '').toUpperCase()) || String(istat || '').toUpperCase() === 'UNKNOWN') {
     // R10: a DOWN or UNKNOWN database must not keep showing a stale (possibly wrong) PDB list — clear it so the UI
     // shows "unknown (down)" instead of last-known PDBs. It repopulates on the next healthy reading.
-    try { await conn.execute(CUR_SQL.INGEST_ONE_DB_DELETE_PDB_STATUS, { d: did }); } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; }
+    try { await curRepo.clearPdbStatus(conn, did); } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; }
   }
 
   // per-tablespace
@@ -305,9 +278,7 @@ export async function ingestOneDb(conn, db) {
     const auto = (ts.autoextend === 'YES' || ts.autoextend === true) ? true
               : (ts.autoextend === 'NO' || ts.autoextend === false) ? false
               : (ts.autoextend === 'MIXED' ? 'MIXED' : null);
-    await conn.execute(
-      CUR_SQL.INGEST_ONE_DB_MERGE_TABLESPACE_STATUS,
-      { dbid: did, tsn: tsName, st: tsStatus, pct: ts.used_pct, umb: usedMb, smb: sizeMb, ae: auto, fgb: freeGb });
+    await curRepo.upsertTablespaceStatus(conn, { dbid: did, tsn: tsName, st: tsStatus, pct: ts.used_pct, umb: usedMb, smb: sizeMb, ae: auto, fgb: freeGb });   // D3c3
     if (ts.used_pct != null) {          // never store a guess in the history the capacity predictions are built from
       await metRepo.insertTablespaceSample(conn, { databaseId: did, name: tsName, usedPct: ts.used_pct, freeGb, totalGb: ts.total_gb != null ? round1(ts.total_gb) : null });   // D3c3
     }
@@ -325,8 +296,7 @@ export async function ingestOneDb(conn, db) {
                 rg: n(rd.groups), rmg: n(rd.min_groups_per_thread), rsm: n(rd.single_member_groups), ui: n(rd.unarchived_inactive),
                 sw: n(rd.switches_24h), ai: n(rd.avg_interval_min), de: n(ar.dest_errors) };
     try {
-      await conn.execute(
-        CUR_SQL.INGEST_ONE_DB_MERGE_ARCH_STATUS, v);
+      await curRepo.upsertArchStatus(conn, v);   // D3c3
       if (v.pct != null || v.al != null) {
         await metRepo.insertArchSample(conn, { databaseId: did, fraPct: v.pct, fraUsedGb: v.used, archLogs: v.al, archGb: v.ag, switches24h: v.sw });   // D3c3
       }
@@ -348,8 +318,7 @@ export async function ingestOneDb(conn, db) {
     const v = { d: did, jobs: n(bk.jobs_90d), dbh: hrs(bk.db_ok_h), fh: hrs(bk.full_ok_h), ih: hrs(bk.incr_ok_h), ah: hrs(bk.arch_ok_h),
                 f7: n(bk.failed_7d), w7: n(bk.warned_7d), run: n(bk.running), lt: clip(last.type, 32), ls: clip(last.status, 40), lh: hrs(last.age_h) };
     try {
-      await conn.execute(
-        CUR_SQL.INGEST_ONE_DB_MERGE_RMAN_STATUS, v);   // D3c2: fixed text, its "hours ago" parts are built in the catalogue
+      await curRepo.upsertRmanStatus(conn, v);   // D3c3 (the statement's "hours ago" parts are built in the catalogue)
       for (const j of (Array.isArray(bk.jobs) ? bk.jobs.slice(0, 50) : [])) {
         if (!j || typeof j !== 'object') continue;
         const key = Number(j.session_key); if (!Number.isInteger(key) || key <= 0) continue;
@@ -382,24 +351,14 @@ export const rmanSeen = new Map();
 export async function currentServer(serverId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      CUR_SQL.CURRENT_SERVER_SELECT_SERVER_STATUS,
-      { sid: Number(serverId) }
-    );
-    if (r.rows.length === 0) return null;
-    const row = r.rows[0];
+    const s = await curRepo.currentServer(conn, serverId);   // D3c3
+    if (!s) return null;
     let filesystems = [];
     try {
-      const f = await conn.execute(
-        CUR_SQL.CURRENT_SERVER_SELECT_FILESYSTEM_STATUS, { sid: Number(serverId) });
-      filesystems = f.rows.map((x) => ({ mount: x[0], device: x[1], fstype: x[2], size_gb: x[3], used_gb: x[4], pct: x[5] }));
+      filesystems = await curRepo.currentServerFilesystems(conn, serverId);
     } catch (_) { /* migration 025 not applied yet — UI falls back to / and /u01 */ }
-    return {
-      server_id: Number(row[0]), status: row[1], cpu_pct: row[2], mem_used_pct: row[3],
-      mem_used_gb: row[4], mem_total_gb: row[5], uptime: row[6],
-      disk_root_pct: row[7], disk_u01_pct: row[8], filesystems,
-      collected_at: row[9] ? new Date(row[9]).toISOString() : null,
-    };
+    const { collected_at, ...head } = s;
+    return { ...head, filesystems, collected_at };
   } finally { conn.release(); }
 }
 export async function saveDbAccounts(conn, did, list) {

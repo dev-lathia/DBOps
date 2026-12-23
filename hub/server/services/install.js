@@ -10,7 +10,7 @@ import { randomSecret, sha256hex, strOrNull } from '../lib/util.js';
 import { DEFAULT_AGENT_HOME, ENVIRONMENTS, INSTALL_TOKEN_TTL_MIN, TIER_MAP } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { authenticateAgent } from './agentBus.js';
-import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // ===========================================================================
@@ -30,10 +30,7 @@ export async function generateInstall(serverId, createdById) {
     const tokenHash = sha256hex(rawToken);                   // store hash only
     const expiresAt = new Date(Date.now() + INSTALL_TOKEN_TTL_MIN * 60 * 1000); // now + INSTALL_TOKEN_TTL_MIN
 
-    await conn.execute(
-      AGT_SQL.GENERATE_INSTALL_INSERT_ENROLLMENT_TOKENS,
-      { sid: serverId, th: tokenHash, cb: createdById, exp: expiresAt }
-    );
+    await agtRepo.insertEnrollmentToken(conn, { serverId, tokenHash, createdBy: createdById, expiresAt });   // D3c3
     await conn.commit();
     return { rawToken, tokenHash, expiresAt };               // rawToken shown exactly once here
   } catch (e) { await conn.rollback(); throw e; }
@@ -56,38 +53,18 @@ export async function enroll(p) {
     throw Object.assign(new Error('enrollment failed'), { status: 401 }); // generic
   const tokenHash = sha256hex(bootstrapToken);
   const conn = await (await getPool()).getConnection();
-  let tokenRow = null;
+  let tokenId = null;
   try {
-    const t = await conn.execute(
-      AGT_SQL.ENROLL_SELECT_ENROLLMENT_TOKENS,
-      { sid: serverId, th: tokenHash }
-    );
-    tokenRow = t.rows[0];
-    if (!tokenRow) throw Object.assign(new Error('enrollment failed'), { status: 401 }); // generic
+    tokenId = await agtRepo.usableTokenId(conn, serverId, tokenHash);   // D3c3
+    if (tokenId == null) throw Object.assign(new Error('enrollment failed'), { status: 401 }); // generic
 
     // issue a long-lived credential; AGT_CREDENTIALS.UNIQUE(server_id) -> one row per server
     const rawCred = randomSecret(32);
     const credHash = sha256hex(rawCred);
-    const existing = await conn.execute(
-      AGT_SQL.ENROLL_SELECT_CREDENTIALS, { sid: serverId }
-    );
-    if (existing.rows.length) {
-      await conn.execute(
-        AGT_SQL.ENROLL_UPDATE_CREDENTIALS,
-        { ch: credHash, sid: serverId }
-      );
-    } else {
-      await conn.execute(
-        AGT_SQL.ENROLL_INSERT_CREDENTIALS,
-        { sid: serverId, ch: credHash }
-      );
-    }
+    await agtRepo.issueCredential(conn, serverId, credHash);
 
     // burn the bootstrap token (single-use), same transaction
-    await conn.execute(
-      AGT_SQL.ENROLL_UPDATE_ENROLLMENT_TOKENS,
-      { id: tokenRow[0] }
-    );
+    await agtRepo.burnToken(conn, tokenId);
 
     // mark the server VERIFIED on first successful enrollment
     const sv = await conn.execute(
@@ -111,9 +88,9 @@ export async function enroll(p) {
   } catch (e) {
     await conn.rollback();
     // If we found the token, burn it even on a later error (never leave a usable token).
-    if (tokenRow) {
+    if (tokenId != null) {
       try {
-        await conn.execute(AGT_SQL.ENROLL_UPDATE_ENROLLMENT_TOKENS, { id: tokenRow[0] });
+        await agtRepo.burnToken(conn, tokenId);
         await conn.commit();
       } catch (_) { /* best effort */ }
     }
@@ -174,10 +151,7 @@ export async function checkBootstrapToken(serverId, token) {
   if (!Number.isInteger(sid) || sid <= 0 || !token) return false;
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      AGT_SQL.CHECK_BOOTSTRAP_TOKEN_SELECT_ENROLLMENT_TOKENS,
-      { sid, th: sha256hex(token) });
-    return Number(r.rows[0][0]) > 0;
+    return await agtRepo.hasUsableToken(conn, sid, sha256hex(token));   // D3c3
   } finally { conn.release(); }
 }
 // The agent is the only source of a server's hostname / ip / os / install path / tier.
@@ -251,7 +225,7 @@ export async function regenerateInstall(serverId, userId) {
   const conn = await (await getPool()).getConnection();
   try {
     // an older, still-unused link must stop working the moment a new one is issued
-    await conn.execute(AGT_SQL.REGENERATE_INSTALL_UPDATE_ENROLLMENT_TOKENS, { s: sid });
+    await agtRepo.burnOpenTokens(conn, sid);   // D3c3
     await conn.commit();
   } finally { conn.release(); }
   return generateInstall(sid, userId);
@@ -260,11 +234,11 @@ export async function revokeCredential(serverId) {
   const sid = Number(serverId);
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(AGT_SQL.REVOKE_CREDENTIAL_UPDATE_CREDENTIALS, { s: sid });
-    await conn.execute(AGT_SQL.REGENERATE_INSTALL_UPDATE_ENROLLMENT_TOKENS, { s: sid });
+    const revoked = await agtRepo.revokeActiveCredential(conn, sid);   // D3c3
+    await agtRepo.burnOpenTokens(conn, sid);
     await conn.execute(REG_SQL.REVOKE_CREDENTIAL_UPDATE_SERVERS, { s: sid });
     await conn.commit();
-    return { revoked: r.rowsAffected || 0 };
+    return { revoked };
   } catch (e) { await conn.rollback(); throw e; }
   finally { conn.release(); }
 }

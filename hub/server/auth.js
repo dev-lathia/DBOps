@@ -5,7 +5,7 @@
 import oracledb from 'oracledb';
 import crypto from 'node:crypto';
 import { wouldRemoveLastAdmin } from './adminguard.js';
-import * as CUR_SQL from './db/sql/cur.js';   // D3c: SQL catalogue
+import * as curRepo from './db/repositories/cur.js';   // D3c3: repository
 import * as REG_SQL from './db/sql/reg.js';   // D3c: SQL catalogue
 import * as SEC_SQL from './db/sql/sec.js';   // D3c: SQL catalogue
 
@@ -515,20 +515,12 @@ async function addPdb({ databaseId, pdbName }) {
 async function listCurServer(serverId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const cols = ['server_id','hostname','os','cpu_pct','mem_used_pct','mem_used_gb','mem_total_gb',
-                  'load_avg_1m','load_avg_5m','load_avg_15m','disk_root_pct','disk_u01_pct','uptime','status','collected_at'];
-    const r = await conn.execute(
-      CUR_SQL.LIST_CUR_SERVER_SELECT_SERVER_STATUS,
-      [Number(serverId)]);
-    const row = r.rows[0];
-    if (!row) return null;
-    const o = {}; cols.forEach((c,i)=>o[c]=row[i]);
+    const o = await curRepo.serverStatus(conn, serverId);   // D3c3
+    if (!o) return null;
     // batch 18: every real partition from CUR_FILESYSTEM_STATUS (older agents send none)
     let filesystems = [];
     try {
-      const f = await conn.execute(
-        CUR_SQL.LIST_CUR_SERVER_SELECT_FILESYSTEM_STATUS, [Number(serverId)]);
-      filesystems = f.rows.map((x) => ({ mount: x[0], device: x[1], fstype: x[2], size_gb: x[3], used_gb: x[4], pct: x[5] }));
+      filesystems = await curRepo.serverFilesystems(conn, serverId);
     } catch (_) { /* migration 025 not applied yet */ }
     o.filesystems = filesystems;
     return o;
@@ -537,24 +529,13 @@ async function listCurServer(serverId) {
 async function listCurDb(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const base = CUR_SQL.CUR_DB_BASE_COLS;   // D3c2: the column lists live in the catalogue
-    const ext = CUR_SQL.CUR_DB_EXT_COLS;
-    let row, cols;
-    try {   // batch 12 columns (migration 020)
-      cols = [...base, ...ext, 'collected_at'];
-      row = (await conn.execute(
-        CUR_SQL.selectCurDb(base, ext), [Number(dbId)])).rows[0];
-    } catch (_) {
-      cols = [...base, 'collected_at'];
-      row = (await conn.execute(
-        CUR_SQL.selectCurDbBase(base), [Number(dbId)])).rows[0];
-    }
-    if (!row) return null;
-    const o = {}; cols.forEach((c, i) => { o[c] = row[i]; });
+    let o;   // D3c3: reads and column mapping in db/repositories/cur.js; the schema fallback stays here
+    try { o = await curRepo.dbStatusFull(conn, dbId); }   // batch 12 columns (migration 020)
+    catch (_) { o = await curRepo.dbStatusBase(conn, dbId); }
+    if (!o) return null;
     if (o.is_cdb != null) o.is_cdb = Number(o.is_cdb) === 1;
     try {   // 26c (migration 037): null = unknown (column missing / never reported) -> the UI keeps the Data Guard tab
-      const g = await conn.execute(CUR_SQL.LIST_CUR_DB_SELECT_DB_STATUS, [Number(dbId)]);
-      o.dg_configured = g.rows[0] && g.rows[0][0] != null ? Number(g.rows[0][0]) === 1 : null;
+      o.dg_configured = await curRepo.dbDgConfigured(conn, dbId);
     } catch (_) { o.dg_configured = null; }
     return o;
   } finally { conn.release(); }
@@ -563,10 +544,7 @@ async function listCurDb(dbId) {
 async function listCurPdbs(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      CUR_SQL.LIST_CUR_PDBS_SELECT_PDB_STATUS, [Number(dbId)]);
-    return r.rows.map((x) => ({ name: x[0], con_id: x[1], open_mode: x[2], restricted: x[3], open_since: x[4], size_gb: x[5],
-                                recovery_status: x[6], collected_at: x[7], registered_id: x[8] == null ? null : Number(x[8]), is_seed: x[0] === 'PDB$SEED' }));
+    return await curRepo.pdbStatus(conn, dbId);   // D3c3
   } catch (e) { if (/ORA-00942/.test(String(e.message))) return []; throw e; }
   finally { conn.release(); }
 }
@@ -591,22 +569,13 @@ async function sweepExpiredInvites() {
 async function listCurTablespaces(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const cols = ['db_id','ts_name','ts_type','size_mb','used_mb','used_pct','autoextensible','free_gb','status','collected_at'];
-    const r = await conn.execute(
-      CUR_SQL.LIST_CUR_TABLESPACES_SELECT_TABLESPACE_STATUS,
-      [Number(dbId)]);
-    return r.rows.map(row => { const o={}; cols.forEach((c,i)=>o[c]=row[i]); return o; });
+    return await curRepo.tablespaces(conn, dbId);   // D3c3
   } finally { conn.release(); }
 }
 async function listCurSessions(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const cols = ['db_id','total_sessions','active_sessions','inactive_sessions','status','collected_at'];
-    const r = await conn.execute(
-      CUR_SQL.LIST_CUR_SESSIONS_SELECT_SESSION_STATUS,
-      [Number(dbId)]);
-    const row = r.rows[0]; if (!row) return null;
-    const o = {}; cols.forEach((c,i)=>o[c]=row[i]); return o;
+    return await curRepo.sessions(conn, dbId);   // D3c3
   } finally { conn.release(); }
 }
 
@@ -617,20 +586,11 @@ async function collectorsStatus() {
   const conn = await (await getPool()).getConnection();
   const out = {};
   try {
-    const q = (t, idcol, idval) => conn.execute(
-      CUR_SQL.selectLatestCollected(t, idcol, idval));   // D3c2
-    // Server (OS) telemetry
-    let r = await q('cur_server_status', 'server_id', 1);
-    out.server = { last: r.rows[0][0] || null, at: r.rows[0][1] ? new Date(r.rows[0][1]).toISOString() : null };
-    // DB telemetry
-    r = await q('cur_db_status', 'db_id', 1);
-    out.db = { last: r.rows[0][0] || null, at: r.rows[0][1] ? new Date(r.rows[0][1]).toISOString() : null };
-    // Tablespace telemetry
-    r = await q('cur_tablespace_status', 'db_id', 1);
-    out.tablespace = { last: r.rows[0][0] || null, at: r.rows[0][1] ? new Date(r.rows[0][1]).toISOString() : null };
-    // Session telemetry
-    r = await q('cur_session_status', 'db_id', 1);
-    out.session = { last: r.rows[0][0] || null, at: r.rows[0][1] ? new Date(r.rows[0][1]).toISOString() : null };
+    // D3c3: latest collected_at per CUR_ table (db/repositories/cur.js)
+    out.server = await curRepo.latestCollected(conn, 'cur_server_status', 'server_id', 1);       // Server (OS) telemetry
+    out.db = await curRepo.latestCollected(conn, 'cur_db_status', 'db_id', 1);                  // DB telemetry
+    out.tablespace = await curRepo.latestCollected(conn, 'cur_tablespace_status', 'db_id', 1);  // Tablespace telemetry
+    out.session = await curRepo.latestCollected(conn, 'cur_session_status', 'db_id', 1);        // Session telemetry
     // Data Guard + Backups: not collected yet (no CUR_ tables) -> null
     out.dataguard = { last: null, at: null, status: 'not_collected' };
     out.backup = { last: null, at: null, status: 'not_collected' };

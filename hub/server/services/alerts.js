@@ -7,7 +7,7 @@ import { evaluateAlertLifecycle, getAlertThresholds, resolvedAlerts, withLifecyc
 import { loadSchedule } from './collectorsConfig.js';
 import { listRecentJobs } from './agentBus.js';
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
-import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 import * as SEC_SQL from '../db/sql/sec.js';   // D3c: SQL catalogue
@@ -47,16 +47,14 @@ export async function evaluateLive(conn, t) {
     if (age != null && age > Math.max(60, t.stale_factor * dbIv))
       alerts.push({ ...base, key: 'stale:db:' + Number(id), sev: 'warn', kind: 'stale', msg: `Database telemetry is ${Math.round(age / 60)} min old (collector stopped or agent offline)`, since: null });
   }
-  const tss = (await conn.execute(
-    CUR_SQL.BUILD_ALERTS_SELECT_TABLESPACE_STATUS, { w: t.ts_warn_pct })).rows;
+  const tss = await curRepo.alertTablespaces(conn, t.ts_warn_pct);   // D3c3
   evaluated.add('tablespace');
-  for (const [id, name, env, host, ts, pct] of tss)
+  for (const { db_id: id, name, env, host, ts, pct } of tss)
     alerts.push({ source: name, host, env, db_id: Number(id), key: 'tablespace:db:' + Number(id) + ':' + ts, sev: pct >= t.ts_crit_pct ? 'crit' : 'warn', kind: 'tablespace', msg: `Tablespace ${ts} is ${Math.round(pct * 10) / 10}% full`, since: null });
   try {   // archivelog / FRA / redo health (batch 21, migration 029) — FRA thresholds fra_warn_pct / fra_crit_pct (Batch 54)
-    const ar = (await conn.execute(
-      CUR_SQL.BUILD_ALERTS_SELECT_ARCH_STATUS)).rows;
+    const ar = await curRepo.alertArchStatus(conn);   // D3c3
     evaluated.add('arch');
-    for (const [id, name, env, host, arch, pct, used, lim, ui, de, ai, sw, role] of ar) {
+    for (const { db_id: id, name, env, host, archiving: arch, fra_pct: pct, fra_used_gb: used, fra_limit_gb: lim, unarchived_inactive: ui, dest_errors: de, avg_interval_min: ai, switches_24h: sw, role } of ar) {
       const base = { source: name, host, env, db_id: Number(id), since: null }; const k = (kind) => kind + ':db:' + Number(id);
       if (pct != null && pct >= t.fra_warn_pct)
         alerts.push({ ...base, key: k('fra'), sev: pct >= t.fra_crit_pct ? 'crit' : 'warn', kind: 'fra', msg: `Fast Recovery Area is ${Math.round(pct * 10) / 10}% full (${used} of ${lim} GB) — archiving stalls when it fills` });
@@ -71,10 +69,9 @@ export async function evaluateLive(conn, t) {
     }
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 029 not applied yet */ }
   try {   // RMAN backup health (batch 22, migration 030). Ages are computed in SQL (no client/DB time-zone guess).
-    const rr = (await conn.execute(
-      CUR_SQL.BUILD_ALERTS_SELECT_RMAN_STATUS)).rows;
+    const rr = await curRepo.alertRmanStatus(conn);   // D3c3
     evaluated.add('backup');
-    for (const [id, name, env, host, jobs, dbAge, archAge, lastType, lastStatus, lastAge, role] of rr) {
+    for (const { db_id: id, name, env, host, jobs_90d: jobs, db_age_h: dbAge, arch_age_h: archAge, last_type: lastType, last_status: lastStatus, last_age_h: lastAge, role } of rr) {
       const base = { source: name, host, env, db_id: Number(id), since: null }; const k = (kind) => kind + ':db:' + Number(id);
       const primaryish = !role || /^PRIMARY$/i.test(role);
       if (/^FAILED|^COMPLETED WITH ERRORS$/.test(lastStatus || '') && lastAge != null && lastAge <= t.backup_fail_window_h)
@@ -159,8 +156,7 @@ export async function fleetOverview() {
       REG_SQL.FLEET_OVERVIEW_SELECT_SERVERS)).rows
       .map((r) => ({ id: Number(r[0]), hostname: r[1], env: r[2], os: r[3], agent: r[4], status: r[5], cpu: r[6], mem: r[7], disk_root: r[8], disk_u01: r[9], uptime: r[10] }));
     try {   // fullest real partition per server (batch 18) — the Servers list shows the worst disk, not just / and /u01
-      const fm = await conn.execute(CUR_SQL.FLEET_OVERVIEW_SELECT_FILESYSTEM_STATUS);
-      const mx = new Map(fm.rows.map((r) => [Number(r[0]), r[1]]));
+      const mx = await curRepo.fullestFilesystemByServer(conn);   // D3c3
       servers.forEach((x) => { x.disk_max = mx.has(x.id) ? mx.get(x.id) : null; });
     } catch (_) { /* migration 025 not applied yet */ }
     let databases;
@@ -177,11 +173,9 @@ export async function fleetOverview() {
     // ONE source for PDBs: CUR_PDB_STATUS (filled by the agent's sysdba discovery). The tree, counts, headers and
     // the PDBs tab all read this same list; REG_PDBS is only the id/anchor created from it.
     try {
-      const pr = (await conn.execute(
-        CUR_SQL.FLEET_OVERVIEW_SELECT_PDB_STATUS)).rows;
-      for (const r of pr) {
-        const d = databases.find((x) => x.id === Number(r[0])); if (!d) continue;
-        (d.pdb_list = d.pdb_list || []).push({ name: r[1], open_mode: r[2], restricted: r[3], size_gb: r[4], registered_id: r[5] == null ? null : Number(r[5]) });
+      for (const p of await curRepo.fleetPdbs(conn)) {   // D3c3
+        const d = databases.find((x) => x.id === p.db_id); if (!d) continue;
+        (d.pdb_list = d.pdb_list || []).push({ name: p.name, open_mode: p.open_mode, restricted: p.restricted, size_gb: p.size_gb, registered_id: p.registered_id });
       }
     } catch (_) { /* migration 020 not applied */ }
     try {   // access type (migration 023); absent = every database is reached through an agent
@@ -190,9 +184,7 @@ export async function fleetOverview() {
       for (const d of databases) d.db_type = m[d.id] || 'LOCAL';
     } catch (_) { for (const d of databases) d.db_type = 'LOCAL'; }
     for (const d of databases) if (d.cdb === true && d.pdbs != null && !d.pdb_list) d.pdb_list = [];   // discovered, none present
-    const topTs = (await conn.execute(
-      CUR_SQL.FLEET_OVERVIEW_SELECT_TABLESPACE_STATUS)).rows
-      .map((r) => ({ db_id: Number(r[0]), db: r[1], ts: r[2], used_pct: r[3], size_mb: r[4], used_mb: r[5], free_gb: r[6] }));
+    const topTs = await curRepo.fleetTopTablespaces(conn);   // D3c3
     const dbCount = {}, srvCount = {};
     for (const d of databases) { const k = DOWNISH.has(String(d.instance_status || '').toUpperCase()) ? 'down' : String(d.status || 'unknown').toLowerCase(); dbCount[k] = (dbCount[k] || 0) + 1; }
     for (const x of servers) { const k = x.agent === 'OFFLINE' ? 'offline' : String(x.status || 'unknown').toLowerCase(); srvCount[k] = (srvCount[k] || 0) + 1; }

@@ -9,9 +9,9 @@ import { DB_AWARE_ACTIONS, DSN_RE, JOB_TIMEOUT_S, OFFLINE_AFTER_S, PENDING_TTL_S
 import { emitNotification } from './notifications.js';
 import { agentConfig, loadSchedule } from './collectorsConfig.js';
 import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
-import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
-import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 
 // Shared credential-auth helper (Phase 1/2 pattern). Returns { conn, serverId } or
 // throws with .status (401/400). Caller owns the connection (release in finally).
@@ -25,12 +25,10 @@ export async function authenticateAgent(credential, rawSid) {
   const credHash = sha256hex(credential);
   const conn = await (await getPool()).getConnection();
   try {
-    const c = await conn.execute(
-      AGT_SQL.AUTHENTICATE_AGENT_SELECT_CREDENTIALS, { sid: sid });
-    const credRow = c.rows[0];
-    if (!credRow || !safeHexEqual(credRow[2], credHash))
+    const cred = await agtRepo.activeCredential(conn, sid);   // D3c3
+    if (!cred || !safeHexEqual(cred.hash, credHash))
       throw Object.assign(new Error('unauthorized'), { status: 401 });
-    if (Number(credRow[1]) !== sid)                     // hard identity binding
+    if (Number(cred.serverId) !== sid)                     // hard identity binding
       throw Object.assign(new Error('unauthorized'), { status: 401 });
     const s = await conn.execute(REG_SQL.AUTHENTICATE_AGENT_SELECT_SERVERS, { sid: sid });
     if (s.rows.length === 0) throw Object.assign(new Error('unknown server'), { status: 400 });
@@ -306,8 +304,7 @@ export async function sweepOffline() {
     const u = await conn.execute(
       REG_SQL.SWEEP_OFFLINE_UPDATE_SERVERS, { secs: OFFLINE_SECS });
     // reflect it in current-state too, so the UI stops showing a stale 'OK'
-    await conn.execute(
-      CUR_SQL.SWEEP_OFFLINE_UPDATE_SERVER_STATUS, { secs: OFFLINE_SECS });
+    await curRepo.markServersOffline(conn, OFFLINE_SECS);   // D3c3
     await conn.commit();
     return u.rowsAffected || 0;
   } finally { conn.release(); }
