@@ -96,6 +96,10 @@ const GLOBAL_STYLE = `
   .env-flash { animation: env-flash 1100ms var(--ease-out); }
   @keyframes diamond-glow { 0%, 100% { box-shadow: 0 0 0 2px var(--glow-soft), 0 0 8px 1px var(--glow); } 50% { box-shadow: 0 0 0 3px var(--glow-soft), 0 0 14px 3px var(--glow); } }
   .diamond-glow { animation: diamond-glow 2.4s ease-in-out infinite; }
+  @keyframes breathe-ring { 0%, 100% { box-shadow: 0 0 0 0 var(--c-signal-a); } 50% { box-shadow: 0 0 0 5px var(--c-signal-a); } }
+  .breathe-ring { animation: breathe-ring 2.6s ease-in-out infinite; }
+  @keyframes log-in { from { opacity: 0; transform: translateX(-6px); background-color: rgba(184,242,74,0.10); } to { opacity: 1; transform: none; } }
+  .log-in { animation: log-in 700ms var(--ease-out); }
   .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; } }
   .tbl-scroll { max-height: 460px; overflow: auto; }
@@ -4028,6 +4032,7 @@ function AlertLive({ c, read, rules, dbRole }) {
   const [running, setRunning] = useState(false); const [lines, setLines] = useState([]); const [meta, setMeta] = useState(null); const [err, setErr] = useState('');
   const [f, setF] = useState({ errors: false, hideIgnored: false, q: '', pdb: '' }); const [auto, setAuto] = useState(true); const [note, setNote] = useState('');
   const pos = useRef(null); const busy = useRef(false); const fails = useRef(0); const startedAt = useRef(0); const seq = useRef(0); const pane = useRef(null);
+  const firstEnd = useRef(Infinity); const seenLen = useRef(0); const [unseen, setUnseen] = useState(0);
   const matcher = useMemo(() => alertIgnoreMatcher(rules, dbRole), [rules, dbRole]);
   const poll = useCallback(async () => {
     if (busy.current) return; busy.current = true;
@@ -4037,6 +4042,7 @@ function AlertLive({ c, read, rules, dbRole }) {
       fails.current = 0; setErr(''); pos.current = d.pos; setMeta({ file: d.file, path: d.path, size: d.size, role: d.role, status: d.status, age_s: d.age_s, at: new Date() });
       const add = []; if (d.rotated) add.push({ k: ++seq.current, sys: 'the alert log was rotated — continuing from the new file' }); if (d.gap && pos.current != null && d.lines.length) add.push({ k: ++seq.current, sys: 'a lot was written at once — older lines were skipped' });
       for (const l of d.lines) add.push({ k: ++seq.current, t: l.t, c: l.c, p: l.p });
+      if (firstEnd.current === Infinity) firstEnd.current = seq.current;      // the initial 64 KB arrives still; only lines after it slide in
       if (add.length) setLines((cur) => { const n = cur.concat(add); return n.length > LIVE_MAX_LINES ? n.slice(n.length - LIVE_MAX_LINES) : n; });
     } catch (e) { fails.current += 1; setErr(e.message); if (fails.current >= 3) { setRunning(false); setNote('Stopped after 3 failed reads.'); } }
     busy.current = false;
@@ -4048,6 +4054,9 @@ function AlertLive({ c, read, rules, dbRole }) {
     return () => clearInterval(t);
   }, [running, poll]);
   useEffect(() => { if (auto && pane.current) pane.current.scrollTop = pane.current.scrollHeight; }, [lines, auto]);
+  // follow: scrolling up pauses following and counts what arrives meanwhile; back at the bottom resumes
+  useEffect(() => { const grown = Math.max(0, lines.length - seenLen.current); seenLen.current = lines.length; if (auto) setUnseen(0); else if (grown) setUnseen((u) => u + grown); }, [lines, auto]);
+  const onPaneScroll = () => { const el = pane.current; if (!el) return; const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 28; if (!atBottom && auto) setAuto(false); else if (atBottom && !auto) setAuto(true); };
   const marked = useMemo(() => lines.map((l) => (l.sys ? l : { ...l, ign: lineHasError(l) ? matcher(l.t) : null })), [lines, matcher]);
   const q = f.q.trim().toLowerCase();
   const baseShown = marked.filter((l) => l.sys || ((!f.errors || (lineHasError(l) && !l.ign)) && (!f.hideIgnored || !l.ign) && (!f.pdb || l.p === f.pdb) && (!q || l.t.toLowerCase().includes(q))));
@@ -4059,7 +4068,7 @@ function AlertLive({ c, read, rules, dbRole }) {
   const sel = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
   return (
     <div className="flex flex-col gap-3">
-      <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.1), border: `1px solid ${hexToRgba(c.warn, 0.35)}`, color: c.textPrimary }}><b style={{ color: c.warn }}>LIVE</b> — the raw alert log, <b>not de-noised</b>. Lines your ignore list would skip are dimmed and tagged; the Historical view is the logged record.</div>
+      <div className="text-xs px-3 py-2 rounded-lg" style={{ backgroundColor: hexToRgba(c.info, 0.08), border: `1px solid ${hexToRgba(c.info, 0.3)}`, color: c.textPrimary }}><b style={{ color: c.info }}>LIVE</b> — the raw alert log, <b>not de-noised</b>. Lines your ignore list would skip are dimmed and tagged; the Historical view is the logged record.</div>
       <SectionCard c={c}>
         <div className="p-3 flex items-center gap-2 flex-wrap">
           <button onClick={() => setRunning(!running)} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: running ? hexToRgba(c.crit, 0.16) : c.signal, color: running ? c.crit : c.onSignal }}>{running ? 'Pause' : (lines.length ? 'Resume' : 'Start')}</button>
@@ -4077,11 +4086,24 @@ function AlertLive({ c, read, rules, dbRole }) {
         </div>
       </SectionCard>
       {err && <LiveErr c={c} msg={err} />}{note && <p className="text-xs" style={{ color: c.warn }}>{note}</p>}
-      <div ref={pane} role="log" aria-label="Alert log lines" className="mono text-[11.5px] rounded-md p-3" style={{ backgroundColor: c.void, border: `1px solid ${c.hairline}`, height: 460, overflow: 'auto', lineHeight: 1.5 }}>
-        {shown.length === 0 ? <span style={{ color: c.textTertiary }}>{lines.length ? 'No lines match the filters.' : 'Nothing yet.'}</span> : shown.map((l) => l.sys ? (
-          <div key={l.k} style={{ color: c.warn }}>— {l.sys} —</div>
-        ) : (
-          <div key={l.k} style={{ color: l.ign ? c.textTertiary : lineHasError(l) ? c.crit : ALERT_TS_RE.test(l.t) ? c.textTertiary : c.textSecondary, opacity: l.ign ? 0.7 : 1, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{l.t}{l.ign && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: hexToRgba(c.warn, 0.14), color: c.warn }}>ignored · {l.ign.code}</span>}</div>))}
+      <div className="relative rounded-xl overflow-hidden" style={{ backgroundColor: CON.bg, border: `1px solid ${c.mode === 'light' ? '#1C2127' : c.hairline}`, boxShadow: c.mode === 'light' ? '0 12px 32px -16px rgba(0,0,0,0.45)' : 'none' }}>
+        <div className="flex items-center gap-3 px-4 h-10 text-[11px]" style={{ backgroundColor: CON.bar, borderBottom: `1px solid ${CON.hair}`, color: CON.dim }}>
+          <span className="inline-flex items-center gap-1.5 font-semibold tracking-wider" style={{ color: running ? CON.lime : CON.dim }}><span className={running ? 'breathe' : ''} style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: running ? CON.lime : CON.gutter }} />{running ? 'LIVE' : lines.length ? 'PAUSED' : 'IDLE'}</span>
+          <span className="mono truncate" style={{ color: CON.ts }}>{meta ? (meta.file || meta.path) : 'alert log'}</span>
+          <span className="ml-auto mono whitespace-nowrap">{lines.length} lines · <span style={{ color: nErr ? CON.err : CON.dim }}>{nErr} errors</span> · {nIgn} ignored</span>
+        </div>
+        <div ref={pane} onScroll={onPaneScroll} role="log" aria-live="polite" aria-label="Alert log lines" className="mono text-[12px] py-2" style={{ height: 500, overflow: 'auto', lineHeight: 1.55, color: CON.text }}>
+          {shown.length === 0 ? <div className="px-4 py-3" style={{ color: CON.dim }}>{lines.length ? 'No lines match the filters.' : running ? 'Waiting for the first lines…' : 'Press Start to stream the alert log.'}</div> : shown.map((l, i) => {
+            if (l.sys) return <div key={l.k} className="px-4 py-1 text-center" style={{ color: CON.warn }}>— {l.sys} —</div>;
+            const err = lineHasError(l) && !l.ign; const ts = ALERT_TS_RE.test(l.t); const anim = l.k > firstEnd.current;
+            return (
+              <div key={l.k} className={'flex gap-3 pr-4' + (anim ? ' log-in' : '')} style={{ backgroundColor: err ? CON.errBg : 'transparent', borderLeft: `2px solid ${err ? CON.err : 'transparent'}`, opacity: l.ign ? 0.55 : 1, marginTop: ts && i ? 6 : 0, paddingTop: ts && i ? 4 : 0, borderTop: ts && i ? `1px solid ${CON.hair}` : 'none' }}>
+                <span className="select-none text-right shrink-0" aria-hidden="true" style={{ width: 46, color: CON.gutter }}>{i + 1}</span>
+                <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', flex: 1, color: l.ign ? CON.dim : err ? '#FFD1D5' : ts ? CON.ts : CON.text }}>{hiCodes(l.t)}{l.ign && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: 'rgba(148,163,184,0.14)', color: CON.dim }}>ignored · {l.ign.code}</span>}</span>
+              </div>);
+          })}
+        </div>
+        {!auto && unseen > 0 && <button onClick={() => { setAuto(true); setUnseen(0); if (pane.current) pane.current.scrollTop = pane.current.scrollHeight; }} className="pop-in focusable absolute left-1/2 -translate-x-1/2 bottom-4 inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 h-8 rounded-full" style={{ backgroundColor: CON.lime, color: '#0B0D10', boxShadow: '0 8px 24px -8px rgba(184,242,74,0.6)' }}><ArrowDown size={13} />{unseen} new line{unseen === 1 ? '' : 's'}</button>}
       </div>
     </div>
   );
@@ -4507,8 +4529,173 @@ const fmtDur = (sec) => { if (sec == null) return '—'; const s = Math.round(Nu
 // max extendable / free extendable / pct used / pct free) plus growth + predicted full date
 // from the capacity rollups when history exists.
 // ===========================================================================
+// ===========================================================================
+// Batch 36 — per-tab design primitives (design doc §13). One sequential scale for magnitude, one categorical set for
+// categories (never status hues), status colours keep their meaning. Motion only on live data.
+// ===========================================================================
+const seqFill = (c, t) => hexToRgba(c.signal, 0.14 + 0.71 * Math.max(0, Math.min(1, Number(t) || 0)));
+const seqInk = (c, t) => ((Number(t) || 0) > 0.5 ? c.onSignal : c.textSecondary);
+const CAT_HUES = (c) => (c.mode === 'light' ? ['#7C3AED', '#0369A1', '#BE185D', '#7C6A48', '#475569', '#4C8A0E'] : ['#B794F6', '#7CC4FA', '#F28FC6', '#CDB892', '#94A3B8', '#B8F24A']);
+const riskTone = (c, pct) => (pct >= 95 ? c.crit : pct >= 85 ? c.warn : null);   // = the alert engine's TS_WARN / TS_CRIT (85 / 95)
+function Donut({ c, parts, size = 140, thick = 14, label, children }) {
+  const r = (size - thick) / 2, C = 2 * Math.PI * r; const tot = parts.reduce((a, p) => a + (Number(p.v) || 0), 0) || 1; let off = 0;
+  return (
+    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={label}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={c.raised} strokeWidth={thick} />
+        {parts.map((p, i) => { const len = (C * (Number(p.v) || 0)) / tot; const el = (
+          <circle key={i} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={p.color} strokeWidth={thick} strokeDasharray={`${Math.max(0, len - (len > 3 ? 2 : 0))} ${C}`} strokeDashoffset={-off}
+            style={{ transition: 'stroke-dasharray 700ms cubic-bezier(.2,.8,.2,1), stroke-dashoffset 700ms cubic-bezier(.2,.8,.2,1)' }}><title>{p.label}</title></circle>); off += len; return el; })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
+    </div>
+  );
+}
+// 24 hourly cells: intensity on the sequential scale; amber when above warnAt (a real threshold, not decoration)
+function HeatStrip({ c, cells, warnAt, unit, emptyText }) {
+  if (!cells || !cells.length) return <p className="p-5 text-xs" style={{ color: c.textTertiary }}>{emptyText}</p>;
+  const max = Math.max(1, ...cells.map((x) => Number(x.v) || 0));
+  const hotN = warnAt == null ? 0 : cells.filter((x) => x.v > warnAt).length;
+  return (
+    <div className="px-4 pt-4 pb-3">
+      <div className="flex gap-[3px]">{cells.map((x, i) => { const t = (Number(x.v) || 0) / max; const hot = warnAt != null && x.v > warnAt; return (
+        <div key={i} className="flex-1 min-w-0 flex flex-col items-center gap-1.5" title={`${x.label}:00 · ${fmtNum(x.v, 0)} ${unit}`}>
+          <div className="w-full rounded-md flex items-end justify-center" style={{ height: 46, backgroundColor: x.v ? (hot ? hexToRgba(c.warn, 0.3 + 0.55 * t) : seqFill(c, t)) : c.raised, boxShadow: hot ? `inset 0 0 0 1px ${hexToRgba(c.warn, 0.7)}` : 'none' }}>
+            {x.v > 0 && <span className="text-[10px] mono pb-1 leading-none" style={{ color: hot ? (c.mode === 'light' ? c.textPrimary : '#1A1200') : seqInk(c, t) }}>{fmtNum(x.v, 0)}</span>}
+          </div>
+          <span className="text-[10px] mono leading-none" style={{ color: c.textTertiary, visibility: i % 3 === 0 ? 'visible' : 'hidden' }}>{x.label}</span>
+        </div>); })}</div>
+      {warnAt != null && <p className="text-[11px] mt-2.5" style={{ color: hotN ? c.warn : c.textTertiary }}>{hotN ? `${hotN} hour${hotN === 1 ? '' : 's'} above ${warnAt} ${unit} per hour` : `Every hour at or below ${warnAt} ${unit} — amber marks an hour above that.`}</p>}
+    </div>
+  );
+}
+const hourCells = (rows, field) => (rows || []).map((r) => ({ label: String(r.hour).slice(11, 13), v: Number(r[field]) || 0 }));
+
+// ---- Tablespaces: "fuel gauge" — used on the sequential scale, allocated-but-free lighter, autoextend headroom hatched, 85/95 ticks ----
+function TsGauge({ c, t }) {
+  const max = Math.max(Number(t.max_extendable_gb) || 0, Number(t.allocated_gb) || 0) || 1;
+  const usedP = Math.min(100, ((Number(t.used_gb) || 0) / max) * 100), allocP = Math.min(100, ((Number(t.allocated_gb) || 0) / max) * 100);
+  const risk = t.pct_used_of_max != null ? t.pct_used_of_max : t.pct_used; const tone = riskTone(c, Number(risk) || 0);
+  return (
+    <div className="relative h-2.5 rounded-full overflow-hidden" title={`${fmtNum(t.used_gb, 2)} GB used · ${fmtNum(t.allocated_gb, 2)} GB allocated · can grow to ${fmtNum(max, 2)} GB`}
+      style={{ backgroundColor: c.raised, backgroundImage: `repeating-linear-gradient(135deg, ${hexToRgba(c.textTertiary, 0.14)} 0 3px, transparent 3px 7px)` }}>
+      <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: allocP + '%', backgroundColor: c.hairline }} />
+      <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: usedP + '%', backgroundColor: tone || seqFill(c, 0.35 + 0.5 * Math.min(1, (Number(risk) || 0) / 85)), transition: 'width 700ms cubic-bezier(.2,.8,.2,1)' }} />
+      {[85, 95].map((p) => <span key={p} className="absolute inset-y-0" style={{ left: p + '%', width: 1.5, backgroundColor: hexToRgba(p === 95 ? c.crit : c.warn, 0.75) }} />)}
+    </div>
+  );
+}
+function TsFiles({ c, t }) {
+  return (t.datafiles || []).length ? (
+    <table className="w-full text-xs"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>
+      {['File #', 'Path', 'Size GB', 'Max GB', 'Free GB', 'Autoextend', 'Next (MB)', 'Status'].map((h, i) => <th key={h} className={'font-normal py-1 ' + (i >= 2 && i <= 4 || i === 6 ? 'text-right' : 'text-left')}>{h}</th>)}
+    </tr></thead><tbody>{t.datafiles.map((f) => (
+      <tr key={f.file_id} style={{ borderTop: `1px solid ${c.hairline}` }}>
+        <td className="py-1.5 mono" style={{ color: c.textTertiary }}>{f.file_id}</td>
+        <td className="py-1.5 mono" style={{ color: c.textSecondary, wordBreak: 'break-all' }}>{f.path}</td>
+        <td className="py-1.5 text-right mono">{fmtNum(f.size_gb, 2)}</td>
+        <td className="py-1.5 text-right mono" style={{ color: c.textSecondary }}>{fmtNum(f.max_gb, 2)}</td>
+        <td className="py-1.5 text-right mono" style={{ color: c.textSecondary }}>{fmtNum(f.free_gb, 2)}</td>
+        <td className="py-1.5" style={{ color: f.autoextensible ? c.textSecondary : c.warn }}>{f.autoextensible ? 'Yes' : 'No'}</td>
+        <td className="py-1.5 text-right mono" style={{ color: c.textSecondary }}>{fmtNum(f.next_mb, 0)}</td>
+        <td className="py-1.5"><span className="mono">{f.status}</span></td>
+      </tr>))}</tbody></table>
+  ) : <p className="text-xs" style={{ color: c.textTertiary }}>No datafile detail returned.</p>;
+}
+function TsGaugeList({ c, rows, cap, open, toggle, onMap }) {
+  const riskOf = (t) => (t.pct_used_of_max != null ? t.pct_used_of_max : t.pct_used) || 0;
+  const sorted = [...rows].sort((a, b) => riskOf(b) - riskOf(a));
+  if (!sorted.length) return <p className="px-5 py-6 text-center text-xs" style={{ color: c.textTertiary }}>No tablespace matches.</p>;
+  return (
+    <div className="flex flex-col">
+      {sorted.map((t) => { const risk = riskOf(t); const tone = riskTone(c, risk); const cp = cap[t.ts_name.toUpperCase()] || null; const isOpen = open.has(t.ts_name); const full = cp && cp.predicted_full_date;
+        const soon = full ? (new Date(String(full).slice(0, 10)) - Date.now()) / 86400000 : null;
+        return (<div key={t.ts_name} style={{ borderTop: `1px solid ${c.hairline}` }}>
+          <div role="button" tabIndex={0} onClick={() => toggle(t.ts_name)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(t.ts_name); } }} aria-expanded={isOpen}
+            className="focusable row-hover cursor-pointer grid items-center gap-4 px-5 py-3" style={{ gridTemplateColumns: '16px minmax(190px, 1.3fr) minmax(160px, 2fr) 72px minmax(120px, 0.9fr) minmax(110px, auto)' }}>
+            <ChevronRight size={13} className={'chev' + (isOpen ? ' open' : '')} style={{ color: c.textTertiary }} />
+            <div className="min-w-0"><div className="flex items-center gap-1.5 min-w-0"><span className="mono text-[13px] truncate">{t.ts_name}</span>{onMap && <MapButton c={c} onClick={() => onMap(t)} disabled={!REL_IDENT.test(t.ts_name || '')} />}</div>
+              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: c.textTertiary }}><span>{t.kind || t.contents}</span>{t.autoextensible_status && <span>· autoextend {String(t.autoextensible_status).toLowerCase()}</span>}{t.non_extensible_files > 0 && <span style={{ color: c.warn }}>· {t.non_extensible_files} fixed file{t.non_extensible_files === 1 ? '' : 's'}</span>}</div></div>
+            <TsGauge c={c} t={t} />
+            <span className="mono text-[17px] font-medium text-right" style={{ color: tone || c.textPrimary }}>{risk >= 80 && risk < 100 ? Number(risk).toFixed(1) : fmtNum(risk, 0)}%</span>
+            <span className="mono text-xs text-right" style={{ color: c.textSecondary }}>{fmtNum(t.used_gb, 1)} <span style={{ color: c.textTertiary }}>/ {fmtNum(Math.max(Number(t.max_extendable_gb) || 0, Number(t.allocated_gb) || 0), 1)} GB</span></span>
+            <span className="text-right">{full ? <span className="inline-flex text-[11px] mono px-2 py-0.5 rounded-md whitespace-nowrap" title={cp.growth_pct_per_day != null ? `growing ${fmtNum(cp.growth_pct_per_day, 2)}% per day` : ''} style={{ backgroundColor: hexToRgba(soon != null && soon < 30 ? c.crit : soon != null && soon < 90 ? c.warn : c.textTertiary, 0.12), color: soon != null && soon < 30 ? c.crit : soon != null && soon < 90 ? c.warn : c.textSecondary }}>full {fmtDate(String(full).slice(0, 10))}</span> : <span className="text-[11px]" style={{ color: c.textTertiary }}>{cp && cp.growth_pct_per_day != null ? `+${fmtNum(cp.growth_pct_per_day, 2)}%/day` : 'no trend yet'}</span>}</span>
+          </div>
+          <Collapse open={isOpen}><div className="px-6 pb-4 pt-1" style={{ backgroundColor: c.raised }}><TsFiles c={c} t={t} /></div></Collapse>
+        </div>); })}
+    </div>
+  );
+}
+
+// ---- Sessions: a live activity header — counters that tick, active/inactive split, and what active sessions are waiting on ----
+function SessionActivity({ c, sm, active, blocked }) {
+  const ev = {}; for (const a of active || []) { const k = a.event || 'ON CPU'; ev[k] = (ev[k] || 0) + 1; }
+  const top = Object.entries(ev).sort((a, b) => b[1] - a[1]); const hues = CAT_HUES(c);
+  const parts = top.slice(0, 5).map(([k, n], i) => ({ k, n, color: hues[i] })); const rest = top.slice(5).reduce((x, [, n]) => x + n, 0); if (rest) parts.push({ k: 'other', n: rest, color: c.hairline });
+  const tot = Number(sm.total) || 0, act = Number(sm.active) || 0;
+  const counters = [['User sessions', sm.total, null], ['Active', sm.active, 'live'], ['Inactive', sm.inactive, null], ['Background', sm.background, null], ['Blocked', blocked, blocked > 0 ? 'crit' : null]];
+  return (
+    <div className="rounded-xl fade-up" style={{ backgroundColor: c.surface, border: `1px solid ${blocked > 0 ? hexToRgba(c.crit, 0.4) : c.hairline}`, boxShadow: c.shadow }}>
+      <div className="grid grid-cols-5">{counters.map(([l, v, k], i) => (
+        <div key={l} className="px-5 py-4" style={{ borderLeft: i ? `1px solid ${c.hairline}` : 'none' }}>
+          <div className="flex items-center gap-1.5"><span className="eyebrow" style={{ color: c.textTertiary }}>{l}</span>{k === 'live' && <span className="breathe inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.signal }} />}</div>
+          <p className="text-[26px] leading-tight mono font-medium mt-1" style={{ color: k === 'crit' ? c.crit : c.textPrimary }}>{v == null ? '—' : <CountUp value={v} />}</p>
+        </div>))}</div>
+      <div className="grid grid-cols-2 gap-6 px-5 py-4" style={{ borderTop: `1px solid ${c.hairline}` }}>
+        <div>
+          <div className="flex items-center justify-between text-[11px] mb-1.5"><span className="eyebrow" style={{ color: c.textTertiary }}>Active share</span><span className="mono" style={{ color: c.textSecondary }}>{tot ? fmtNum((act / tot) * 100, 0) : 0}% active</span></div>
+          <div className="flex h-2 rounded-full overflow-hidden" style={{ backgroundColor: c.raised }}><span style={{ width: (tot ? (act / tot) * 100 : 0) + '%', backgroundColor: c.signal, transition: 'width 600ms cubic-bezier(.2,.8,.2,1)' }} /></div>
+        </div>
+        <div>
+          <div className="flex items-center justify-between text-[11px] mb-1.5"><span className="eyebrow" style={{ color: c.textTertiary }}>Active sessions are waiting on</span><span className="mono" style={{ color: c.textSecondary }}>{(active || []).length}</span></div>
+          {parts.length ? (<>
+            <div className="flex gap-[2px] h-2 rounded-full overflow-hidden">{parts.map((p) => <span key={p.k} title={`${p.k} · ${p.n}`} style={{ flexGrow: p.n, flexBasis: 0, backgroundColor: p.color }} />)}</div>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2">{parts.map((p) => <span key={p.k} className="inline-flex items-center gap-1.5 text-[11px] min-w-0" style={{ color: c.textSecondary }}><span className="inline-block rounded-sm shrink-0" style={{ width: 7, height: 7, backgroundColor: p.color }} /><span className="truncate" style={{ maxWidth: 180 }} title={p.k}>{p.k}</span><span className="mono" style={{ color: c.textTertiary }}>{p.n}</span></span>)}</div>
+          </>) : <p className="text-xs" style={{ color: c.textTertiary }}>No active user sessions right now.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Redo: groups as slots in writing order (CURRENT = lime, ACTIVE = sand, INACTIVE = quiet; unarchived INACTIVE = rose) ----
+function RedoSlots({ c, groups }) {
+  const byThread = {}; (groups || []).forEach((g) => { (byThread[g.thread] = byThread[g.thread] || []).push(g); });
+  const sand = CAT_HUES(c)[3];
+  const threads = Object.keys(byThread).sort((a, b) => a - b);
+  if (!threads.length) return null;
+  return (
+    <div className="px-5 pt-4 pb-3 flex flex-col gap-3" style={{ borderBottom: `1px solid ${c.hairline}` }}>
+      {threads.map((th) => { const list = [...byThread[th]].sort((a, b) => (Number(a.sequence) || 0) - (Number(b.sequence) || 0)); return (
+        <div key={th} className="flex items-center gap-3">
+          {threads.length > 1 && <span className="eyebrow shrink-0" style={{ color: c.textTertiary, width: 64 }}>Thread {th}</span>}
+          <div className="flex items-stretch gap-2 flex-wrap">{list.map((g, i) => { const cur = g.status === 'CURRENT', act = g.status === 'ACTIVE'; const bad = g.archived === 'NO' && g.status === 'INACTIVE';
+            const bg = cur ? c.signal : act ? hexToRgba(sand, 0.18) : c.raised; const ink = cur ? c.onSignal : c.textPrimary;
+            return (<Fragment key={g.group}>
+              <div className={'rounded-xl px-3.5 py-2.5 min-w-[92px]' + (cur ? ' breathe-ring' : '')} title={`Group ${g.group} · seq ${g.sequence} · ${g.status} · archived ${g.archived}`} style={{ backgroundColor: bg, border: `1px solid ${bad ? c.crit : cur ? c.signal : act ? hexToRgba(sand, 0.6) : c.hairline}`, color: ink }}>
+                <div className="flex items-center justify-between gap-2"><span className="text-[11px] font-semibold tracking-wider" style={{ opacity: 0.8 }}>G{g.group}</span><span className="text-[10px] font-semibold tracking-wider" style={{ color: cur ? ink : act ? sand : bad ? c.crit : c.textTertiary }}>{g.status}</span></div>
+                <div className="mono text-[15px] font-medium mt-0.5">#{g.sequence}</div>
+                <div className="text-[10px] mono" style={{ opacity: 0.7 }}>{fmtNum(g.size_mb, 0)} MB · {(g.files || []).length}×</div>
+              </div>
+              {i < list.length - 1 && <span className="self-center" style={{ color: c.textTertiary }}><ChevronRight size={14} /></span>}
+            </Fragment>); })}</div>
+        </div>); })}
+      <p className="text-[11px]" style={{ color: c.textTertiary }}>Writing order, oldest → newest. Lime = being written now · sand = still needed for recovery · rose border = inactive but not archived.</p>
+    </div>
+  );
+}
+
+// ---- Alert log console palette: always a dark inset (a terminal), in both themes ----
+const CON = { bg: '#07090B', bar: '#0D1013', hair: '#1C2127', text: '#C5CCD4', dim: '#5F6873', ts: '#7C8691', err: '#FF6B78', errBg: 'rgba(255,92,108,0.08)', warn: '#F5B53D', lime: '#B8F24A', gutter: '#3A424C' };
+function hiCodes(text) {
+  const parts = String(text).split(/((?:ORA|UDE|TNS|EXP)-[0-9]+)/g);
+  return parts.map((p, i) => (i % 2 === 1 && isErrCode(p) ? <span key={i} className="px-1 rounded font-semibold" style={{ backgroundColor: 'rgba(255,92,108,0.16)', color: CON.err }}>{p}</span> : p));
+}
+
 function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRefresh, tick, onMap }) {
   const [q, setQ] = useState(''); const [open, setOpen] = useState(() => new Set()); const [cap, setCap] = useState({});
+  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem('dbops_ts_view') || 'gauge'; } catch (_e) { return 'gauge'; } });
+  const setView = (v) => { try { localStorage.setItem('dbops_ts_view', v); } catch (_e) {} setViewRaw(v); };
   useEffect(() => {
     if (noCapacity) { setCap({}); return undefined; }     // growth history is collected at CDB level only
     let live = true;
@@ -4526,13 +4713,25 @@ function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRefresh, 
   const rows = all.filter((t) => !q || t.ts_name.toLowerCase().includes(q.toLowerCase()));
   const toggle = (n) => setOpen((o) => { const x = new Set(o); x.has(n) ? x.delete(n) : x.add(n); return x; });
   const totals = all.reduce((a, t) => ({ alloc: a.alloc + (t.allocated_gb || 0), used: a.used + (t.used_gb || 0) }), { alloc: 0, used: 0 });
+  const riskOf = (t) => (t.pct_used_of_max != null ? t.pct_used_of_max : t.pct_used) || 0;
+  const maxTot = all.reduce((a, t) => a + Math.max(Number(t.max_extendable_gb) || 0, Number(t.allocated_gb) || 0), 0);
+  const atRisk = all.filter((t) => riskOf(t) >= 85); const critN = all.filter((t) => riskOf(t) >= 95).length;
+  const fullest = [...all].sort((a, b) => riskOf(b) - riskOf(a))[0];
+  const soonest = Object.values(cap).filter((x) => x && x.predicted_full_date).sort((a, b) => String(a.predicted_full_date).localeCompare(String(b.predicted_full_date)))[0];
+  const viewToggle = (<div className="flex gap-0.5 rounded-lg p-0.5" role="group" aria-label="View" style={{ backgroundColor: c.raised }}>{[['gauge', 'Gauges'], ['table', 'Table']].map(([k, l]) => <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="focusable text-xs px-2.5 py-1 rounded-md" style={{ backgroundColor: view === k ? c.surface : 'transparent', color: view === k ? c.textPrimary : c.textTertiary, boxShadow: view === k ? c.shadow : 'none' }}>{l}</button>)}</div>);
   const th = 'text-left font-normal px-4 py-2 text-xs';
   return (
     <div className="flex flex-col gap-4">
       <WarnNote c={c} list={data && data.warnings} />
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiTile c={c} label="Used of what it can grow to" value={maxTot ? fmtNum((totals.used / maxTot) * 100, 0) + '%' : '—'} sub={`${fmtNum(totals.used, 1)} of ${fmtNum(maxTot, 1)} GB · ${fmtNum(totals.alloc, 1)} GB allocated`} />
+        <KpiTile c={c} label="At risk (≥ 85 %)" value={atRisk.length} sub={atRisk.length ? atRisk.slice(0, 3).map((t) => t.ts_name).join(', ') + (atRisk.length > 3 ? '…' : '') : 'none near their limit'} tone={critN ? 'crit' : atRisk.length ? 'warn' : undefined} />
+        <KpiTile c={c} label="Fullest" value={fullest ? fmtNum(riskOf(fullest), 0) + '%' : '—'} sub={fullest ? fullest.ts_name : ''} tone={fullest && riskOf(fullest) >= 95 ? 'crit' : fullest && riskOf(fullest) >= 85 ? 'warn' : undefined} />
+        <KpiTile c={c} label="Soonest full" value={soonest ? fmtDate(String(soonest.predicted_full_date).slice(0, 10)) : '—'} sub={soonest ? soonest.tablespace_name : noCapacity ? 'trend is tracked at CDB level' : 'needs a few days of history'} />
+      </div>
       <SectionCard c={c} title={`Tablespaces (${rows.length}${rows.length !== all.length ? ' of ' + all.length : ''}) · ${fmtNum(totals.used)} / ${fmtNum(totals.alloc)} GB used`}
-        action={<TabSearch c={c} value={q} onChange={setQ} placeholder="Filter tablespaces…" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>} />}>
-        <div className="overflow-x-auto">
+        action={<TabSearch c={c} value={q} onChange={setQ} placeholder="Filter tablespaces…" right={<div className="flex items-center gap-2">{viewToggle}<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button></div>} />}>
+        {view === 'gauge' ? <TsGaugeList c={c} rows={rows} cap={cap} open={open} toggle={toggle} onMap={onMap} /> : (<div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>
               <th className={th} style={{ width: 28 }}></th><th className={th}>Name</th><th className={th}>Type</th>
@@ -4589,9 +4788,9 @@ function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRefresh, 
               {rows.length === 0 && <tr><td colSpan={15} className="px-5 py-6 text-center text-xs" style={{ color: c.textTertiary }}>No tablespace matches "{q}".</td></tr>}
             </tbody>
           </table>
-        </div>
+        </div>)}
       </SectionCard>
-      <p className="text-[11px]" style={{ color: c.textTertiary }}>"Used (of max)" is measured against what the tablespace can grow to, which is the real exhaustion risk for autoextend files; "% used" is against what is allocated now. Growth and "Full in" appear once enough history has been collected.</p>
+      <p className="text-[11px]" style={{ color: c.textTertiary }}>Gauges: solid = used, lighter = allocated but free, hatched = what autoextend can still add; ticks at 85 % and 95 % are the alert thresholds. "Used (of max)" is measured against what the tablespace can grow to, which is the real exhaustion risk for autoextend files; "% used" is against what is allocated now. Growth and "Full in" appear once enough history has been collected.</p>
     </div>
   );
 }
@@ -4604,7 +4803,7 @@ function BlockNode({ c, n, depth }) {
   return (
     <>
       <tr style={{ borderTop: `1px solid ${c.hairline}` }}>
-        <td className="px-5 py-2 mono" style={{ paddingLeft: 20 + depth * 22 }}>{depth > 0 && <span style={{ color: c.textTertiary }}>└─ </span>}<span style={{ color: depth === 0 ? c.crit : c.textPrimary }}>{n.sid},{n.serial}</span></td>
+        <td className="py-2 mono" style={{ paddingLeft: 16 + depth * 24, paddingRight: 20 }}><span className="inline-flex items-center gap-2">{depth > 0 && <span aria-hidden="true" style={{ width: 12, height: 16, marginTop: -12, borderLeft: `2px solid ${hexToRgba(c.crit, 0.45)}`, borderBottom: `2px solid ${hexToRgba(c.crit, 0.45)}`, borderBottomLeftRadius: 5 }} />}<span className="inline-block rounded-full" style={{ width: 7, height: 7, backgroundColor: depth === 0 ? c.crit : c.warn, boxShadow: depth === 0 ? `0 0 0 3px ${hexToRgba(c.crit, 0.18)}` : 'none' }} /><span style={{ color: depth === 0 ? c.crit : c.textPrimary }}>{n.sid},{n.serial}</span></span></td>
         <td className="px-5 py-2">{n.username || '—'}</td>
         <td className="px-5 py-2" style={{ color: c.textSecondary }}>{n.program || '—'}</td>
         <td className="px-5 py-2 text-xs" style={{ color: c.textSecondary }}>{depth === 0 ? (n.status === 'ACTIVE' ? 'ROOT BLOCKER' : 'ROOT BLOCKER (idle in txn)') : (n.event || '—')}</td>
@@ -4636,7 +4835,7 @@ function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbName, env
     <div className="flex flex-col gap-5">
       {sel && <SessionActionModal c={c} s={sel} tree={tree} canKill={canKill} env={env} dbId={dbId} dbName={dbName} onClose={() => setSel(null)} onDone={onRefresh} />}
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="grid grid-cols-4 gap-4 flex-1 min-w-[320px]">{[{ l: 'User sessions', v: sm.total }, { l: 'Active', v: sm.active }, { l: 'Inactive', v: sm.inactive }, { l: 'Background', v: sm.background }].map((x) => (<div key={x.l} className="rounded-lg p-4" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><p className="text-xs" style={{ color: c.textTertiary }}>{x.l}</p><p className="text-2xl mono mt-1">{x.v == null ? '—' : x.v}</p></div>))}</div>
+        <div className="flex-1 min-w-[320px]"><SessionActivity c={c} sm={sm} active={data.active || []} blocked={blocked} /></div>
       </div>
       <TabSearch c={c} value={q} onChange={setQ} placeholder="Filter sessions (SID, user, SQL…)" right={<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button>} />
       <WarnNote c={c} list={data.warnings} />
@@ -4655,7 +4854,7 @@ function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbName, env
           <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['SID,Serial', 'User', 'Program', 'Role / wait event', 'Waiting', 'SQL'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
             <tbody>{tree.map((n) => <BlockNode key={n.sid} c={c} n={n} depth={0} />)}</tbody></table>
         </SectionCard>
-      ) : (<SectionCard c={c}><div className="px-5 py-3 text-xs" style={{ color: c.ok }}>No blocking sessions right now.</div></SectionCard>)}
+      ) : (<div className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-xs" style={{ backgroundColor: hexToRgba(c.ok, 0.07), border: `1px solid ${hexToRgba(c.ok, 0.25)}`, color: c.textSecondary }}><CheckCircle2 size={15} style={{ color: c.ok }} />No blocking sessions right now — nobody is waiting on another session's lock.</div>)}
 
       <SectionCard c={c} title={`Active sessions (${act.length})`}>
         {act.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>{q ? 'No active session matches.' : 'No active user sessions.'}</p> : (
@@ -4929,7 +5128,15 @@ function ArchivelogTab({ c, data, loading, error, onRefresh, onChanged, canRun, 
           {!fra ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>No FRA configured (db_recovery_file_dest is empty) — archived logs go to the destinations below.</p> : (
             <div className="p-5 flex flex-col gap-3">
               <p className="text-xs mono" style={{ color: c.textSecondary, wordBreak: 'break-all' }}>{fra.location}</p>
-              <div><div className="flex items-baseline justify-between mb-1.5"><span className="text-xs" style={{ color: c.textTertiary }}>{fmtNum(fra.used_gb, 1)} of {fmtNum(fra.limit_gb, 1)} GB used · {fmtNum(fra.reclaimable_gb, 1)} GB reclaimable</span><span className="text-sm mono">{fra.pct_used == null ? '—' : fra.pct_used + '%'}</span></div><Bar1 pct={fra.pct_used || 0} c={c} /></div>
+              {(() => { const used = Number(fra.used_gb) || 0, rec = Math.min(used, Number(fra.reclaimable_gb) || 0), lim = Number(fra.limit_gb) || 0; const pct = Number(fra.pct_used) || 0; const tone = riskTone(c, pct); const sand = CAT_HUES(c)[3];
+                const leg = [[tone || seqFill(c, 0.85), 'Used, not reclaimable', used - rec], [sand, 'Reclaimable', rec], [c.raised, 'Free', Math.max(0, lim - used)]];
+                return (<div className="flex items-center gap-6">
+                  <Donut c={c} size={132} thick={13} label={`Fast Recovery Area ${fmtNum(pct, 0)} percent used`} parts={[{ v: used - rec, color: tone || seqFill(c, 0.85), label: 'used, not reclaimable' }, { v: rec, color: sand, label: 'reclaimable' }, { v: Math.max(0, lim - used), color: 'transparent', label: 'free' }]}>
+                    <span className="text-[24px] leading-none mono font-medium" style={{ color: tone || c.textPrimary }}>{fra.pct_used == null ? '—' : fmtNum(pct, 0) + '%'}</span><span className="eyebrow mt-1" style={{ color: c.textTertiary }}>used</span>
+                  </Donut>
+                  <div className="flex flex-col gap-2 min-w-0 flex-1">{leg.map(([col, l, v]) => (<div key={l} className="flex items-center gap-2 text-xs"><span className="inline-block rounded-sm shrink-0" style={{ width: 9, height: 9, backgroundColor: col, boxShadow: col === c.raised ? `inset 0 0 0 1px ${c.hairline}` : 'none' }} /><span style={{ color: c.textSecondary }}>{l}</span><span className="ml-auto mono">{fmtNum(v, 1)} GB</span></div>))}
+                    <div className="flex items-center gap-2 text-xs pt-1.5" style={{ borderTop: `1px solid ${c.hairline}` }}><span style={{ color: c.textTertiary }}>Limit</span><span className="ml-auto mono">{fmtNum(lim, 1)} GB</span></div></div>
+                </div>); })()}
               {(fra.usage || []).length > 0 && <div className="flex flex-col gap-1.5 pt-1">{fra.usage.map((u) => (<div key={u.type} className="flex items-center gap-2 text-xs"><span className="w-36 truncate" style={{ color: c.textSecondary }}>{u.type}</span><div className="flex-1"><Bar1 pct={u.pct_used || 0} c={c} color={c.signal} /></div><span className="mono w-12 text-right">{u.pct_used}%</span></div>))}</div>}
             </div>)}
         </SectionCard>
@@ -4952,7 +5159,7 @@ function ArchivelogTab({ c, data, loading, error, onRefresh, onChanged, canRun, 
       <ArchTrend c={c} dbId={dbId} refreshKey={data} />
 
       <div className="grid grid-cols-2 gap-4">
-        <SectionCard c={c} title="Logs archived per hour (24 h)"><SwitchChart c={c} rows={data.per_hour} /></SectionCard>
+        <SectionCard c={c} title="Logs archived per hour (24 h)"><HeatStrip c={c} cells={hourCells(data.per_hour, 'switches')} unit="logs" emptyText="Nothing archived in the last 24 hours." /></SectionCard>
         <SectionCard c={c} title="Redo volume per hour, MB (24 h)"><SwitchChart c={c} rows={data.per_hour} unit="mb" /></SectionCard>
       </div>
 
@@ -4982,7 +5189,7 @@ function RedoTab({ c, data, loading, error, onRefresh, onChanged, canRun, dbId, 
   else if (modal && modal.kind === 'addMember') spec = REDO_ACTION_SPECS.addMember(modal.group, d);
   else if (modal && modal.kind === 'dropGroup') spec = REDO_ACTION_SPECS.dropGroup(modal.group);
   const th = 'text-left font-normal px-4 py-2 text-xs';
-  const stTone = (s) => (s === 'CURRENT' ? c.ok : s === 'ACTIVE' ? c.warn : s === 'INACTIVE' ? c.textSecondary : c.textTertiary);
+  const stTone = (s) => (s === 'CURRENT' ? c.signal : s === 'ACTIVE' ? CAT_HUES(c)[3] : s === 'INACTIVE' ? c.textSecondary : c.textTertiary);
   const threadGroups = {}; (data.groups || []).forEach((g) => { threadGroups[g.thread] = (threadGroups[g.thread] || 0) + 1; });
   return (
     <div className="flex flex-col gap-4">
@@ -5005,6 +5212,7 @@ function RedoTab({ c, data, loading, error, onRefresh, onChanged, canRun, dbId, 
         <KpiTile c={c} label="Last switch" value={sw.last_switch ? String(sw.last_switch).slice(5, 16) : '—'} sub={lay.omf ? 'OMF layout' : (lay.member_dirs || []).length + ' member dir(s)'} />
       </div>
       <SectionCard c={c} title="Online redo log groups" action={<MapHeaderButton c={c} onClick={() => setLayout(true)} label="Layout map" />}>
+        <RedoSlots c={c} groups={data.groups} />
         <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Group', 'Thread', 'Seq', 'Size', 'Status', 'Archived', 'Members'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{(data.groups || []).map((g) => (<tr key={g.group} style={{ borderTop: `1px solid ${c.hairline}`, verticalAlign: 'top' }}>
             <td className="px-4 py-2.5 mono">{g.group}</td><td className="px-4 py-2.5 mono">{g.thread}</td><td className="px-4 py-2.5 mono">{g.sequence}</td><td className="px-4 py-2.5 mono">{fmtNum(g.size_mb, 0)} MB</td>
@@ -5021,7 +5229,7 @@ function RedoTab({ c, data, loading, error, onRefresh, onChanged, canRun, dbId, 
               <td className="px-4 py-2.5">{(g.files || []).map((f, k) => <div key={k} className="mono text-[11px]" style={{ color: c.textSecondary, wordBreak: 'break-all' }}>{f.path}</div>)}</td></tr>))}</tbody></table></div>
         </SectionCard>)}
       <div className="grid grid-cols-2 gap-4">
-        <SectionCard c={c} title="Log switches per hour (24 h)"><SwitchChart c={c} rows={sw.per_hour} /></SectionCard>
+        <SectionCard c={c} title="Log switches per hour (24 h)"><HeatStrip c={c} cells={hourCells(sw.per_hour, 'switches')} warnAt={4} unit="switches" emptyText="No log switches in the last 24 hours." /></SectionCard>
         <SectionCard c={c} title="Redo-related parameters">
           <div className="p-4 flex flex-col gap-1.5">{Object.keys(data.params || {}).length === 0 ? <p className="text-xs" style={{ color: c.textTertiary }}>Not readable.</p> : Object.entries(data.params).map(([k, v]) => (
             <div key={k} className="flex items-baseline justify-between gap-3 text-xs"><span className="mono" style={{ color: c.textTertiary }}>{k}</span><span className="mono text-right" style={{ wordBreak: 'break-all' }}>{v === '' || v == null ? '—' : v}</span></div>))}</div>
