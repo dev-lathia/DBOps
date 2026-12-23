@@ -16,7 +16,7 @@ export function DemoBar() {
 
   const switchEngine = (eng) => {
     setDemoEngine(eng);
-    window.location.reload();
+    window.location.href = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/';
   };
 
   return (
