@@ -22,21 +22,25 @@ export const DB_TABS = ['health', 'status', 'pdbs', 'tablespaces', 'sessions', '
   'overview', 'compute', 'workload', 'storage', 'autonomous', 'checks'];   // Batch 84: the ATP area (resources / analysis kept so old links open the ATP's first tab)
 const ID_RE = /^[1-9]\d{0,9}$/;
 
+const BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL ? import.meta.env.BASE_URL : '/').replace(/\/+$/, '');
+const withBase = (p) => (BASE && p.startsWith('/') && !p.startsWith(BASE + '/') && p !== BASE ? BASE + p : p);
+const stripBase = (p) => (BASE && p.startsWith(BASE) ? p.slice(BASE.length) || '/' : p);
+
 export function stateToPath(id, tab) {
-  if (!id) return '/';
-  if (STATIC[id]) return STATIC[id];
+  if (!id) return withBase('/');
+  if (STATIC[id]) return withBase(STATIC[id]);
   let m;
-  if ((m = /^db-(\d+)$/.exec(id))) return '/db/' + m[1] + (tab && TAB_RE.test(tab) ? '/' + tab : '');
-  if ((m = /^pdb-(\d+)$/.exec(id))) return '/pdb/' + m[1] + (tab && TAB_RE.test(tab) ? '/' + tab : '');
-  if ((m = /^srv-(\d+)$/.exec(id))) return '/server/' + m[1];
-  if ((m = /^cron-(\d+)$/.exec(id))) return '/server/' + m[1] + '/cron';
-  if ((m = /^bucket-(\d+)$/.exec(id))) return '/server/' + m[1] + '/bucket';
-  return '/go/' + encodeURIComponent(id);
+  if ((m = /^db-(\d+)$/.exec(id))) return withBase('/db/' + m[1] + (tab && TAB_RE.test(tab) ? '/' + tab : ''));
+  if ((m = /^pdb-(\d+)$/.exec(id))) return withBase('/pdb/' + m[1] + (tab && TAB_RE.test(tab) ? '/' + tab : ''));
+  if ((m = /^srv-(\d+)$/.exec(id))) return withBase('/server/' + m[1]);
+  if ((m = /^cron-(\d+)$/.exec(id))) return withBase('/server/' + m[1] + '/cron');
+  if ((m = /^bucket-(\d+)$/.exec(id))) return withBase('/server/' + m[1] + '/bucket');
+  return withBase('/go/' + encodeURIComponent(id));
 }
 
 // -> { id, tab } or null when the path means nothing to us (the shell then shows the overview)
 export function pathToState(pathname) {
-  const p = String(pathname || '/').replace(/\/+$/, '') || '/';
+  const p = stripBase(String(pathname || '/')).replace(/\/+$/, '') || '/';
   if (BY_PATH[p]) return { id: BY_PATH[p], tab: null };
   const seg = p.split('/').filter(Boolean);
   if ((seg[0] === 'db' || seg[0] === 'pdb') && ID_RE.test(seg[1] || '') && seg.length <= 3) {

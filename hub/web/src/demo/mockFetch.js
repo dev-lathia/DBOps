@@ -152,13 +152,13 @@ const FLEET_DATABASES = [
 ];
 
 const DEMO_TABLESPACES = [
-  { db_id: 10, db_name: 'PRODDB1', pdb_name: 'CORE_PDB', tablespace_name: 'APP_DATA', used_pct: 74, used_gb: 370, max_gb: 500, free_gb: 130, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 1.4, days_to_full: 92 },
-  { db_id: 10, db_name: 'PRODDB1', pdb_name: 'REPORT_PDB', tablespace_name: 'USERS', used_pct: 61, used_gb: 122, max_gb: 200, free_gb: 78, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 0.6, days_to_full: 130 },
-  { db_id: 12, db_name: 'TESTDB26', pdb_name: 'APP_PDB', tablespace_name: 'USERS', used_pct: 86, used_gb: 172, max_gb: 200, free_gb: 28, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 2.3, days_to_full: 12 },
-  { db_id: 12, db_name: 'TESTDB26', pdb_name: 'QA_PDB', tablespace_name: 'QA_DATA', used_pct: 79, used_gb: 118, max_gb: 150, free_gb: 32, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 1.1, days_to_full: 29 },
-  { db_id: 13, db_name: 'DEVDB1', pdb_name: 'DEV_PDB', tablespace_name: 'DEV_DATA', used_pct: 54, used_gb: 108, max_gb: 200, free_gb: 92, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 0.4, days_to_full: 230 },
-  { db_id: 15, db_name: 'RNDDB19', pdb_name: null, tablespace_name: 'USERS', used_pct: 48, used_gb: 48, max_gb: 100, free_gb: 52, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 0.2, days_to_full: 260 },
-  { db_id: 20, db_name: 'ATP_ANALYTICS', pdb_name: null, tablespace_name: 'DATA', used_pct: 40, used_gb: 412.8, max_gb: 1024, free_gb: 611.2, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 2.8, days_to_full: 218 },
+  { db_id: 10, database_name: 'PRODDB1', db_name: 'PRODDB1', pdb_name: 'CORE_PDB', tablespace_name: 'APP_DATA', used_pct: 74, used_gb: 370, max_gb: 500, free_gb: 130, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.28, daily_growth_gb: 1.4, days_to_full: 92, predicted_full_at: isoAgo(-92 * 1440) },
+  { db_id: 10, database_name: 'PRODDB1', db_name: 'PRODDB1', pdb_name: 'REPORT_PDB', tablespace_name: 'USERS', used_pct: 61, used_gb: 122, max_gb: 200, free_gb: 78, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.30, daily_growth_gb: 0.6, days_to_full: 130, predicted_full_at: isoAgo(-130 * 1440) },
+  { db_id: 12, database_name: 'TESTDB26', db_name: 'TESTDB26', pdb_name: 'APP_PDB', tablespace_name: 'USERS', used_pct: 86, used_gb: 172, max_gb: 200, free_gb: 28, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 1.15, daily_growth_gb: 2.3, days_to_full: 12, predicted_full_at: isoAgo(-12 * 1440) },
+  { db_id: 12, database_name: 'TESTDB26', db_name: 'TESTDB26', pdb_name: 'QA_PDB', tablespace_name: 'QA_DATA', used_pct: 79, used_gb: 118, max_gb: 150, free_gb: 32, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.73, daily_growth_gb: 1.1, days_to_full: 29, predicted_full_at: isoAgo(-29 * 1440) },
+  { db_id: 13, database_name: 'DEVDB1', db_name: 'DEVDB1', pdb_name: 'DEV_PDB', tablespace_name: 'DEV_DATA', used_pct: 54, used_gb: 108, max_gb: 200, free_gb: 92, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.20, daily_growth_gb: 0.4, days_to_full: 230, predicted_full_at: isoAgo(-230 * 1440) },
+  { db_id: 15, database_name: 'RNDDB19', db_name: 'RNDDB19', pdb_name: null, tablespace_name: 'USERS', used_pct: 48, used_gb: 48, max_gb: 100, free_gb: 52, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.20, daily_growth_gb: 0.2, days_to_full: 260, predicted_full_at: isoAgo(-260 * 1440) },
+  { db_id: 20, database_name: 'ATP_ANALYTICS', db_name: 'ATP_ANALYTICS', pdb_name: null, tablespace_name: 'DATA', used_pct: 40, used_gb: 412.8, max_gb: 1024, free_gb: 611.2, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.27, daily_growth_gb: 2.8, days_to_full: 218, predicted_full_at: isoAgo(-218 * 1440) },
 ];
 
 const DEMO_ALERTS = [
@@ -281,7 +281,7 @@ function handleDemoApi(url, opts = {}) {
     const id = Number(q.get('id') || q.get('server_id') || 1);
     const s = FLEET_SERVERS.find((x) => x.id === id) || FLEET_SERVERS[0];
     return jsonRes({
-      server: s,
+      server: { ...s, agent_version: '1.32.0', uptime: '45d 00h', mem_total_gb: 64, mem_used_gb: Math.round(64 * (s.mem_pct / 100)) },
       filesystems: [
         { mount: '/', size_gb: 80, used_gb: 34, used_pct: 42 },
         { mount: '/u01', size_gb: 500, used_gb: 340, used_pct: s.disk_max || 68 },
@@ -290,19 +290,27 @@ function handleDemoApi(url, opts = {}) {
     });
   }
 
-  // Live DB tabs
+  // Live DB tabs (useDbDetail reads d[kind])
+  if (p === '/api/cur/live/health') {
+    const d = dbById(q.get('database_id'));
+    const h = { available: true, status: d.status, instance_status: d.instance_status, open_mode: d.open_mode, version: d.version, uptime: d.uptime, sessions_active: d.sessions_active, sessions_total: d.sessions_total, fra_pct: d.fra_pct, sga_gb: 32, pga_gb: 8 };
+    return jsonRes({ health: h, ...h });
+  }
   if (p === '/api/cur/live/sessions') {
-    return jsonRes({
+    const s = {
+      available: true,
       summary: { total: 42, active: 12, inactive: 30, blocked: 0 },
       sessions: [
         { sid: 142, serial: 4921, username: 'APP_SVC', osuser: 'appuser', machine: 'app-node-01', program: 'JDBC Thin Client', status: 'ACTIVE', sql_id: '7x9k2m1p8q3z', event: 'db file sequential read', seconds_in_wait: 1, logon_time: fmtTs(120) },
         { sid: 218, serial: 1104, username: 'REPORT_RO', osuser: 'bi_svc', machine: 'bi-node-02', program: 'python@bi-node-02', status: 'ACTIVE', sql_id: '3n8v5b2w9r1t', event: 'CPU + Wait for CPU', seconds_in_wait: 0, logon_time: fmtTs(45) },
         { sid: 305, serial: 8832, username: 'BATCH_ETL', osuser: 'etl', machine: 'etl-01', program: 'sqlplus@etl-01', status: 'INACTIVE', sql_id: null, event: 'SQL*Net message from client', seconds_in_wait: 14, logon_time: fmtTs(300) },
       ],
-    });
+    };
+    return jsonRes({ sessions: s });
   }
   if (p === '/api/cur/live/dataguard' || p === '/api/cur/live/dggroup') {
-    return jsonRes({
+    const dg = {
+      available: true,
       configured: true,
       role: 'PRIMARY',
       protection_mode: 'MAXIMUM PERFORMANCE',
@@ -315,20 +323,24 @@ function handleDemoApi(url, opts = {}) {
         { id: 10, name: 'PRODDB1', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 0 },
         { id: 11, name: 'PRODDB1_DR', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 2 },
       ],
-    });
+    };
+    return jsonRes({ dataguard: dg, ...dg });
   }
   if (p === '/api/cur/live/objects') {
-    return jsonRes({
+    const o = {
+      available: true,
       summary: [{ object_type: 'TABLE', valid: 412, invalid: 0 }, { object_type: 'INDEX', valid: 680, invalid: 0 }, { object_type: 'PACKAGE', valid: 94, invalid: 1 }],
       objects: [
         { owner: 'APP_CORE', object_name: 'ORDERS', object_type: 'TABLE', status: 'VALID', last_ddl_time: fmtTs(4320) },
         { owner: 'APP_CORE', object_name: 'INVOICES', object_type: 'TABLE', status: 'VALID', last_ddl_time: fmtTs(2880) },
         { owner: 'APP_CORE', object_name: 'PKG_BILLING', object_type: 'PACKAGE BODY', status: 'INVALID', last_ddl_time: fmtTs(90) },
       ],
-    });
+    };
+    return jsonRes({ objects: o });
   }
   if (p === '/api/cur/live/relations') {
-    return jsonRes({
+    const r = {
+      available: true,
       nodes: [
         { id: 'ORDERS', label: 'ORDERS', type: 'TABLE', rows: 1420000 },
         { id: 'ORDER_ITEMS', label: 'ORDER_ITEMS', type: 'TABLE', rows: 4810000 },
@@ -340,33 +352,84 @@ function handleDemoApi(url, opts = {}) {
         { from: 'ORDERS', to: 'CUSTOMERS', label: 'FK_ORDER_CUST' },
         { from: 'INVOICES', to: 'ORDERS', label: 'FK_INV_ORDER' },
       ],
-    });
+    };
+    return jsonRes({ relations: r, ...r });
   }
-  if (p === '/api/cur/live/backups') return jsonRes({ jobs: DEMO_BACKUP_JOBS, last_full: DEMO_BACKUP_JOBS[0], last_arch: DEMO_BACKUP_JOBS[1] });
-  if (p === '/api/cur/live/archivelog') return jsonRes({ log_mode: 'ARCHIVELOG', fra_used_pct: 41, fra_size_gb: 200, fra_used_gb: 82, destinations: [{ dest_name: 'LOG_ARCHIVE_DEST_1', status: 'VALID', target: 'PRIMARY' }] });
-  if (p === '/api/cur/live/redo') return jsonRes({ groups: [{ group: 1, thread: 1, bytes_mb: 512, members: 2, status: 'CURRENT' }, { group: 2, thread: 1, bytes_mb: 512, members: 2, status: 'INACTIVE' }, { group: 3, thread: 1, bytes_mb: 512, members: 2, status: 'INACTIVE' }] });
-  if (p === '/api/cur/live/instance') return jsonRes({ instance_name: 'PRODDB1', host_name: 'ora-prod-01.example.com', version: '19.22.0.0.0', status: 'OPEN', sga_gb: 32, pga_gb: 8, startup_time: fmtTs(43200) });
-  if (p === '/api/cur/live/users') return jsonRes({ users: [{ username: 'APP_CORE', account_status: 'OPEN', default_tablespace: 'APP_DATA', profile: 'APP_PROFILE', expiry_date: null }, { username: 'REPORT_RO', account_status: 'OPEN', default_tablespace: 'USERS', profile: 'DEFAULT', expiry_date: null }] });
-  if (p === '/api/cur/live/privileges') return jsonRes({ roles: [{ grantee: 'APP_CORE', granted_role: 'CONNECT' }, { grantee: 'APP_CORE', granted_role: 'RESOURCE' }], sys_privs: [] });
-  if (p === '/api/cur/live/parameters') return jsonRes({ parameters: [{ name: 'sga_target', value: '32G', isdefault: 'FALSE' }, { name: 'pga_aggregate_target', value: '8G', isdefault: 'FALSE' }, { name: 'processes', value: '1500', isdefault: 'FALSE' }] });
-  if (p === '/api/cur/live/alertlog') return jsonRes({ lines: [{ ts: fmtTs(12), level: 'INFO', text: 'Thread 1 advanced to log sequence 4821 (LGWR switch)' }, { ts: fmtTs(64), level: 'INFO', text: 'Completed checkpoint up to RBA [0x12d5.2.10]' }] });
-  if (p === '/api/cur/live/downtime') return jsonRes({ uptime_pct_30d: 99.98, incidents: [] });
+  if (p === '/api/cur/live/backups') { const b = { available: true, jobs: DEMO_BACKUP_JOBS, last_full: DEMO_BACKUP_JOBS[0], last_arch: DEMO_BACKUP_JOBS[1] }; return jsonRes({ backups: b }); }
+  if (p === '/api/cur/live/archivelog') { const a = { available: true, log_mode: 'ARCHIVELOG', fra_used_pct: 41, fra_size_gb: 200, fra_used_gb: 82, destinations: [{ dest_name: 'LOG_ARCHIVE_DEST_1', status: 'VALID', target: 'PRIMARY' }] }; return jsonRes({ archivelog: a }); }
+  if (p === '/api/cur/live/redo') { const r = { available: true, groups: [{ group: 1, thread: 1, bytes_mb: 512, members: 2, status: 'CURRENT' }, { group: 2, thread: 1, bytes_mb: 512, members: 2, status: 'INACTIVE' }, { group: 3, thread: 1, bytes_mb: 512, members: 2, status: 'INACTIVE' }] }; return jsonRes({ redo: r }); }
+  if (p === '/api/cur/live/instance') { const i = { available: true, instance_name: 'PRODDB1', host_name: 'ora-prod-01.example.com', version: '19.22.0.0.0', status: 'OPEN', sga_gb: 32, pga_gb: 8, startup_time: fmtTs(43200) }; return jsonRes({ instance: i }); }
+  if (p === '/api/cur/live/users') { const u = { available: true, users: [{ username: 'APP_CORE', account_status: 'OPEN', default_tablespace: 'APP_DATA', profile: 'APP_PROFILE', expiry_date: null }, { username: 'REPORT_RO', account_status: 'OPEN', default_tablespace: 'USERS', profile: 'DEFAULT', expiry_date: null }] }; return jsonRes({ users: u }); }
+  if (p === '/api/cur/live/profiles') { const pr = { available: true, profiles: [{ profile: 'DEFAULT', resource_name: 'PASSWORD_LIFE_TIME', limit: '180' }, { profile: 'APP_PROFILE', resource_name: 'PASSWORD_LIFE_TIME', limit: 'UNLIMITED' }] }; return jsonRes({ profiles: pr }); }
+  if (p === '/api/cur/live/fragmentation') { const fr = { available: true, tables: [{ owner: 'APP_CORE', table_name: 'ORDERS', size_mb: 14200, wasted_mb: 1850, pct_wasted: 13 }] }; return jsonRes({ fragmentation: fr }); }
+  if (p === '/api/cur/live/privileges') { const pv = { available: true, roles: [{ grantee: 'APP_CORE', granted_role: 'CONNECT' }, { grantee: 'APP_CORE', granted_role: 'RESOURCE' }], sys_privs: [] }; return jsonRes({ privileges: pv, ...pv }); }
+  if (p === '/api/cur/live/parameters') { const pm = { available: true, parameters: [{ name: 'sga_target', value: '32G', isdefault: 'FALSE' }, { name: 'pga_aggregate_target', value: '8G', isdefault: 'FALSE' }, { name: 'processes', value: '1500', isdefault: 'FALSE' }] }; return jsonRes({ parameters: pm }); }
+  if (p === '/api/cur/live/alertlog') { const al = { available: true, lines: [{ ts: fmtTs(12), level: 'INFO', text: 'Thread 1 advanced to log sequence 4821 (LGWR switch)' }, { ts: fmtTs(64), level: 'INFO', text: 'Completed checkpoint up to RBA [0x12d5.2.10]' }] }; return jsonRes({ alertlog: al, ...al }); }
+  if (p === '/api/cur/live/downtime') { const dt = { available: true, uptime_pct_30d: 99.98, incidents: [] }; return jsonRes({ downtime: dt, ...dt }); }
   if (/^\/api\/databases\/\d+\/alert-watch$/.test(p)) return jsonRes({ watching: true, ignore_count: 4, last_shutdown: 'NORMAL' });
 
   // ATP Area & History
   if (p === '/api/atp/databases') return jsonRes({ databases: FLEET_DATABASES.filter((d) => d.db_type === 'ATP') });
   if (p === '/api/atp/history' || p === '/api/atp/history/all' || p === '/api/atp/history/autoscale') {
-    return jsonRes({ points: DEMO_ATP_HISTORY, autoscale: { enabled: true, base_ecpu: 4, max_ecpu: 12 }, storage_days_to_full: 218 });
+    return jsonRes({
+      ok: true,
+      summary: { sentence: 'Auto-scaling active (4 → 12 ECPUs); peak 6.3 ECPUs during 02:00 UTC ETL window.', base_ecpu: 4, max_ecpu: 12, peak_ecpu: 6.3 },
+      points: DEMO_ATP_HISTORY,
+      samples: DEMO_ATP_HISTORY,
+      autoscale: { enabled: true, base_ecpu: 4, max_ecpu: 12 },
+      storage_days_to_full: 218,
+    });
   }
-  if (p === '/api/atp/buckets') return jsonRes({ buckets: [{ label: 'bucket1', bucket_name: 'dbops-backups-1' }, { label: 'bucket2', bucket_name: 'dbops-backups-2' }] });
-  if (p === '/api/atp/bucket-objects/all') return jsonRes({ objects: [{ bucket: 'dbops-backups-1', name: 'full_backup_latest.dmp', bytes: 4294967296, last_modified: isoAgo(360) }] });
+  if (p === '/api/atp/buckets') {
+    return jsonRes({
+      databases: [{ id: 20, name: 'ATP_ANALYTICS' }],
+      buckets: [{ label: 'bucket1', bucket_name: 'dbops-backups-1' }, { label: 'bucket2', bucket_name: 'dbops-backups-2' }],
+    });
+  }
+  if (p === '/api/atp/bucket-objects/all') {
+    return jsonRes({
+      buckets: [
+        {
+          label: 'bucket1', bucket_name: 'dbops-backups-1', ok: true,
+          objects: [
+            { name: 'EXPDP_ATP_20261223_01.dmp', bytes: 4294967296, time_created: isoAgo(360), etag: 'e1' },
+            { name: 'EXPDP_ATP_20261223_02.dmp', bytes: 4120000000, time_created: isoAgo(355), etag: 'e2' },
+            { name: 'EXPDP_ATP_20261223.log', bytes: 48200, time_created: isoAgo(350), etag: 'e3' },
+          ],
+        },
+        { label: 'bucket2', bucket_name: 'dbops-backups-2', ok: true, objects: [] },
+      ],
+    });
+  }
   if (p === '/api/atp/findings') return jsonRes({ findings: [{ id: 1, category: 'compute', severity: 'INFO', title: 'Auto-scaling active during 02:00 UTC ETL window', detail: 'Peak 6.3 ECPUs observed.' }] });
-  if (p === '/api/atp/pack') return jsonRes({ ok: true, pack: q.get('pack') || 'overview', verdict: 'HEALTHY', tiles: [{ label: 'ECPUs', value: '4 → 12', status: 'ok' }, { label: 'Storage', value: '40%', status: 'ok' }, { label: 'Wait Queue', value: '0', status: 'ok' }] });
+  if (p === '/api/atp/pack') {
+    const pack = q.get('pack') || 'overview';
+    return jsonRes({
+      ok: true,
+      pack,
+      at: isoAgo(1),
+      data: {
+        ok: true,
+        sections: [
+          { id: 'summary', title: 'Status summary', kind: 'auto', ok: true, rows: [{ metric: 'ECPU Allocation', value: '4 base → 12 max' }, { metric: 'Storage Used', value: '412.8 / 1024 GB (40%)' }, { metric: 'Active Sessions', value: '19' }] },
+        ],
+      },
+    });
+  }
 
   // Broadcasts, Maintenance, Audit, Admin
   if (p.startsWith('/api/broadcasts')) return jsonRes({ received: [], sent: [], broadcasts: [], items: [], unread: 0, templates: [], directory: { users: [DEMO_USER], groups: [] } });
   if (p.startsWith('/api/maintenance')) return jsonRes({ windows: [], items: [], active: [] });
-  if (p.startsWith('/api/audit')) return jsonRes({ events: [], items: [], total: 0, facets: { actors: [], categories: [] } });
+  if (p === '/api/audit/facets') return jsonRes({ actors: ['demo.dba', 'scheduler'], actions: ['read_tablespaces', 'ack_alert'], ips: ['10.0.10.11'] });
+  if (p === '/api/audit/summary') return jsonRes({ total: 2, failed: 0, people: 2 });
+  if (p === '/api/audit/sessions') return jsonRes({ sessions: [{ id: 1, username: 'demo.dba', role: 'DBA_ADMIN', scope: 'PROD, TEST, DEV, RND', ip: '10.0.10.11', created_at: isoAgo(30), last_seen: isoAgo(1), expires_at: isoAgo(-450) }] });
+  if (p.startsWith('/api/audit')) {
+    const entries = [
+      { key: '1', id: 1, at: isoAgo(5), actor: 'scheduler', category: 'READ', action: 'read_tablespaces', targetType: 'DATABASE', targetId: 10, target: 'PRODDB1', ip: '10.0.10.11', durationMs: 142, version: 1, lane: 'READ', status: 'OK' },
+      { key: '2', id: 2, at: isoAgo(18), actor: 'demo.dba', category: 'ALERT', action: 'ack_alert', targetType: 'DATABASE', targetId: 12, target: 'TESTDB26', ip: '10.0.10.11', durationMs: 28, version: 1, lane: 'WRITE', status: 'OK' },
+    ];
+    return jsonRes({ entries, events: entries, items: entries, total: entries.length, hasMore: false, next: null });
+  }
   if (p.startsWith('/api/notifications')) return jsonRes({ items: [], notifications: [], unread: 0, lastSeen: 0 });
   if (p === '/api/admin/users') return jsonRes({ users: [DEMO_USER] });
   if (p === '/api/admin/alert-thresholds') return jsonRes({ settings: [], env_overrides: {} });
