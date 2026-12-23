@@ -1,4 +1,5 @@
 import { HubLinkCard } from './design/components/motion';
+import { isDemoEnabled } from './demo/mockFetch';
 import { onReconnect } from './lib/hubLink';
 import { useState, useEffect, useRef, Fragment, useCallback, createContext, useContext, useMemo, cloneElement } from 'react';
 import {
@@ -256,6 +257,11 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   const notif = useNotifications(toastApi);
   const team = useTeam(toastApi);   // Batch 80
   const [composeOpen, setComposeOpen] = useState(false);   // Batch 80: Tell the team
+  useEffect(() => {
+    const onTell = () => setComposeOpen(true);
+    window.addEventListener('dbops:tell', onTell);
+    return () => window.removeEventListener('dbops:tell', onTell);
+  }, []);
   const [composeFor, setComposeFor] = useState(null);      // Batch 83: { view, draft } when the right-click menu tells the team about something else
   const [instFor, setInstFor] = useState(null);            // Batch 83: { db, op } — Start / stop… from the right-click menu
   const [search, setSearch] = useState('');
@@ -454,7 +460,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
         </ExportCtx.Provider>
       </main>
       {/* Batch 80: Tell the team — the page you are on goes with the message */}
-      <TeamButton c={c} onClick={() => setComposeOpen(true)} />
+      {!isDemoEnabled() && <TeamButton c={c} onClick={() => setComposeOpen(true)} />}
       <Composer c={c} open={composeOpen} onClose={() => { setComposeOpen(false); setComposeFor(null); }} onSent={() => team.reload()} draft={composeFor ? composeFor.draft : ''}
         view={composeFor && composeFor.view ? composeFor.view : { id: selectedId, label: path.map((x) => x.label).join(' › '), path: stateToPath(selectedId, dbTab),
           ...(String(selectedId).startsWith('db-') ? { entity_type: 'DATABASE', entity_id: Number(String(selectedId).slice(3)), environment: (servers.find((s) => (s.databases || []).some((d) => 'db-' + d.id === selectedId)) || {}).environment || null }

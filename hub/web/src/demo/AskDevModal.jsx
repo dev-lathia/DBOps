@@ -1,70 +1,68 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, CheckCircle2, Database, Play, Send, Sparkles, Square, Terminal, X } from 'lucide-react';
+import { Bot, CheckCircle2, ChevronDown, ChevronRight, Send, Sparkles, Square, X } from 'lucide-react';
+import { useDemoTheme } from './RoadmapPreviewModal';
 
 const TARGETS = ['@Fleet', '@PRODDB1', '@TESTDB26', '@ATP_ANALYTICS', '@MYSQL_ORDERS'];
 
 const PRESETS = [
   {
     id: 'alerts',
-    label: 'Root-cause open alerts',
-    prompt: '@Fleet Summarize all open alerts, check growth runway, and suggest first steps.',
+    label: 'Why is the fleet alerting?',
+    prompt: '@Fleet Summarize open alerts and suggest next steps.',
     steps: [
-      'Calling tool: alerts.list(status="OPEN")',
-      'Calling tool: capacity.tablespaces(days=14)',
-      'Calling tool: runbooks.match(kinds=["db_down","tablespace_pct","fra_pct"])',
-      'Synthesizing root-cause & remediation plan…',
+      'Read open alerts (alerts.list)',
+      'Check tablespace runway (capacity.tablespaces)',
+      'Match runbook fixes (runbooks.match)',
     ],
     answer: [
-      '1. **RNDDB26 (CRITICAL · R&D):** Instance stopped cleanly 18 min ago. No ORA-00600/07445 in alert log — safe to start via **Instance → Open** if lab testing is active.',
-      '2. **TESTDB26 / APP_PDB (`USERS` at 86% · WARNING):** Growing at **+2.3 GB/day** (~12 days to full). Runbook recommends resizing datafile or enabling autoextend cap.',
-      '3. **TESTDB26 FRA (79% · WARNING):** Archive destination healthy; schedule an RMAN `DELETE NOPROMPT ARCHIVELOG` or increase `db_recovery_file_dest_size`.',
+      'RNDDB26 (Critical): Instance stopped cleanly 18m ago with no ORA-00600 errors. Start it from Instance → Open if needed.',
+      'TESTDB26 / APP_PDB (Warning): USERS tablespace is at 86% (+2.3 GB/day, ~12 days to full). Resize datafile or extend cap.',
+      'TESTDB26 FRA (Warning): At 79%; prune old archivelogs or raise db_recovery_file_dest_size.',
     ],
-    sql: "SELECT tablespace_name, ROUND(used_space*8192/1024/1024/1024, 1) AS used_gb,\n       ROUND(used_percent, 1) AS used_pct\nFROM dba_tablespace_usage_metrics\nWHERE used_percent >= 80\nORDER BY used_percent DESC;",
+    sql: "SELECT tablespace_name, ROUND(used_percent, 1) AS used_pct\nFROM dba_tablespace_usage_metrics\nWHERE used_percent >= 80 ORDER BY used_percent DESC;",
   },
   {
     id: 'sql',
-    label: 'Text-to-SQL: Top segments',
-    prompt: '@PRODDB1 Show top 5 largest tables and their tablespaces (read-only).',
+    label: 'Top 5 largest tables',
+    prompt: '@PRODDB1 Show top 5 largest tables and their tablespaces.',
     steps: [
-      'Resolving @PRODDB1 (Oracle 19c CDB · READ_ONLY lane)',
-      'Generating catalog-safe SELECT query…',
-      'Validating read-only AST & row cap (FETCH FIRST 5 ROWS ONLY)…',
+      'Resolve @PRODDB1 (Oracle 19c · READ_ONLY)',
+      'Generate read-only SELECT (FETCH FIRST 5 ROWS)',
     ],
     answer: [
-      'Generated a **read-only** query scoped to `PRODDB1` (`APP_CORE` schema). Simulated execution returned **4 rows** in `42 ms`:',
-      '• `APP_CORE.ORDER_ITEMS` — **198.4 GB** (`APP_DATA`)\n• `APP_CORE.ORDERS` — **142.0 GB** (`APP_DATA`)\n• `APP_CORE.INVOICES` — **89.2 GB** (`APP_DATA`)\n• `APP_CORE.AUDIT_EVENTS` — **44.1 GB** (`USERS`)',
+      'Top segments in PRODDB1 (APP_CORE):',
+      '• ORDER_ITEMS — 198.4 GB (APP_DATA)\n• ORDERS — 142.0 GB (APP_DATA)\n• INVOICES — 89.2 GB (APP_DATA)\n• AUDIT_EVENTS — 44.1 GB (USERS)',
     ],
-    sql: "SELECT owner, segment_name, tablespace_name,\n       ROUND(bytes/1024/1024/1024, 1) AS size_gb\nFROM dba_segments\nWHERE owner NOT IN ('SYS','SYSTEM')\nORDER BY bytes DESC\nFETCH FIRST 5 ROWS ONLY;",
+    sql: "SELECT owner, segment_name, tablespace_name, ROUND(bytes/1024/1024/1024, 1) AS size_gb\nFROM dba_segments WHERE owner NOT IN ('SYS','SYSTEM')\nORDER BY bytes DESC FETCH FIRST 5 ROWS ONLY;",
   },
   {
     id: 'mysql',
-    label: 'MySQL 5.0: Replication & InnoDB',
+    label: 'MySQL replication & InnoDB',
     prompt: '@MYSQL_ORDERS Check InnoDB buffer pool hit ratio and replica lag.',
     steps: [
-      'Inspecting engine=MYSQL (MySQL 8.4 · Roadmap DBOps 5.0 Preview)',
-      'Calling tool: mysql.innodb_metrics(target="MYSQL_ORDERS")',
-      'Calling tool: mysql.replica_status(target="MYSQL_ORDERS_REPLICA")',
+      'Switch context to engine=MYSQL (MySQL 8.4)',
+      'Read performance_schema & replica status',
     ],
     answer: [
-      '**DBOps 5.0 (MySQL Mode Preview):**',
-      '• **Primary (`MYSQL_ORDERS`):** InnoDB Buffer Pool `24 GB` (`99.4%` hit ratio), `128` active threads, `0` deadlocks in last hour.',
-      '• **Replica (`MYSQL_ORDERS_REPLICA`):** `Seconds_Behind_Source = 12s` due to batch `LOAD DATA` on `orders_archive`; SQL & IO threads both `Running: Yes`.',
+      'MYSQL_ORDERS (Primary): 24 GB InnoDB Buffer Pool at 99.4% hit ratio, 38 active threads, 0 deadlocks.',
+      'MYSQL_ORDERS_REPLICA: 12s behind source during batch LOAD DATA; IO & SQL threads are both Running.',
     ],
-    sql: "SELECT VARIABLE_NAME, VARIABLE_VALUE\nFROM performance_schema.global_status\nWHERE VARIABLE_NAME IN (\n  'Innodb_buffer_pool_reads',\n  'Innodb_buffer_pool_read_requests',\n  'Threads_running'\n);",
+    sql: "SELECT VARIABLE_NAME, VARIABLE_VALUE FROM performance_schema.global_status\nWHERE VARIABLE_NAME IN ('Innodb_buffer_pool_reads', 'Threads_running');",
   },
 ];
 
 export function AskDevModal({ open, onClose }) {
+  const t = useDemoTheme();
   const [target, setTarget] = useState('@Fleet');
   const [input, setInput] = useState(PRESETS[0].prompt);
   const [running, setRunning] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [activePreset, setActivePreset] = useState(PRESETS[0]);
   const [done, setDone] = useState(true);
+  const [showTech, setShowTech] = useState(false);
   const timerRef = useRef(null);
 
   useEffect(() => () => { if (timerRef.current) clearInterval(timerRef.current); }, []);
-
   if (!open) return null;
 
   const runQuery = (preset) => {
@@ -86,7 +84,7 @@ export function AskDevModal({ open, onClose }) {
       } else {
         setStepIdx(i);
       }
-    }, 550);
+    }, 450);
   };
 
   const stop = () => {
@@ -97,133 +95,76 @@ export function AskDevModal({ open, onClose }) {
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(6, 9, 12, 0.72)', backdropFilter: 'blur(6px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
-        fontFamily: "'Geist', 'Inter', system-ui, sans-serif",
-      }}
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
-          width: '100%', maxWidth: 680, borderRadius: 16, overflow: 'hidden',
-          background: '#11161C', border: '1px solid rgba(184, 242, 74, 0.3)',
-          boxShadow: '0 24px 64px rgba(0,0,0,0.65)', color: '#ECEFF2',
-        }}
-      >
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 120, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: "'Geist', 'Inter', system-ui, sans-serif" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 600, borderRadius: 16, overflow: 'hidden', background: t.bg, border: `1px solid ${t.border}`, boxShadow: '0 24px 64px rgba(0,0,0,0.35)', color: t.text }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', borderBottom: `1px solid ${t.border}` }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ width: 32, height: 32, borderRadius: 9, background: 'rgba(184, 242, 74, 0.14)', color: '#B8F24A', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <Bot size={18} />
-            </span>
+            <span style={{ width: 30, height: 30, borderRadius: 8, background: t.accentBg, color: t.accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Bot size={16} /></span>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>Ask Dev — AI Operations Assistant</span>
-                <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: 'rgba(184, 242, 74, 0.14)', color: '#B8F24A', fontWeight: 600 }}>DBOps 4.0 Preview</span>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>Ask Dev</span>
+                <span style={{ fontSize: 10, padding: '2px 7px', borderRadius: 999, background: t.accentBg, color: t.accent, fontWeight: 600 }}>AI Preview · DBOps 4.0</span>
               </div>
-              <div style={{ fontSize: 11, color: '#8992A3' }}>Read-only tool loop · Text-to-SQL · Runbook & documentation aware</div>
+              <div style={{ fontSize: 11, color: t.muted }}>Select a target and question to see how Dev diagnoses issues</div>
             </div>
           </div>
-          <button type="button" onClick={onClose} style={{ background: 'transparent', border: 0, color: '#8992A3', cursor: 'pointer', padding: 4 }}>
-            <X size={16} />
-          </button>
+          <button type="button" onClick={onClose} style={{ background: 'transparent', border: 0, color: t.sub, cursor: 'pointer', padding: 4 }}><X size={16} /></button>
         </div>
 
-        {/* Scope & Presets */}
-        <div style={{ padding: '12px 18px', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ padding: '10px 18px', background: t.surface, borderBottom: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 11, color: '#8992A3', marginRight: 4 }}>Scope:</span>
-            {TARGETS.map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => { setTarget(t); setInput((cur) => `${t} ${cur.replace(/^@\S+\s*/, '')}`); }}
-                style={{
-                  fontSize: 11, padding: '3px 8px', borderRadius: 6, cursor: 'pointer', fontFamily: 'monospace',
-                  background: target === t ? 'rgba(184, 242, 74, 0.16)' : 'rgba(255,255,255,0.04)',
-                  border: target === t ? '1px solid rgba(184, 242, 74, 0.45)' : '1px solid rgba(255,255,255,0.08)',
-                  color: target === t ? '#B8F24A' : '#A3ABB4',
-                }}
-              >
-                {t}
-              </button>
+            {TARGETS.map((tg) => (
+              <button key={tg} type="button" onClick={() => { setTarget(tg); setInput((cur) => `${tg} ${cur.replace(/^@\S+\s*/, '')}`); }} style={{ fontSize: 11, padding: '3px 8px', borderRadius: 6, cursor: 'pointer', fontFamily: 'monospace', background: target === tg ? t.accentBg : t.raised, border: `1px solid ${target === tg ? t.accentBorder : t.border}`, color: target === tg ? t.accent : t.sub }}>{tg}</button>
             ))}
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {PRESETS.map((pr) => (
-              <button
-                key={pr.id}
-                type="button"
-                onClick={() => runQuery(pr)}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11, padding: '4px 9px', borderRadius: 999,
-                  background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: '#ECEFF2', cursor: 'pointer',
-                }}
-              >
-                <Sparkles size={11} style={{ color: '#B8F24A' }} /> {pr.label}
+              <button key={pr.id} type="button" onClick={() => runQuery(pr)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, padding: '4px 10px', borderRadius: 999, background: t.bg, border: `1px solid ${t.border}`, color: t.text, cursor: 'pointer' }}>
+                <Sparkles size={11} style={{ color: t.accent }} /> {pr.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Agent Loop & Answer */}
-        <div style={{ padding: '14px 18px', maxHeight: 360, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)', borderRadius: 10, padding: 10 }}>
-            <div style={{ fontSize: 11, color: '#8992A3', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Terminal size={12} /> Agent Tool Execution
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              {activePreset.steps.slice(0, done ? activePreset.steps.length : stepIdx).map((st, idx) => (
-                <div key={idx} style={{ fontSize: 11.5, fontFamily: 'monospace', color: '#A3ABB4', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <CheckCircle2 size={12} style={{ color: '#2DD4BF', flexShrink: 0 }} />
-                  <span>{st}</span>
-                </div>
+        <div style={{ padding: '16px 18px', maxHeight: 330, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {running && (
+            <div style={{ fontSize: 12, color: t.sub, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {activePreset.steps.slice(0, stepIdx).map((st, idx) => (
+                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} style={{ color: t.accent }} /> {st}</div>
               ))}
             </div>
-          </div>
+          )}
 
           {done && (
             <>
-              <div style={{ fontSize: 13, lineHeight: 1.55, color: '#ECEFF2', display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ padding: 12, borderRadius: 12, background: t.surface, border: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {activePreset.answer.map((line, i) => (
-                  <div key={i} style={{ whiteSpace: 'pre-line' }}>{line.replace(/\*\*/g, '')}</div>
+                  <div key={i} style={{ fontSize: 13, lineHeight: 1.5, whiteSpace: 'pre-line' }}>{line}</div>
                 ))}
               </div>
-              <div style={{ background: '#0B0E13', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 10, padding: 10 }}>
-                <div style={{ fontSize: 10.5, color: '#8992A3', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Database size={11} /> Generated Read-Only SQL (Text-to-SQL Preview)
-                </div>
-                <pre style={{ margin: 0, fontSize: 11.5, fontFamily: 'monospace', color: '#B8F24A', overflowX: 'auto' }}>{activePreset.sql}</pre>
+              <div>
+                <button type="button" onClick={() => setShowTech((v) => !v)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: 'transparent', border: 0, color: t.sub, fontSize: 11.5, cursor: 'pointer', padding: 0 }}>
+                  {showTech ? <ChevronDown size={13} /> : <ChevronRight size={13} />} {showTech ? 'Hide' : 'Show'} tool trace & generated SQL
+                </button>
+                {showTech && (
+                  <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 11, color: t.sub, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                      {activePreset.steps.map((st, i) => <div key={i}>• {st}</div>)}
+                    </div>
+                    <pre style={{ margin: 0, padding: 10, borderRadius: 9, background: t.codeBg, color: t.codeText, fontSize: 11.5, fontFamily: 'monospace', overflowX: 'auto' }}>{activePreset.sql}</pre>
+                  </div>
+                )}
               </div>
             </>
           )}
         </div>
 
-        {/* Input bar */}
-        <form
-          onSubmit={(e) => { e.preventDefault(); runQuery(); }}
-          style={{ display: 'flex', gap: 8, padding: '12px 18px', borderTop: '1px solid rgba(255,255,255,0.08)', background: '#0D1117' }}
-        >
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Dev about alerts, @PRODDB1, or Text-to-SQL…"
-            style={{
-              flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)',
-              borderRadius: 9, padding: '8px 12px', fontSize: 12.5, color: '#ECEFF2', outline: 'none',
-            }}
-          />
+        <form onSubmit={(e) => { e.preventDefault(); runQuery(); }} style={{ display: 'flex', gap: 8, padding: '12px 18px', borderTop: `1px solid ${t.border}`, background: t.surface }}>
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Ask Dev about @PRODDB1, alerts, or SQL…" style={{ flex: 1, background: t.bg, border: `1px solid ${t.border}`, borderRadius: 9, padding: '8px 12px', fontSize: 12.5, color: t.text, outline: 'none' }} />
           {running ? (
-            <button type="button" onClick={stop} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 14px', borderRadius: 9, background: '#FF5C6C', color: '#fff', border: 0, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-              <Square size={12} /> Stop
-            </button>
+            <button type="button" onClick={stop} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 14px', borderRadius: 9, background: '#E11D48', color: '#fff', border: 0, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}><Square size={12} /> Stop</button>
           ) : (
-            <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 14px', borderRadius: 9, background: '#B8F24A', color: '#0B0D10', border: 0, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
-              <Send size={12} /> Ask
-            </button>
+            <button type="submit" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '0 14px', borderRadius: 9, background: t.accent, color: t.light ? '#fff' : '#0B0D10', border: 0, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}><Send size={12} /> Ask</button>
           )}
         </form>
       </div>

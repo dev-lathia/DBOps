@@ -6,8 +6,15 @@ export const DEMO_SCENARIOS = [
   { id: 'healthy', label: 'All Clear', desc: 'Every database & server online with zero active alerts' },
   { id: 'incident', label: 'Critical Incident', desc: 'PROD tablespace critical, Data Guard lag, and DOWN instance' },
   { id: 'atp_spike', label: 'ATP Auto-Scale', desc: 'OCI ATP burst to 10 ECPUs with queued sessions & backups' },
-  { id: 'future_mysql', label: 'Future: MySQL 5.0', desc: 'Roadmap preview: MySQL 8.4 primary + replica alongside Oracle' },
 ];
+
+export function getDemoEngine() {
+  try { return sessionStorage.getItem('dbops_demo_engine') || 'oracle'; } catch { return 'oracle'; }
+}
+
+export function setDemoEngine(eng) {
+  try { sessionStorage.setItem('dbops_demo_engine', eng); } catch { /* ignore */ }
+}
 
 export function getDemoScenario() {
   try { return sessionStorage.getItem('dbops_demo_scenario') || 'mixed'; } catch { return 'mixed'; }
@@ -91,11 +98,31 @@ const REG_SERVERS = [
   },
 ];
 
+function createMysqlState() {
+  const servers = [
+    { id: 70, hostname: 'mysql-prod-01.example.com', ip: '10.0.50.11', os: 'Ubuntu 24.04 LTS', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu: 41, mem: 68, disk_root: 38, disk_u01: 62, cpu_pct: 41, mem_pct: 68, load_1m: 1.85, disk_max: 62, uptime_sec: 2592000, updated_at: isoAgo(1) },
+    { id: 71, hostname: 'mysql-prod-02.example.com', ip: '10.0.50.12', os: 'Ubuntu 24.04 LTS', environment: 'PROD', status: 'warn', agent: 'VERIFIED', cpu: 58, mem: 74, disk_root: 42, disk_u01: 71, cpu_pct: 58, mem_pct: 74, load_1m: 2.60, disk_max: 71, uptime_sec: 2592000, updated_at: isoAgo(1) },
+    { id: 72, hostname: 'mysql-test-01.example.com', ip: '10.0.51.11', os: 'Ubuntu 24.04 LTS', environment: 'TEST', status: 'ok', agent: 'VERIFIED', cpu: 24, mem: 52, disk_root: 30, disk_u01: 48, cpu_pct: 24, mem_pct: 52, load_1m: 0.90, disk_max: 48, uptime_sec: 1209600, updated_at: isoAgo(2) },
+    { id: 73, hostname: 'mysql-dev-01.example.com', ip: '10.0.52.11', os: 'Ubuntu 24.04 LTS', environment: 'DEV', status: 'ok', agent: 'VERIFIED', cpu: 19, mem: 44, disk_root: 28, disk_u01: 39, cpu_pct: 19, mem_pct: 44, load_1m: 0.65, disk_max: 39, uptime_sec: 604800, updated_at: isoAgo(2) },
+  ];
+  const databases = [
+    { id: 30, name: 'MYSQL_ORDERS', db_unique_name: 'MYSQL_ORDERS', server_id: 70, host: 'mysql-prod-01.example.com', hostname: 'mysql-prod-01.example.com', env: 'PROD', environment: 'PROD', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'PRIMARY', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 380.4, uptime: '30d 00h', sessions_active: 38, sessions_total: 128, fra_pct: 0, dg_lag_sec: 0, pdb_list: [] },
+    { id: 31, name: 'MYSQL_ORDERS_REPLICA', db_unique_name: 'MYSQL_ORDERS_REPLICA', server_id: 71, host: 'mysql-prod-02.example.com', hostname: 'mysql-prod-02.example.com', env: 'PROD', environment: 'PROD', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'REPLICA', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ ONLY', status: 'warn', size_gb: 380.4, uptime: '30d 00h', sessions_active: 14, sessions_total: 42, fra_pct: 0, dg_lag_sec: 12, pdb_list: [] },
+    { id: 32, name: 'MYSQL_BILLING', db_unique_name: 'MYSQL_BILLING', server_id: 70, host: 'mysql-prod-01.example.com', hostname: 'mysql-prod-01.example.com', env: 'PROD', environment: 'PROD', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'PRIMARY', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 215.0, uptime: '30d 00h', sessions_active: 22, sessions_total: 64, fra_pct: 0, dg_lag_sec: 0, pdb_list: [] },
+    { id: 33, name: 'MYSQL_QA', db_unique_name: 'MYSQL_QA', server_id: 72, host: 'mysql-test-01.example.com', hostname: 'mysql-test-01.example.com', env: 'TEST', environment: 'TEST', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'PRIMARY', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 94.2, uptime: '14d 00h', sessions_active: 8, sessions_total: 24, fra_pct: 0, dg_lag_sec: null, pdb_list: [] },
+    { id: 34, name: 'MYSQL_DEV', db_unique_name: 'MYSQL_DEV', server_id: 73, host: 'mysql-dev-01.example.com', hostname: 'mysql-dev-01.example.com', env: 'DEV', environment: 'DEV', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'PRIMARY', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 42.6, uptime: '7d 00h', sessions_active: 4, sessions_total: 12, fra_pct: 0, dg_lag_sec: null, pdb_list: [] },
+  ];
+  const alerts = [
+    { id: 601, kind: 'mysql_repl_lag', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'PROD', target_type: 'DATABASE', target_id: 31, db_id: 31, source: 'MYSQL_ORDERS_REPLICA', host: 'mysql-prod-02.example.com', msg: 'Replica lag 12 s behind MYSQL_ORDERS (batch LOAD DATA).', since: isoAgo(6), first_seen: isoAgo(6), last_seen: isoAgo(1), ack_by: null },
+  ];
+  return { servers, databases, alerts, broadcasts: [], maintenance: [], jobs: {}, nextJobId: 2000 };
+}
+
 function createScenarioState(scenario) {
+  if (getDemoEngine() === 'mysql') return createMysqlState();
   const isHealthy = scenario === 'healthy';
   const isIncident = scenario === 'incident';
   const isAtp = scenario === 'atp_spike';
-  const isMysql = scenario === 'future_mysql';
 
   const servers = [
     { id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', os: 'Oracle Linux 8.9', environment: 'PROD', status: isIncident ? 'warn' : 'ok', agent: 'VERIFIED', cpu: isIncident ? 82 : 34, mem: 62, disk_root: 42, disk_u01: isIncident ? 94 : 68, cpu_pct: isIncident ? 82 : 34, mem_pct: 62, load_1m: 1.42, disk_max: isIncident ? 94 : 68, uptime_sec: 3888000, updated_at: isoAgo(1) },
@@ -202,9 +229,11 @@ function createScenarioState(scenario) {
 let STATE = null;
 function getState() {
   const sc = getDemoScenario();
-  if (!STATE || STATE._sc !== sc) {
+  const eng = getDemoEngine();
+  if (!STATE || STATE._sc !== sc || STATE._eng !== eng) {
     STATE = createScenarioState(sc);
     STATE._sc = sc;
+    STATE._eng = eng;
   }
   return STATE;
 }
@@ -279,21 +308,16 @@ function handleDemoApi(url, opts = {}) {
 
   // Registry & Overview
   if (p === '/api/registry/servers') {
-    const srvs = st._sc === 'future_mysql'
-      ? [
-          ...REG_SERVERS,
-          {
-            id: 7, hostname: 'mysql-prod-01.example.com', ip: '10.0.50.11', os: 'Ubuntu 24.04 LTS',
-            environment: 'PROD', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
-            agent: { status: 'ONLINE', reported_version: '2.0.0-preview', last_seen: isoAgo(1) },
-            databases: [
-              { id: 30, name: 'MYSQL_ORDERS', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'PRIMARY', version: '8.4.3', sid: 'MYSQL_ORDERS', environment: 'PROD', pdbs: [] },
-              { id: 31, name: 'MYSQL_ORDERS_REPLICA', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'REPLICA', version: '8.4.3', sid: 'MYSQL_ORDERS_REPLICA', environment: 'PROD', pdbs: [] },
-            ],
-          },
-        ]
-      : REG_SERVERS;
-    return jsonRes({ servers: srvs, latestAgentVersion: '1.32.0' });
+    if (getDemoEngine() === 'mysql') {
+      const mysqlReg = [
+        { id: 70, hostname: 'mysql-prod-01.example.com', ip: '10.0.50.11', os: 'Ubuntu 24.04 LTS', environment: 'PROD', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true, agent: { status: 'ONLINE', reported_version: '2.0.0-preview', last_seen: isoAgo(1) }, databases: [{ id: 30, name: 'MYSQL_ORDERS', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'PRIMARY', version: '8.4.3', sid: 'MYSQL_ORDERS', environment: 'PROD', pdbs: [] }, { id: 32, name: 'MYSQL_BILLING', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'PRIMARY', version: '8.4.3', sid: 'MYSQL_BILLING', environment: 'PROD', pdbs: [] }] },
+        { id: 71, hostname: 'mysql-prod-02.example.com', ip: '10.0.50.12', os: 'Ubuntu 24.04 LTS', environment: 'PROD', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true, agent: { status: 'ONLINE', reported_version: '2.0.0-preview', last_seen: isoAgo(1) }, databases: [{ id: 31, name: 'MYSQL_ORDERS_REPLICA', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'REPLICA', version: '8.4.3', sid: 'MYSQL_ORDERS_REPLICA', environment: 'PROD', pdbs: [] }] },
+        { id: 72, hostname: 'mysql-test-01.example.com', ip: '10.0.51.11', os: 'Ubuntu 24.04 LTS', environment: 'TEST', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true, agent: { status: 'ONLINE', reported_version: '2.0.0-preview', last_seen: isoAgo(2) }, databases: [{ id: 33, name: 'MYSQL_QA', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'PRIMARY', version: '8.4.3', sid: 'MYSQL_QA', environment: 'TEST', pdbs: [] }] },
+        { id: 73, hostname: 'mysql-dev-01.example.com', ip: '10.0.52.11', os: 'Ubuntu 24.04 LTS', environment: 'DEV', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true, agent: { status: 'ONLINE', reported_version: '2.0.0-preview', last_seen: isoAgo(2) }, databases: [{ id: 34, name: 'MYSQL_DEV', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'PRIMARY', version: '8.4.3', sid: 'MYSQL_DEV', environment: 'DEV', pdbs: [] }] },
+      ];
+      return jsonRes({ servers: mysqlReg, latestAgentVersion: '2.0.0-preview' });
+    }
+    return jsonRes({ servers: REG_SERVERS, latestAgentVersion: '1.32.0' });
   }
   if (p === '/api/overview') {
     const total_gb = Math.round(st.databases.reduce((a, d) => a + d.size_gb, 0) * 10) / 10;
@@ -373,6 +397,14 @@ function handleDemoApi(url, opts = {}) {
   if (p === '/api/cur/pdbs') return jsonRes({ pdbs: dbById(q.get('database_id')).pdb_list || [] });
   if (p === '/api/cur/tablespaces' || p === '/api/capacity/tablespaces') {
     const id = q.get('database_id');
+    if (getDemoEngine() === 'mysql') {
+      const mysqlTs = [
+        { db_id: 30, database_id: 30, database_name: 'MYSQL_ORDERS', db_name: 'MYSQL_ORDERS', ts_name: 'orders_ibd', tablespace_name: 'orders_ibd', kind: 'INNODB', contents: 'INNODB', used_pct: 68, pct_used: 68, pct_used_of_max: 68, pct_free: 32, used_gb: 245, allocated_gb: 300, max_gb: 360, free_gb: 115, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.42, daily_growth_gb: 1.5, days_to_full: 76, history_days: 14, predicted_full_date: isoAgo(-76 * 1440), datafiles: [{ file_name: '/var/lib/mysql/orders/orders.ibd', bytes_gb: 300, used_gb: 245, max_gb: 360, autoextensible: 'YES' }] },
+        { db_id: 32, database_id: 32, database_name: 'MYSQL_BILLING', db_name: 'MYSQL_BILLING', ts_name: 'billing_ibd', tablespace_name: 'billing_ibd', kind: 'INNODB', contents: 'INNODB', used_pct: 52, pct_used: 52, pct_used_of_max: 52, pct_free: 48, used_gb: 112, allocated_gb: 150, max_gb: 215, free_gb: 103, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.25, daily_growth_gb: 0.5, days_to_full: 206, history_days: 14, predicted_full_date: isoAgo(-206 * 1440), datafiles: [{ file_name: '/var/lib/mysql/billing/invoices.ibd', bytes_gb: 150, used_gb: 112, max_gb: 215, autoextensible: 'YES' }] },
+      ];
+      const rows = id ? mysqlTs.filter((t) => String(t.db_id) === String(id)) : mysqlTs;
+      return jsonRes({ tablespaces: rows.length ? rows : mysqlTs });
+    }
     const rows = id ? DEMO_TABLESPACES.filter((t) => String(t.db_id) === String(id)) : DEMO_TABLESPACES;
     return jsonRes({ tablespaces: rows.length ? rows : DEMO_TABLESPACES });
   }
@@ -425,13 +457,22 @@ function handleDemoApi(url, opts = {}) {
   if (p === '/api/cur/live/dataguard' || p === '/api/cur/live/dggroup') {
     const lag = st._sc === 'incident' ? 1080 : 2;
     const dg = {
-      available: true, configured: true, role: 'PRIMARY', protection_mode: 'MAXIMUM PERFORMANCE', sync_status: lag > 60 ? 'LAG' : 'SYNC',
+      available: true, configured: true, overall: lag > 60 ? 'crit' : 'ok',
+      role: 'PRIMARY', protection_mode: 'MAXIMUM PERFORMANCE', sync_status: lag > 60 ? 'LAG' : 'SYNC',
       apply_lag_sec: lag, transport_lag_sec: 0, mrp_status: 'APPLYING_ON_STANDBY', switchover_ready: lag <= 60,
-      primary: { id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', role: 'PRIMARY', open_mode: 'READ WRITE', status: ['OK'], current_seq: 4821, host: 'ora-prod-01.example.com' },
-      standbys: [{ id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: lag > 60 ? ['APPLY LAG'] : ['OK'], transport_lag_s: 0, apply_lag_s: lag, mrp_status: 'APPLYING_ON_STANDBY', host: 'ora-prod-02.example.com' }],
+      primary: { id: 10, db_id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', role: 'PRIMARY', open_mode: 'READ WRITE', status: ['OK'], current_seq: 4821, host: 'ora-prod-01.example.com' },
+      standbys: [{ id: 11, db_id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: lag > 60 ? ['APPLY LAG'] : ['OK'], transport_lag_s: 0, apply_lag_s: lag, mrp_status: 'APPLYING_ON_STANDBY', host: 'ora-prod-02.example.com' }],
+      recent_logs: [
+        { sequence: 4821, thread: 1, applied: 'YES', first_time: fmtTs(25), next_time: fmtTs(8) },
+        { sequence: 4820, thread: 1, applied: 'YES', first_time: fmtTs(55), next_time: fmtTs(25) },
+      ],
       history: { daily: [{ day: isoAgo(1440), max_apply_lag_s: 4, episodes: 0 }, { day: isoAgo(0), max_apply_lag_s: lag, episodes: lag > 60 ? 2 : 0 }] },
+      members: [
+        { id: 10, name: 'PRODDB1', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 0 },
+        { id: 11, name: 'PRODDB1_DR', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: 'ok', transport_lag_sec: 0, apply_lag_sec: lag },
+      ],
     };
-    return jsonRes({ dataguard: dg, ...dg });
+    return jsonRes({ dggroup: dg, dataguard: dg, ...dg });
   }
   if (p === '/api/cur/live/objects') {
     return jsonRes({
@@ -587,6 +628,19 @@ function handleDemoApi(url, opts = {}) {
   if (p === '/api/cur/live/fragmentation') return jsonRes({ fragmentation: { available: true, tables: [{ owner: 'APP_CORE', table_name: 'ORDERS', size_mb: 14200, wasted_mb: 1850, pct_wasted: 13 }] } });
   if (p === '/api/cur/live/privileges') { const pv = { available: true, roles: [{ grantee: 'APP_CORE', granted_role: 'CONNECT' }, { grantee: 'APP_CORE', granted_role: 'RESOURCE' }], sys_privs: [] }; return jsonRes({ privileges: pv, ...pv }); }
   if (p === '/api/cur/live/parameters') {
+    if (getDemoEngine() === 'mysql') {
+      return jsonRes({
+        parameters: {
+          available: true, using_spfile: true, spfile: '/etc/my.cnf', truncated: false,
+          params: [
+            { name: 'innodb_buffer_pool_size', value: '24G', isdefault: 'FALSE', issys_modifiable: 'IMMEDIATE' },
+            { name: 'max_connections', value: '1000', isdefault: 'FALSE', issys_modifiable: 'IMMEDIATE' },
+            { name: 'binlog_format', value: 'ROW', isdefault: 'TRUE', issys_modifiable: 'IMMEDIATE' },
+            { name: 'sync_binlog', value: '1', isdefault: 'TRUE', issys_modifiable: 'IMMEDIATE' },
+          ],
+        },
+      });
+    }
     return jsonRes({
       parameters: {
         available: true, using_spfile: true, spfile: '+DATA/PRODDB1/spfilePRODDB1.ora', truncated: false,
