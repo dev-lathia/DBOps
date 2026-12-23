@@ -47,9 +47,11 @@ import { retentionRoutes } from './routes/retention.js';   // Batch 71: data ret
 import { maintenanceRoutes } from './routes/maintenance.js';   // Batch 75: planned downtime
 import { notifyAdminRoutes } from './routes/notifyAdmin.js';   // Batch 76: external notifications
 import { notifyTick } from './services/notifyOut.js';           // Batch 76
+import { reportTick } from './services/reports.js';              // Batch 77: daily / weekly / monthly report emails
+import { reportRoutes } from './routes/reports.js';             // Batch 77: the report page (any signed-in user)
 import { startupVersionCheck } from './services/version.js';
 import { startDgGroupSweep } from './services/dataguard.js';   // Batch 72
-const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
+const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -185,7 +187,8 @@ setInterval(() => {
   agent.sweepAbandonedSetups().catch((e) => console.error('[sweep] abandoned-setup error:', e.message));   // remove abandoned Add-Server trails
   if (++_sweepTick % 120 === 1) agent.purgeNotifications().catch((e) => console.error('[notify] purge error:', e.message));   // ~hourly
   if (_sweepTick % 2 === 0) agent.evaluateAlerts().catch((e) => console.error('[alerts] lifecycle error:', e.message))   // Batch 54: about every 60 s
-    .then(() => notifyTick()).catch((e) => console.error('[notify] dispatch error:', e.message));   // Batch 76: then send what changed (email / Chat / webhook)
+    .then(() => notifyTick()).catch((e) => console.error('[notify] dispatch error:', e.message))   // Batch 76: then send what changed (email / Chat / webhook)
+    .then(() => reportTick()).catch((e) => console.error('[reports] error:', e.message));   // Batch 77: a report that is due goes out
   auth.sweepExpiredInvites().then((n) => { if (n) console.log('[auth] removed ' + n + ' expired, unanswered invitation(s)'); }).catch((e) => console.error('[auth] invite sweep error:', e.message));
 }, 30000).unref();
 

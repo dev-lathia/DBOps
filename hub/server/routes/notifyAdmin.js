@@ -10,10 +10,15 @@
 //   POST   /api/admin/notify/rules  · PUT|DELETE /api/admin/notify/rules/:id       { name, environments, min_sev, categories, group_ids: [..], via, on_*, remind_* }
 //   GET    /api/admin/notify/log?days=&status=SENT|FAILED
 //   GET    /api/admin/notify/preview?type=raise|worse|resolve|remind|review|group|test&format=email|chat|webhook
+//   GET    /api/admin/notify/reports                 Batch 77: the three reports, their settings, last and next send
+//   PUT    /api/admin/notify/reports/:kind           { on, at, weekday, monthday, envs, groups, chat }   kind = daily | weekly | monthly
+//   GET    /api/admin/notify/reports/:kind/preview   the report as it would go out now (real data; nothing sent)
+//   POST   /api/admin/notify/reports/:kind/send      "Send now" to its groups (does not use up the scheduled one)
 // Writes are audited (audit.js); webhook addresses and header values are never part of an audit record or an answer.
 import { requirePerm } from '../http/helpers.js';
 import { addDestination, adminOverview, changeDestination, listDeliveries, preview, removeDestination, removeGroup, removeRule, saveGroup, saveRule, saveSettings,
   testDestination, testEmail } from '../services/notifyOut.js';
+import { previewReport, reportsOverview, saveReportSettings, sendReportNow } from '../services/reports.js';   // Batch 77
 import { NOT_HANDLED } from './notHandled.js';
 
 const TYPES = ['raise', 'worse', 'resolve', 'remind', 'review', 'group', 'test'];
@@ -49,5 +54,9 @@ export async function notifyAdminRoutes({ req, pathname, body, send }) {
     const t = TYPES.includes(sp().get('type')) ? sp().get('type') : 'raise'; const f = ['email', 'chat', 'webhook'].includes(sp().get('format')) ? sp().get('format') : 'email';
     return run(() => preview(t, f));
   }
+  if (pathname === '/api/admin/notify/reports' && M === 'GET') return run(() => reportsOverview());
+  if ((m = /^\/api\/admin\/notify\/reports\/(daily|weekly|monthly)$/.exec(pathname)) && M === 'PUT') return run(() => saveReportSettings(m[1], b, u));
+  if ((m = /^\/api\/admin\/notify\/reports\/(daily|weekly|monthly)\/preview$/.exec(pathname)) && M === 'GET') return run(() => previewReport(m[1]));
+  if ((m = /^\/api\/admin\/notify\/reports\/(daily|weekly|monthly)\/send$/.exec(pathname)) && M === 'POST') return run(() => sendReportNow(m[1], u));
   return NOT_HANDLED;
 }

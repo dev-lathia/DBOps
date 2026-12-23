@@ -166,3 +166,112 @@ ${o.caption ? `<div style="margin-top:16px;font-family:${FONT};font-size:10px;li
 </td></tr></table>
 </body></html>`;
 }
+
+// ---- Batch 77: blocks for the report emails (daily / weekly / monthly). Same rules: tables, inline styles, no images, no emoji.
+const SMALLCAPS = `font-family:${FONT};font-size:10px;line-height:14px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;`;
+// state colours for the fleet strip, the 24-hour strip and the day bars (calm when fine, status colour when not)
+export const STATE_FILL = { ok: '#CFEDE7', info: TONES.info.line, warn: TONES.warn.bar, crit: TONES.crit.bar, down: TONES.crit.fg, maint: '#B9C9EE', none: '#E4E6E1' };
+const toneOf = (k) => TONES[k] || (k === 'none' ? { fg: BRAND.muted, bar: '#C9CEC5', bg: BRAND.card, line: BRAND.line } : TONES.brand);
+
+// A section: small-caps title, a count pill, a hairline, then the content; "See all" on the right when there is more.
+export function section(title, inner, o = {}) {
+  const t = toneOf(o.tone);
+  const pill = o.count != null ? `&nbsp;&nbsp;<span style="display:inline-block;padding:1px 8px;border-radius:999px;background:${t.bg};border:1px solid ${t.line};font-family:${MONO};font-size:10px;line-height:15px;font-weight:700;color:${t.fg};letter-spacing:0;">${esc(o.count)}</span>` : '';
+  const more = safeHref(o.moreHref) ? `<a href="${esc(safeHref(o.moreHref))}" style="font-family:${FONT};font-size:11px;font-weight:600;color:${BRAND.link};text-decoration:none;">${esc(o.moreText || 'See all')} &#8594;</a>` : '';
+  return TBL(`<tr><td style="${SMALLCAPS}color:${BRAND.ink};padding-bottom:10px;border-bottom:1px solid ${BRAND.line};">${esc(title)}${pill}</td><td align="right" style="padding-bottom:10px;border-bottom:1px solid ${BRAND.line};white-space:nowrap;">${more}</td></tr>`
+    + `<tr><td colspan="2" style="padding-top:12px;">${inner}</td></tr>`);
+}
+// Rows: a coloured edge, the title and a quiet line under it, the right-hand fact in mono, and the row links to DBOps.
+export function itemList(items, limit = 0) {
+  const list = (items || []).slice(0, limit || undefined);
+  const rows = list.map((it, i) => {
+    const t = toneOf(it.tone); const h = safeHref(it.href);
+    const title = h ? `<a href="${esc(h)}" style="color:${BRAND.ink};text-decoration:none;">${esc(it.title)}</a>` : esc(it.title);
+    return `<tr><td width="4" bgcolor="${t.bar}" style="width:4px;background:${t.bar};border-radius:4px;font-size:0;line-height:0;">&nbsp;</td>`
+      + `<td style="padding:9px 12px 9px 12px;font-family:${FONT};${i < list.length - 1 ? '' : ''}"><div style="font-size:13px;line-height:18px;font-weight:600;color:${BRAND.ink};word-break:break-word;">${title}</div>`
+      + (it.sub ? `<div style="margin-top:2px;font-size:11px;line-height:16px;color:${BRAND.faint};">${esc(it.sub)}</div>` : '')
+      + (it.pct != null ? `<div style="margin-top:6px;width:160px;max-width:100%;">${TBL(`<tr><td width="${Math.max(1, Math.min(100, Math.round(it.pct)))}%" height="4" bgcolor="${t.bar}" style="height:4px;line-height:4px;font-size:0;background:${t.bar};border-radius:4px 0 0 4px;">&nbsp;</td>${it.pct < 100 ? `<td height="4" bgcolor="#EEF0EB" style="height:4px;line-height:4px;font-size:0;background:#EEF0EB;border-radius:0 4px 4px 0;">&nbsp;</td>` : ''}</tr>`)}</div>` : '') + `</td>`
+      + `<td align="right" valign="middle" style="padding:9px 0 9px 8px;font-family:${MONO};font-size:11px;line-height:16px;color:${t.fg};white-space:nowrap;">${esc(it.meta || '')}</td></tr>`
+      + (i < list.length - 1 ? `<tr><td colspan="3" style="height:6px;line-height:6px;font-size:0;">&nbsp;</td></tr>` : '');
+  }).join('');
+  const rest = (items || []).length - list.length;
+  return TBL(rows) + (rest > 0 ? `<div style="margin-top:10px;font-family:${FONT};font-size:11px;color:${BRAND.faint};">and ${rest} more</div>` : '');
+}
+// KPI tiles in one row; a delta line says if it went the right way ("4 fewer than last week" in green).
+export function kpiRow(kpis, deltaWord = 'last week') {
+  const list = (kpis || []).filter(Boolean); if (!list.length) return '';
+  const w = Math.floor(100 / list.length);
+  const cells = list.map((k, i) => {
+    const t = k.tone ? toneOf(k.tone) : null;
+    let d = '';
+    if (k.delta != null && k.delta !== 0) {
+      const good = k.better === 'down' ? k.delta < 0 : k.delta > 0;
+      d = `<div style="margin-top:4px;font-family:${FONT};font-size:10px;line-height:14px;font-weight:600;color:${good ? TONES.ok.fg : TONES.crit.fg};">${k.delta > 0 ? '+' : '&#8722;'}${esc(Math.abs(k.delta))}${k.unit ? ' ' + esc(k.unit) : ''} vs ${esc(deltaWord)}</div>`;
+    } else if (k.delta === 0) d = `<div style="margin-top:4px;font-family:${FONT};font-size:10px;line-height:14px;color:${BRAND.faint};">same as ${esc(deltaWord)}</div>`;
+    else if (k.hint) d = `<div style="margin-top:4px;font-family:${FONT};font-size:10px;line-height:14px;color:${BRAND.faint};">${esc(k.hint)}</div>`;
+    return `<td width="${w}%" valign="top" style="padding:0 ${i < list.length - 1 ? 8 : 0}px 0 0;"><div style="background:${BRAND.card};border:1px solid ${BRAND.line};border-radius:12px;padding:12px 12px 12px 14px;">`
+      + `<div style="${SMALLCAPS}color:${BRAND.faint};letter-spacing:.8px;">${esc(k.label)}</div>`
+      + `<div style="margin-top:6px;font-family:${MONO};font-size:22px;line-height:26px;font-weight:700;letter-spacing:-.5px;color:${t ? t.fg : BRAND.ink};">${esc(k.value)}</div>${d}</div></td>`;
+  }).join('');
+  return TBL(`<tr>${cells}</tr>`);
+}
+// The fleet at a glance: one row per environment, each database a coloured cell with its name under it (6 to a line; a long
+// name may wrap, so the card never grows wider than a phone screen).
+export function fleetStrip(fleet, perRow = 6) {
+  const envs = (fleet || []).filter((e) => e.dbs && e.dbs.length); if (!envs.length) return '';
+  const w = Math.floor(100 / perRow);
+  const blocks = envs.map((e) => {
+    const lines = []; for (let i = 0; i < e.dbs.length; i += perRow) lines.push(e.dbs.slice(i, i + perRow));
+    const cells = lines.map((ln) => `<tr>${ln.map((d) => {
+      const fill = STATE_FILL[d.state] || STATE_FILL.ok; const word = { down: 'DOWN', crit: 'CRIT', warn: 'WARN', maint: 'MAINT' }[d.state] || '';
+      return `<td width="${w}%" valign="top" style="padding:0 6px 10px 0;"><div title="${esc(d.name)}" style="height:22px;line-height:22px;border-radius:6px;background:${fill};text-align:center;font-family:${FONT};font-size:9px;font-weight:800;letter-spacing:.6px;color:${d.state === 'ok' ? TONES.ok.fg : d.state === 'maint' ? TONES.info.fg : '#FFFFFF'};">${word || '&nbsp;'}</div>`
+        + `<div style="margin-top:4px;font-family:${MONO};font-size:10px;line-height:12px;color:${BRAND.muted};word-break:break-all;overflow-wrap:anywhere;">${esc(String(d.name).length > 16 ? String(d.name).slice(0, 15) + '…' : d.name)}</div></td>`;
+    }).join('')}${ln.length < perRow ? `<td colspan="${perRow - ln.length}"></td>` : ''}</tr>`).join('');
+    const bad = e.dbs.filter((d) => d.state !== 'ok').length;
+    return `<tr><td style="padding:0 0 4px 0;"><span style="${SMALLCAPS}color:${BRAND.ink};">${esc(e.env)}</span><span style="font-family:${FONT};font-size:11px;color:${BRAND.faint};">&nbsp;&nbsp;${e.dbs.length} database${e.dbs.length === 1 ? '' : 's'}${bad ? ' · ' + bad + ' with a problem' : ' · all fine'}</span></td></tr>`
+      + `<tr><td>${TBL(cells)}</td></tr>`;
+  }).join('<tr><td style="height:6px;line-height:6px;font-size:0;">&nbsp;</td></tr>');
+  const key = [['ok', 'Fine'], ['warn', 'Warning'], ['crit', 'Critical'], ['down', 'Down'], ['maint', 'Maintenance']]
+    .map(([k, l]) => `<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${STATE_FILL[k]};vertical-align:middle;"></span>&nbsp;<span style="vertical-align:middle;">${l}</span>`).join('&nbsp;&nbsp;&nbsp;&nbsp;');
+  return TBL(blocks) + `<div style="margin-top:4px;font-family:${FONT};font-size:10px;line-height:14px;color:${BRAND.faint};">${key}</div>`;
+}
+// The last 24 hours as 24 cells (the worst alert raised in each hour; red while an unplanned outage ran), hour marks under.
+export function hourStrip(hours) {
+  const list = hours || []; if (!list.length) return '';
+  const cells = list.map((h, i) => `<td width="4%" style="padding:0 ${i < list.length - 1 ? 2 : 0}px 0 0;"><div title="${pad2(h.hour)}:00 · ${h.raised} raised" style="height:30px;border-radius:4px;background:${STATE_FILL[h.state] || STATE_FILL.ok};font-size:0;line-height:0;">&nbsp;</div></td>`).join('');
+  const marks = list.map((h, i) => `<td width="4%" style="font-family:${MONO};font-size:9px;line-height:12px;padding-top:5px;color:${BRAND.faint};">${h.hour % 6 === 0 || i === 0 ? pad2(h.hour) : i === list.length - 1 ? 'now' : '&nbsp;'}</td>`).join('');
+  return TBL(`<tr>${cells}</tr><tr>${marks}</tr>`);
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+// One bar per day: the alerts raised that day, coloured by the worst; the number sits on the bar.
+export function dayBars(days, maxH = 84) {
+  const list = days || []; if (!list.length) return '';
+  const max = Math.max(1, ...list.map((d) => d.count)); const w = Math.max(2, Math.floor(100 / list.length));
+  const narrow = list.length > 12;
+  const cells = list.map((d) => {
+    const h = d.count ? Math.max(6, Math.round((d.count / max) * maxH)) : 3;
+    return `<td width="${w}%" valign="bottom" align="center" style="padding:0 ${narrow ? 1 : 5}px;">`
+      + (d.count && !narrow ? `<div style="font-family:${MONO};font-size:10px;line-height:13px;color:${BRAND.muted};padding-bottom:3px;">${d.count}</div>` : '')
+      + `<div style="height:${h}px;line-height:${h}px;font-size:0;border-radius:${narrow ? 2 : 5}px ${narrow ? 2 : 5}px 2px 2px;background:${d.count ? (STATE_FILL[d.worst] || STATE_FILL.info) : '#E4E6E1'};">&nbsp;</div></td>`;
+  }).join('');
+  const labels = list.map((d, i) => `<td align="center" style="font-family:${MONO};font-size:9px;line-height:12px;padding-top:5px;color:${BRAND.faint};">${!narrow || i % 5 === 0 || i === list.length - 1 ? esc(d.label) : '&nbsp;'}</td>`).join('');
+  return TBL(`<tr>${cells}</tr><tr>${labels}</tr>`);
+}
+// Availability per database: name, a bar from 0 to 100 %, the figure coloured by the SLA band.
+// `min` zooms the scale (availability: 95–100 %, so 98.5 % is a visibly shorter bar than 99.9 %).
+export function meterList(rows, toneFor, min = 0) {
+  const list = rows || []; if (!list.length) return '';
+  return TBL(list.map((r, i) => {
+    const t = toneOf(toneFor(r.pct)); const pct = Math.max(1, Math.min(100, ((r.pct - min) / (100 - min)) * 100));
+    return `<tr><td width="30%" style="padding:${i ? 9 : 0}px 10px 0 0;font-family:${MONO};font-size:12px;line-height:16px;font-weight:600;color:${BRAND.ink};white-space:nowrap;">${esc(r.name)}<div style="font-family:${FONT};font-size:10px;line-height:14px;font-weight:400;color:${BRAND.faint};">${esc(r.sub || '')}</div></td>`
+      + `<td style="padding:${i ? 9 : 0}px 0 0 0;">${TBL(`<tr><td width="${Math.round(pct)}%" height="8" bgcolor="${t.bar}" style="height:8px;line-height:8px;font-size:0;background:${t.bar};border-radius:8px 0 0 8px;">&nbsp;</td>${pct < 100 ? `<td height="8" bgcolor="#EEF0EB" style="height:8px;line-height:8px;font-size:0;background:#EEF0EB;border-radius:0 8px 8px 0;">&nbsp;</td>` : ''}</tr>`)}</td>`
+      + `<td width="74" align="right" style="padding:${i ? 9 : 0}px 0 0 10px;font-family:${MONO};font-size:13px;line-height:16px;font-weight:700;color:${t.fg};white-space:nowrap;">${esc(r.value)}</td></tr>`;
+  }).join(''));
+}
+// "All quiet": the sections that had nothing to report, as one calm line instead of empty headings.
+export function quietBox(names) {
+  const list = (names || []).filter(Boolean); if (!list.length) return '';
+  return TBL(`<tr><td bgcolor="${TONES.ok.bg}" style="background:${TONES.ok.bg};border:1px solid ${TONES.ok.line};border-radius:12px;padding:12px 16px;font-family:${FONT};">`
+    + `<span style="${SMALLCAPS}color:${TONES.ok.fg};">All quiet</span><div style="margin-top:4px;font-size:12px;line-height:20px;color:${BRAND.muted};">`
+    + list.map((n) => `<span style="white-space:nowrap;"><span style="color:${TONES.ok.fg};font-weight:800;">&#10003;</span>&nbsp;${esc(n)}</span>`).join('&nbsp;&nbsp;&nbsp; ') + '</div></td></tr>');
+}

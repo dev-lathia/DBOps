@@ -38,6 +38,7 @@ import { PostConnectForm, RegistryPage, SetupBanner } from './features/registry/
 import { AdminUsersPage } from './features/admin/AdminUsersPage';
 import { AdminSettingsPage } from './features/admin/AdminSettingsPage';
 import { NotificationsPage } from './features/admin/NotificationsPage';   // Batch 76
+import { ReportPage } from './features/reports/ReportPage';               // Batch 77
 import { AdminCollectorsPage } from './features/admin/AdminCollectorsPage';
 import { AdminCredentialsPage } from './features/admin/AdminCredentialsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
@@ -301,6 +302,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
   else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} canMaint={canMaint} />;
   else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
+  else if (selectedId === 'reports') content = <ReportPage c={c} />;   // Batch 77: the report emails' "Open in DBOps"
   else if (selectedId === 'profile') content = <ProfilePage c={c} user={user} theme={theme} setTheme={setTheme} prefs={prefs} setPrefs={setPrefs} />;
   else if (selectedId === 'admin-users') content = <AdminUsersPage c={c} />;
   else if (selectedId === 'admin-registry') content = <RegistryPage c={c} servers={servers} reload={reload} canAdmin={(user && user.perms || []).includes('manage.settings')} onOpenSetup={setSetupFor} />;

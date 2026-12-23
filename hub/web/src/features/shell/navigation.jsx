@@ -1,7 +1,7 @@
 // features/shell/navigation.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Breadcrumbs, search, command palette, notifications, live chip, theme toggle, fleet strip.
 import { GOTO_HINT } from '../../lib/shortcuts';   // Batch 70
-import { AlertTriangle, Bell, BellRing, CheckCircle2, ChevronRight, Circle, Clock, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellRing, CalendarDays, CheckCircle2, ChevronRight, Circle, Clock, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, StatusDot } from '../../design/components/core';
 import { envHue, healthTint, hexToRgba } from '../../design/tokens';
@@ -26,6 +26,7 @@ export function getPath(selectedId, dbTab, servers) {
   if (selectedId === 'profile') return [{ id: 'profile', label: 'Profile settings' }];
   if (selectedId === 'about') return [{ id: 'about', label: 'About DBOps' }];   // Batch 67
   if (selectedId === 'maintenance') return [{ id: 'maintenance', label: 'Planned downtime' }];   // Batch 75
+  if (selectedId === 'reports') return [{ id: 'reports', label: 'Reports' }];   // Batch 77
   if (selectedId === 'admin-users') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-users', label: 'Users & roles' }];
   if (selectedId === 'admin-registry') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-registry', label: 'Registry' }];
   if (selectedId === 'admin-collectors') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-collectors', label: 'Collectors' }];
@@ -187,7 +188,7 @@ export function ThemeToggle({ c, mode, onToggle }) {
 export function paletteItems({ servers, fleet, perms, actions }) {
   const fd = Object.fromEntries((((fleet && fleet.data) || {}).databases || []).map((d) => [d.id, d]));
   const out = [];
-  const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell], ['maintenance', 'Planned downtime', Clock],
+  const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell], ['maintenance', 'Planned downtime', Clock], ['reports', 'Reports — daily, weekly, monthly', CalendarDays],   // reports: Batch 77
     ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
     ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['admin-notify', 'External notifications — email, Google Chat, webhooks', BellRing], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
   for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hint: GOTO_HINT[id], hay: label });   // hint: Batch 70

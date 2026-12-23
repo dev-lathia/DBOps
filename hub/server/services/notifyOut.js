@@ -107,6 +107,39 @@ async function deliver(events, cfg, now) {
   return { sent, failed };
 }
 
+// ---- Batch 77: report emails go out through the same channels and the same delivery log (event 'report').
+// The configuration (sender, link base, groups, destinations) as the report service needs it; { ready: false } before migration 052.
+export async function notifyConfig() { return config(); }
+export const reportLinkBase = (cfg) => linkBase(cfg && cfg.ready ? cfg.settings : {});
+// One report to its groups: one email to everybody (addresses merged, lower-cased, once each), one Chat card per Google Chat
+// space, one JSON post per webhook. Returns { sent, failed, emails, spaces, errors }. Never throws for a delivery problem.
+export async function sendReport(m, groups, cfg, label) {
+  const destById = new Map(cfg.dests.map((d) => [d.id, d]));
+  const emails = [...new Set(groups.flatMap((g) => g.members.filter((x) => x.member_type === 'EMAIL').map((x) => String(x.email).toLowerCase())))];
+  const dests = [...new Set(groups.flatMap((g) => g.members.filter((x) => x.member_type === 'DEST').map((x) => x.dest_id)))].map((id) => destById.get(id)).filter((d) => d && d.active);
+  const log = []; const errors = [];
+  if (emails.length) {
+    const r = await twice(() => sendMail({ to: emails, subject: m.subject, text: m.text, html: m.html, from: cfg.settings.email_from, fromName: cfg.settings.email_name, replyTo: cfg.settings.reply_to || undefined }));
+    log.push({ event: 'report', channel: 'EMAIL', target: targetText({ channel: 'EMAIL', to: emails }), ok: r.ok, error: r.error, title: m.subject });
+  }
+  for (const d of dests) {
+    let r; let sec = null; try { sec = getSecret(d.id); } catch (e) { r = { ok: false, error: e.message }; }
+    if (!r) {
+      if (!sec || !sec.url) r = { ok: false, error: 'the address of this destination is missing on the hub (enter it again)' };
+      else {
+        const headers = d.header_name && sec.header_value ? { [d.header_name]: sec.header_value } : {};
+        r = await twice(() => postJson(sec.url, d.dtype === 'GCHAT' ? m.chat : m.webhook, headers));
+      }
+    }
+    log.push({ event: 'report', channel: d.dtype, dest_id: d.id, target: d.name + ' (' + d.masked + ')', ok: r.ok, error: r.error, title: m.subject });
+  }
+  for (const row of log) if (!row.ok) { errors.push(row.channel + ': ' + row.error); bellOnFailure(row); }
+  if (label) for (const row of log) row.target = (row.target + ' — ' + label).slice(0, 400);
+  await logAll(log);
+  return { sent: log.filter((x) => x.ok).length, failed: log.filter((x) => !x.ok).length, emails: emails.length, spaces: dests.length, errors };
+}
+export async function saveSettingValue(key, value, user) { await write((conn) => ntoRepo.setSetting(conn, key, value, who(user))); }
+
 // ---- the dispatcher
 let running = false;
 export const lastNotify = { at: null, ok: null, counts: null, error: null };
@@ -209,6 +242,9 @@ export async function saveGroup(id, b, user) {
   return { id: Number(id) };
 }
 export async function removeGroup(id) {
+  const cfg = await config();   // Batch 77: a group a report sends to cannot be deleted either
+  const reports = cfg.ready ? ['daily', 'weekly', 'monthly'].filter((k) => { try { return (JSON.parse((cfg.raw['report_' + k] || {}).value || '{}').groups || []).map(Number).includes(Number(id)); } catch (_) { return false; } }) : [];
+  if (reports.length) throw err(`this group gets the ${reports.join(' and ')} report: change ${reports.length === 1 ? 'it' : 'them'} first (Reports tab)`, 409);
   return write(async (conn) => {
     const used = await ntoRepo.rulesUsingGroup(conn, Number(id)); if (used) throw err(`this group is used by ${used} rule(s): change or delete them first`, 409);
     const n = await ntoRepo.deleteGroup(conn, Number(id)); if (!n) throw err('no such group', 404); return { ok: true };

@@ -92,6 +92,9 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/admin\/notify\/rules$/, cat: 'SETTINGS', action: 'notify_rule_added', label: (b) => b && b.name, fields: ['name', 'environments', 'min_sev', 'categories', 'group_ids', 'via', 'on_raise', 'on_worse', 'on_resolve', 'remind_min', 'remind_max', 'active', 'position'] },
   { m: 'PUT', re: /^\/api\/admin\/notify\/rules\/\d+$/, cat: 'SETTINGS', action: 'notify_rule_changed', label: (b) => b && b.name, fields: ['name', 'environments', 'min_sev', 'categories', 'group_ids', 'via', 'on_raise', 'on_worse', 'on_resolve', 'remind_min', 'remind_max', 'active', 'position'] },
   { m: 'DELETE', re: /^\/api\/admin\/notify\/rules\/\d+$/, cat: 'SETTINGS', action: 'notify_rule_removed', fields: [] },
+  // Batch 77: report emails
+  { m: 'PUT', re: /^\/api\/admin\/notify\/reports\/(daily|weekly|monthly)$/, cat: 'SETTINGS', action: 'report_settings_changed', label: (b, o, m) => m && m[1], fields: ['on', 'at', 'weekday', 'monthday', 'envs', 'groups', 'chat'] },
+  { m: 'POST', re: /^\/api\/admin\/notify\/reports\/(daily|weekly|monthly)\/send$/, cat: 'SETTINGS', action: 'report_sent_now', label: (b, o, m) => m && m[1], fields: [] },
   { m: 'PUT', re: /^\/api\/admin\/collectors\/([a-z]+)$/, cat: 'SETTINGS', action: 'collector_changed', label: (b, o, m) => m && m[1], fields: ['key', 'enabled', 'interval', 'interval_sec', 'preset'] },
   // ---- actions: ACT_RUN_LOG already records every queued job; here we record only the ones refused BEFORE a job existed
   { m: 'POST', re: /^\/api\/actions\/trigger$/, cat: 'ACTION', action: 'action_refused', tt: 'ACTION', label: (b) => b && b.action_name, failOnly: true, fields: ['action_name', 'server_id', 'database_id'] },

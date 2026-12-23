@@ -1,6 +1,6 @@
 // features/admin/NotificationsPage.jsx — Batch 76 (feature plan 1.4): Admin › External notifications (admins, manage.settings).
 // Tabs: Channels (email sender + Google Chat / webhook destinations, each with "Send test") · Groups (people + their spaces) ·
-// Rules (who gets what; a rule reads as a sentence and can send to several groups — rev 2) · Delivery log · Preview (what a message looks like, sample data, nothing sent).
+// Rules (who gets what; a rule reads as a sentence and can send to several groups — rev 2) · Reports (daily / weekly / monthly, Batch 77) · Delivery log · Preview (what a message looks like, sample data, nothing sent).
 // Webhook addresses are typed once and never shown again (the hub keeps them in a 0600 file; the page sees a masked form).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
@@ -10,24 +10,14 @@ import { SectionCard } from '../../design/components/card';
 import { EmptyState, Field, Modal, ToneChip, Toggle } from '../../design/components/core';
 import { AvatarStack, ChoiceChips, OptionTiles, NumberStepper, RecipientInput, Segmented, SeverityLadder, isEmail } from '../../design/components/forms';
 import { envHue, hexToRgba } from '../../design/tokens';
+import { Btn, GroupPicker, peopleOf, reach, resultChip, useStyles } from './notifyParts';   // Batch 77: shared with the Reports tab
+import { ReportsTab } from './ReportsTab';                                                    // Batch 77
 import { Archive, Bell, BellRing, Check as CheckIcon, CircleCheck, Gauge, HardDrive, KeyRound, Layers, Mail, MessageSquare, Plus, Power, Radar, ShieldCheck, TrendingUp, Users, Webhook } from 'lucide-react';
 
-const TABS = [['channels', 'Channels'], ['groups', 'Groups'], ['rules', 'Rules'], ['log', 'Delivery log'], ['preview', 'Preview']];
+const TABS = [['channels', 'Channels'], ['groups', 'Groups'], ['rules', 'Rules'], ['reports', 'Reports'], ['log', 'Delivery log'], ['preview', 'Preview']];   // reports: Batch 77
 const VIA_LABEL = { EMAIL: 'Email', GCHAT: 'Google Chat', WEBHOOK: 'Webhook' };
-const EVENT_LABEL = { raise: 'raised', worse: 'got worse', resolve: 'resolved', remind: 'reminder', group: 'grouped', test: 'test' };
+const EVENT_LABEL = { raise: 'raised', worse: 'got worse', resolve: 'resolved', remind: 'reminder', group: 'grouped', test: 'test', report: 'report' };
 
-function useStyles(c) {
-  const input = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
-  const btn = (primary, disabled) => ({ backgroundColor: primary ? c.signal : c.raised, color: primary ? c.onSignal : c.textSecondary, opacity: disabled ? 0.5 : 1 });
-  return { input, btn, th: 'text-left font-normal px-4 py-2 text-xs whitespace-nowrap' };
-}
-function Btn({ c, primary, disabled, onClick, children, title }) {
-  const s = useStyles(c);
-  return <button type="button" title={title} disabled={disabled} onClick={onClick} className="focusable text-xs px-3 py-1.5 rounded-md whitespace-nowrap" style={s.btn(primary, disabled)}>{children}</button>;
-}
-const resultChip = (c, last) => (!last ? <ToneChip c={c} tone="none">not used yet</ToneChip>
-  : last.status === 'SENT' ? <ToneChip c={c} tone="ok">OK · {fmtSince(last.sent_at)}</ToneChip>
-  : <span title={last.error || ''}><ToneChip c={c} tone="crit">FAILED · {fmtSince(last.sent_at)}</ToneChip></span>);
 
 export function NotificationsPage({ c }) {
   const toast = useToast();
@@ -55,6 +45,7 @@ export function NotificationsPage({ c }) {
       {tab === 'channels' && <Channels c={c} d={d} call={call} />}
       {tab === 'groups' && <Groups c={c} d={d} call={call} />}
       {tab === 'rules' && <Rules c={c} d={d} call={call} />}
+      {tab === 'reports' && <ReportsTab c={c} d={d} />}
       {tab === 'log' && <DeliveryLog c={c} d={d} />}
       {tab === 'preview' && <Preview c={c} />}
     </div>
@@ -135,7 +126,6 @@ function DestForm({ c, open, dest, onClose, call }) {
 // ---- Groups: people (email) + the Chat spaces / webhooks that belong to the team
 const CAT_ICON = { availability: Power, space: HardDrive, backup: Archive, performance: Gauge, dataguard: Layers, accounts: KeyRound, security: ShieldCheck, dbops: Radar };
 const shortCat = (label) => label.replace(/ \(.*$/, '');
-const peopleOf = (d, emails) => emails.map((e) => (d.people || []).find((p) => p.email === e) || { email: e });
 function SpaceTag({ c, x }) {
   const Icon = x.dtype === 'GCHAT' ? MessageSquare : Webhook;
   return <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md whitespace-nowrap" style={{ backgroundColor: c.raised, color: x.active ? c.textSecondary : c.textTertiary }} title={x.active ? '' : 'switched off'}>
@@ -188,12 +178,6 @@ function GroupForm({ c, open, g, d, onClose, call }) {
 }
 
 // ---- Rules: each rule reads as a sentence
-function reach(d, groupIds) {   // who a rule reaches: people merged (no duplicates), spaces once
-  const gs = d.groups.filter((g) => groupIds.includes(g.id));
-  const emails = [...new Set(gs.flatMap((g) => g.emails))];
-  const dests = [...new Set(gs.flatMap((g) => g.dest_ids))].map((id) => d.destinations.find((x) => x.id === id)).filter(Boolean);
-  return { gs, emails, chat: dests.filter((x) => x.dtype === 'GCHAT' && x.active), hooks: dests.filter((x) => x.dtype === 'WEBHOOK' && x.active) };
-}
 const joinWords = (a) => (a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 function RuleSentence({ c, d, r, onPick }) {
   // in the list: plain emphasis; in the editor: each part is clickable (jumps to its step) with a lime dotted underline
@@ -271,13 +255,7 @@ function RuleForm({ c, open, r, d, onClose, call }) {
         <Field c={c} label="About"><ChoiceChips c={c} ariaLabel="Categories" anyLabel="Anything" value={f.categories} onChange={(categories) => setF({ ...f, categories })} options={d.categories.map(([k, label]) => [k, shortCat(label), { icon: CAT_ICON[k], hint: label }])} /></Field>
       </Step>
       <Step c={c} n={2} title="Who hears about it" id="rf-who">
-        <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}>{d.groups.map((g) => { const on = f.group_ids.includes(g.id); return (
-          <button key={g.id} type="button" role="checkbox" aria-checked={on} onClick={() => setF({ ...f, group_ids: on ? f.group_ids.filter((x) => x !== g.id) : [...f.group_ids, g.id] })}
-            className="focusable text-left rounded-xl p-3 flex flex-col gap-2" style={{ backgroundColor: on ? hexToRgba(c.signal, 0.07) : c.surface, border: `1px solid ${on ? hexToRgba(c.signal, 0.6) : c.hairline}`, transition: 'all var(--dur-2) var(--ease-out)' }}>
-            <span className="flex items-center justify-between gap-2"><span className="text-[13px] font-medium truncate" style={{ color: c.textPrimary }}>{g.name}</span>
-              <span aria-hidden="true" className="inline-flex items-center justify-center rounded-full shrink-0" style={{ width: 16, height: 16, border: `1.5px solid ${on ? c.signal : c.hairline}`, backgroundColor: on ? c.signal : 'transparent', color: c.onSignal }}>{on && <CheckIcon size={10} strokeWidth={3.2} />}</span></span>
-            <span className="flex items-center gap-2 text-[11px]" style={{ color: c.textTertiary }}>{g.emails.length ? <AvatarStack c={c} people={peopleOf(d, g.emails)} size={18} max={3} /> : null}{g.emails.length} people · {g.dest_ids.length} space{g.dest_ids.length === 1 ? '' : 's'}</span>
-          </button>); })}</div>
+        <GroupPicker c={c} d={d} value={f.group_ids} onChange={(group_ids) => setF({ ...f, group_ids })} />
         <Field c={c} label="Through"><OptionTiles c={c} ariaLabel="Channels" value={f.via} onChange={(via) => setF({ ...f, via })}
           options={[['EMAIL', 'Email', { icon: Mail, line: viaLine.EMAIL, warn: empty.EMAIL }], ['GCHAT', 'Google Chat', { icon: MessageSquare, line: viaLine.GCHAT, warn: empty.GCHAT }], ['WEBHOOK', 'Webhook', { icon: Webhook, line: viaLine.WEBHOOK, warn: empty.WEBHOOK }]]} /></Field>
       </Step>

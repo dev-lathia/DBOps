@@ -9,6 +9,7 @@
 //   NumberStepper    a small whole number with − / + and optional presets
 //   RecipientInput   email addresses as chips, like Gmail: type / paste, suggestions from DBOps users, invalid ones marked
 //   Avatar, AvatarStack  initials in an identity hue (never status colours)
+//   TimeField        a time of day (24 h): hours and minutes you can type, − / + in 15-minute steps, preset times (Batch 77)
 //
 // Keyboard: everything is reachable with Tab; Space/Enter toggles; arrows move inside Segmented / SeverityLadder.
 // Motion: 120–240 ms, off with reduced motion (globalStyle handles that).
@@ -154,6 +155,30 @@ export function NumberStepper({ c, value, onChange, min = 0, max = 9999, step = 
       {presets && <span className="inline-flex gap-1">{presets.map((p) => (
         <button key={p} type="button" onClick={() => set(p)} className="focusable text-[11px] mono px-2 py-0.5 rounded-full"
           style={{ color: n === p ? c.textPrimary : c.textTertiary, border: `1px solid ${n === p ? hexToRgba(c.signal, 0.6) : c.hairline}` }}>{p}</button>))}</span>}
+    </span>);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- TimeField
+// value: 'HH:MM' (24 h). Type in either part, or − / + by `step` minutes (wraps round midnight); presets: ['07:00', '08:00'].
+const pad2 = (n) => String(n).padStart(2, '0');
+const shiftHM = (at, d) => { const [h, m] = String(at || '00:00').split(':').map(Number); const t = (((h * 60 + m + d) % 1440) + 1440) % 1440; return pad2(Math.floor(t / 60)) + ':' + pad2(t % 60); };
+export function TimeField({ c, value = '08:00', onChange, step = 15, presets, ariaLabel = 'Time' }) {
+  const [h, m] = String(value || '00:00').split(':');
+  const part = (v, max, which) => (
+    <input aria-label={ariaLabel + (which === 'h' ? ' hours' : ' minutes')} value={v} inputMode="numeric" maxLength={2}
+      onChange={(e) => { const x = e.target.value.replace(/[^0-9]/g, '').slice(0, 2); onChange(which === 'h' ? x + ':' + m : h + ':' + x); }}
+      onBlur={() => { const n = Math.min(max, Number(v) || 0); onChange(which === 'h' ? pad2(n) + ':' + pad2(Number(m) || 0) : pad2(Number(h) || 0) + ':' + pad2(n)); }}
+      onKeyDown={(e) => { const d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0; if (d) { e.preventDefault(); onChange(shiftHM(value, which === 'h' ? d * 60 : d * step)); } }}
+      className="bare bg-transparent text-center text-[15px] mono font-semibold outline-none" style={{ width: 24, color: c.textPrimary }} />);
+  const b = (d, Icon, label) => <button type="button" aria-label={label} onClick={() => onChange(shiftHM(value, d * step))} className="focusable inline-flex items-center justify-center rounded-md" style={{ width: 24, height: 26, color: c.textSecondary }}><Icon size={13} /></button>;
+  return (
+    <span className="inline-flex items-center gap-2 flex-wrap">
+      <span role="group" aria-label={ariaLabel} className="inline-flex items-center rounded-lg p-0.5" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}>
+        {b(-1, Minus, step + ' minutes earlier')}{part(h, 23, 'h')}<span className="mono font-semibold" style={{ color: c.textTertiary }}>:</span>{part(m, 59, 'm')}{b(1, Plus, step + ' minutes later')}
+      </span>
+      {presets && <span className="inline-flex gap-1">{presets.map((p) => (
+        <button key={p} type="button" onClick={() => onChange(p)} className="focusable text-[11px] mono px-2 py-0.5 rounded-full"
+          style={{ color: value === p ? c.textPrimary : c.textTertiary, border: `1px solid ${value === p ? hexToRgba(c.signal, 0.6) : c.hairline}` }}>{p}</button>))}</span>}
     </span>);
 }
 
