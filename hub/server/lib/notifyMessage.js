@@ -4,7 +4,9 @@
 // An event (built by lib/notifyPlan.js):
 //   { type: 'raise' | 'worse' | 'resolve' | 'remind' | 'group' | 'test', alert, again, n, max, items, host }
 //   alert = { id, key, kind, sev, env, source, host, msg, first_seen, resolved_at, reopen_count, alert_class, ack_by, assigned_to }
-// ctx = { base (link base, e.g. https://dbops.example:8443), rule, group, now }
+// ctx = { base (link base, e.g. https://dbops.example:8443), rule, group, now, runbook }
+//   runbook (Batch 79) = { title, steps: ['1. …'], starter } from services/runbooks.js runbookFor() — its first steps go in the
+//   message (raise / worse / remind only; never on a resolve, a group or a test).
 // Titles (D14, rev 2): a plain [SEVERITY] tag + plain words, the same in email, Google Chat and the webhook — no emoji anywhere:
 //   [CRITICAL] PROD · APPDB3: Database is DOWN (since 03:02)      [RESOLVED] PROD · APPDB3: Database is DOWN — lasted 5 min
 import { BRAND, TONES, dot, esc, renderEmail, safeHref } from './emailLayout.js';
@@ -27,6 +29,7 @@ const CAT = {
   db_account: 'accounts', db_rotation: 'accounts',
   stale: 'dbops', unregistered: 'dbops',
   ora_error: 'errors', block_corruption: 'errors',   // Batch 78
+  forecast: 'space', dbops_health: 'dbops',   // Batch 79
 };
 export const categoryOf = (kind) => CAT[kind] || 'dbops';
 const hm = (d) => (d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '');
@@ -134,6 +137,20 @@ function timelineOf(ev, ctx, now) {
   return [raised, { label: ev.type === 'worse' ? 'Got worse' : 'This message', time: hm(now), state: 'now' },
     rm ? { label: 'Reminder if nobody is on it', time: plus(rm), state: 'next' } : { label: 'Resolved', time: 'when it clears', state: 'next' }];
 }
+// Batch 79: the runbook's first steps travel with the alert (who reads the message on a phone knows what to do first).
+const RB_TYPES = new Set(['raise', 'worse', 'remind']);
+export const runbookOf = (ev, ctx) => (ctx && ctx.runbook && Array.isArray(ctx.runbook.steps) && ctx.runbook.steps.length && RB_TYPES.has(ev.type) && ev.alert ? ctx.runbook : null);
+const rbHeading = (rb) => (rb.starter ? 'First steps (DBOps starter)' : 'First steps (your team\'s runbook)');
+const stepText = (x) => String(x).replace(/^\d{1,2}[.)]\s*/, '');
+function runbookBlock(rb, link) {
+  const rows = rb.steps.map((x, i) => `<tr><td width="34" valign="top" style="padding:${i ? 8 : 14}px 0 0 16px;"><div style="width:22px;height:22px;line-height:22px;border-radius:11px;text-align:center;`
+    + `background:${BRAND.graphite};color:${BRAND.lime};font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:11px;font-weight:700;">${i + 1}</div></td>`
+    + `<td valign="top" style="padding:${i ? 9 : 15}px 16px 0 8px;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;line-height:19px;color:${BRAND.text};">${esc(clip(stepText(x), 220))}</td></tr>`).join('');
+  const head = `<tr><td colspan="2" style="padding:14px 16px 0 16px;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:11px;line-height:14px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;color:${BRAND.muted};">${esc(rbHeading(rb))}</td></tr>`;
+  const foot = `<tr><td colspan="2" style="padding:12px 16px 14px 16px;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;font-size:12px;line-height:18px;color:${BRAND.muted};">`
+    + (link ? `The whole runbook, with the commands to copy, is on the alert: <a href="${esc(link)}" style="color:${BRAND.link};font-weight:600;text-decoration:none;">open it&nbsp;&#8594;</a>` : 'The whole runbook is on the alert in DBOps.') + '</td></tr>';
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${BRAND.line};border-radius:14px;border-collapse:separate;background:${BRAND.card};" bgcolor="${BRAND.card}">${head}${rows}${foot}</table>`;
+}
 export function emailFor(ev, ctx = {}) {
   const now = ctx.now || new Date();
   const subject = titleOf(ev, now); const tone = toneOf(ev); const t = TONES[tone];
@@ -146,6 +163,7 @@ export function emailFor(ev, ctx = {}) {
       + (alertLink(ctx.base, x) ? ` &nbsp;<a href="${esc(alertLink(ctx.base, x))}" style="color:${BRAND.link};text-decoration:none;font-weight:600;">Open&nbsp;&#8594;</a>` : '') + '</td></tr>').join('');
     blocks.push(`<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:1px solid ${BRAND.line};border-radius:14px;border-collapse:separate;">${rows}</table>`);
   }
+  const rb = runbookOf(ev, ctx); if (rb) blocks.push(runbookBlock(rb, link));   // Batch 79
   const headline = ev.type === 'group' ? `${ev.host}: ${(ev.items || []).length} new alerts` : ev.type === 'test' ? 'Notifications are working'
     : ev.type === 'resolve' ? `${target(ev.alert)} is back to normal` : clip(ev.alert.msg, 160);
   const intro = ev.type === 'resolve' ? `Cleared: "${clip(ev.alert.msg, 140)}". DBOps closed the alert by itself after it stayed clear.` : sentenceOf(ev, now);
@@ -165,6 +183,7 @@ export function emailFor(ev, ctx = {}) {
   const text = [subject, '', sentenceOf(ev, now), '',
     ...facts.map(([k, v]) => `${k}: ${v}`),
     ...(ev.type === 'group' ? (ev.items || []).map((x) => `- ${target(x)}: ${clip(x.msg, 160)}`) : []),
+    ...(runbookOf(ev, ctx) ? ['', rbHeading(ctx.runbook) + ':', ...ctx.runbook.steps.map((x, i) => `${i + 1}. ${clip(stepText(x), 220)}`)] : []),   // Batch 79
     ...(link ? ['', 'Open in DBOps: ' + link] : []), '', why(ctx)].join('\n');
   return { subject, text, html, accent: t.bar };
 }
@@ -177,6 +196,8 @@ export function chatFor(ev, ctx = {}) {
   const widgets = [{ textParagraph: { text: esc(sentenceOf(ev, now)) } }];
   for (const [k, v] of factsOf(ev, now)) if (k !== 'What') widgets.push({ decoratedText: { topLabel: k, text: esc(v) } });
   if (ev.type === 'group') for (const x of (ev.items || []).slice(0, 20)) widgets.push({ decoratedText: { topLabel: target(x), text: `${SEV[x.sev] ? SEV[x.sev].word.toUpperCase() + ' · ' : ''}${esc(clip(x.msg, 160))}`, wrapText: true } });
+  const rb = runbookOf(ev, ctx);   // Batch 79
+  if (rb) widgets.push({ textParagraph: { text: `<b>${esc(rbHeading(rb))}</b><br>` + rb.steps.map((x, i) => `${i + 1}. ${esc(clip(stepText(x), 200))}`).join('<br>') } });
   if (link) widgets.push({ buttonList: { buttons: [{ text: ev.type === 'group' ? 'Open the alerts in DBOps' : 'Open in DBOps', onClick: { openLink: { url: link } } }] } });
   const sub = ev.type === 'group' || ev.type === 'test' ? 'DBOps' : [ev.alert.env, target(ev.alert), ev.alert.host && ev.alert.host !== ev.alert.source ? ev.alert.host : null].filter(Boolean).join(' · ');
   return { text: title, cardsV2: [{ cardId: 'dbops-' + (ev.type === 'group' ? 'group' : ev.alert ? ev.alert.id : 'test'), card: { header: { title: clip(title, 120), subtitle: clip(sub, 120) }, sections: [{ widgets }] } }] };
@@ -194,6 +215,7 @@ export function webhookFor(ev, ctx = {}) {
     reminder: ev.type === 'remind' ? { n: ev.n, of: ev.max } : undefined,
     items: ev.type === 'group' ? (ev.items || []).map((x) => ({ id: x.id, kind: x.kind, severity: x.sev, target: x.source, message: x.msg, link: alertLink(ctx.base, x) })) : undefined,
     host: ev.type === 'group' ? ev.host : undefined,
+    runbook: runbookOf(ev, ctx) ? { title: ctx.runbook.title, starter: !!ctx.runbook.starter, steps: ctx.runbook.steps.map(stepText) } : undefined,   // Batch 79
   };
 }
 

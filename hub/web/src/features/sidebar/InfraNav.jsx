@@ -1,6 +1,6 @@
 // features/sidebar/InfraNav.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // The sidebar: environment / server / CDB / PDB tree, environment jump, dock.
-import { Archive, Bell, CheckCircle2, ChevronRight, Clock, Cloud, Database, FileText, Folder, GitBranch, HardDrive, Info, KeyRound, LayoutDashboard, List, Plus, RefreshCw, Server, Settings, ShieldCheck, TrendingUp, User, Users } from 'lucide-react';
+import { Archive, Bell, BookOpen, CheckCircle2, ChevronRight, Clock, Cloud, Database, FileText, Folder, GitBranch, HardDrive, Info, KeyRound, LayoutDashboard, List, Plus, RefreshCw, Server, Settings, ShieldCheck, TrendingUp, User, Users } from 'lucide-react';
 import { envHue, hexToRgba, prefersReducedMotion } from '../../design/tokens';
 import { Collapse, StatusDot } from '../../design/components/core';
 import { DbMark } from '../../design/components/motion';
@@ -180,7 +180,7 @@ export function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSele
       sc.scrollTo({ top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - off, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' }); };
     requestAnimationFrame(() => { setFlash(e.id); go(true); setTimeout(() => go(true), 230); flashT.current = setTimeout(() => setFlash(null), 1200); });
   }
-  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-credentials', 'Database accounts', kindIcon['admin-credentials']], ['admin-settings', 'System settings', kindIcon['admin-settings']], ['admin-notify', 'External notifications', Bell], ['about', 'About DBOps', Info]];   // about: Batch 67
+  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-credentials', 'Database accounts', kindIcon['admin-credentials']], ['admin-settings', 'System settings', kindIcon['admin-settings']], ['admin-notify', 'External notifications', Bell], ['admin-runbooks', 'Runbooks', BookOpen], ['about', 'About DBOps', Info]];   // about: Batch 67
   const inAdmin = String(selectedId || '').startsWith('admin-');
   return (
     <div className="flex-1 min-h-0 flex flex-col">

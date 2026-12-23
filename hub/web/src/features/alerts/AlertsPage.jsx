@@ -3,25 +3,33 @@
 // B (an event or an "unplanned outage — please review" record: closed by a person, or expires after 7 days); and the people side:
 // "I'm on it", notes, assign, snooze, close with a reason, each on the alert's timeline (and in the audit trail).
 // Tabs: Open · Needs review · Acknowledged · Snoozed · Unconfirmed / clearing · Resolved. Click an alert -> its panel.
+// Batch 79: the panel shows the alert kind's RUNBOOK (team's, per environment, or DBOps' starter), "Last time" (what fixed this kind
+// before, the same target first) and "What fixed it?" (open or resolved alerts). The close choices use the form kit (no native selects).
 import { AllClear } from '../../design/components/motion';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
-import { Chip, LiveErr, LiveSpinner, Modal } from '../../design/components/core';
+import { Chip, Collapse, LiveErr, LiveSpinner, Modal } from '../../design/components/core';
 import { SectionCard } from '../../design/components/card';
 import { CheckCircle2 } from 'lucide-react';
 import { ago, dbLabel, fmtDur, fmtSince } from '../../lib/format';
 import { AlertRow } from '../overview/Overview';
 import { useToast } from '../../design/components/toast';
+import { PickChips, Segmented } from '../../design/components/forms';   // Batch 79
+import { FixCards, FixForm, RunbookView } from './Knowledge';   // Batch 79
+import { BookOpen, History, Lightbulb, MessageSquarePlus, UserPlus } from 'lucide-react';   // Batch 79
+import { hexToRgba } from '../../design/tokens';   // Batch 79
+import { affectedText, groupByOutage } from '../../lib/alertGroups';   // Batch 79
+import { ChevronDown } from 'lucide-react';   // Batch 79
 
 const lasted = (from, to) => (from && to ? fmtDur(Math.max(0, (new Date(to) - new Date(from)) / 1000)) : '—');
 const sevLabel = { crit: 'Critical', warn: 'Warning', info: 'Info' };
 const REASONS = [['fixed', 'Fixed'], ['expected', 'Expected'], ['false_alarm', 'False alarm'], ['duplicate', 'Duplicate']];
 const CAUSES = [['os_patch', 'OS patch'], ['db_patch', 'Database patch'], ['planned_work', 'Planned work'], ['crash', 'Crash'], ['network', 'Network'], ['storage', 'Storage'], ['human_error', 'Human error'], ['other', 'Other']];
-const ACT_LABEL = { note: 'note', ack: "I'm on it", unack: 'no longer on it', assign: 'assigned', snooze: 'snoozed', unsnooze: 'un-snoozed', close: 'closed', review: 'reviewed', seen: 'seen in the alert log' };
+const ACT_LABEL = { note: 'note', ack: "I'm on it", unack: 'no longer on it', assign: 'assigned', snooze: 'snoozed', unsnooze: 'un-snoozed', close: 'closed', review: 'reviewed', seen: 'seen in the alert log', fix: 'what fixed it' };
 // Batch 78: the outage review says how the instance went down (from its alert log); the matching cause is pre-selected (still a person's choice)
 export const suggestedCause = (msg) => (/Clean shutdown/.test(msg || '') ? 'planned_work' : /— Crash|Crash at|Crash:/.test(msg || '') ? 'crash' : '');
 
-export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {   // canAct = ack.alerts (Batch 74)
+export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false, canRunbook = false }) {   // canAct = ack.alerts (Batch 74); canRunbook = manage.settings (Batch 79)
   const [st, setSt] = useState({ loading: true, error: null, alerts: [], pending: [], reviews: [], resolved: [], history: [], thresholds: null, lifecycle: null });
   const [f, setF] = useState('all'); const [tab, setTab] = useState('open');
   // Batch 76: "Open in DBOps" in an email / Chat message links to /alerts?alert=<id> and opens that alert's panel
@@ -63,7 +71,9 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {
           {tab === 'snoozed' && <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>Hidden from the Overview until the time shown; an alert that gets worse comes back at once.</p>}
           {list.length === 0 && tab === 'open' ? (<AllClear c={c} title="All clear" sub="No open alerts: nothing needs action."><p className="text-xs mt-2 max-w-xl" style={{ color: c.textTertiary }}>Evaluated from the latest telemetry: database down or unreachable, tablespace ≥ {t.ts_warn_pct ?? 85} %, filesystem ≥ {t.disk_warn_pct ?? 85} %, Fast Recovery Area ≥ {t.fra_warn_pct ?? 85} %, backups, accounts.</p></AllClear>)
             : list.length === 0 ? (<div className="p-10 text-center"><span style={{ color: c.ok }}><CheckCircle2 size={34} /></span><p className="text-sm font-medium mt-3">Nothing here</p></div>)
-            : list.map((a, i) => <AlertRow key={a.key || i} c={c} a={a} onNavigate={onNavigate} onOpen={open} last={i} />)}
+            : groupByOutage(list).map((g, i) => g.children.length   // Batch 79: a server's offline alert holds the alerts of its databases
+              ? <OutageGroup key={g.a.key || i} c={c} g={g} onNavigate={onNavigate} onOpen={open} last={i} />
+              : <AlertRow key={g.a.key || i} c={c} a={g.a} onNavigate={onNavigate} onOpen={open} last={i} />)}
         </SectionCard>)}
 
       {tab === 'resolved' && (
@@ -87,78 +97,145 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {
             <tbody>{st.history.map((h, i) => (<tr key={i} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{fmtSince(h.at)}</td><td className="px-5 py-2.5 mono">{h.name}</td>
               <td className="px-5 py-2.5 text-xs">{h.from || '—'}</td><td className="px-5 py-2.5 text-xs">{h.to || '—'}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textTertiary }}>{h.detail || ''}</td></tr>))}</tbody></table>)}
       </SectionCard>
-      <AlertPanel c={c} id={openId} canAct={canAct} canMaint={canMaint} onClose={() => setOpenId(null)} onChanged={load} onGo={(r, tab2) => { setOpenId(null); if (tab2 && r.entity_type === 'DATABASE') onNavigate(`db-${r.entity_id}`, tab2); else go(r); }} />
+      <AlertPanel c={c} id={openId} canAct={canAct} canMaint={canMaint} canRunbook={canRunbook} onRunbook={(kind) => { try { sessionStorage.setItem('dbops.runbook.kind', kind); } catch (_) { /* ignore */ } setOpenId(null); onNavigate('admin-runbooks'); }}
+        onClose={() => setOpenId(null)} onChanged={load} onGo={(r, tab2) => { setOpenId(null); if (tab2 && r.entity_type === 'DATABASE') onNavigate(`db-${r.entity_id}`, tab2); else go(r); }} />
     </div>
   );
 }
 
+// Batch 79 (plan 1.7 #6): the server is offline — its databases' alerts are the same problem, folded under it (open to see them).
+function OutageGroup({ c, g, onNavigate, onOpen, last }) {
+  const [show, setShow] = useState(false);
+  return (<div>
+    <AlertRow c={c} a={g.a} onNavigate={onNavigate} onOpen={onOpen} last={last} />
+    <div className="pl-11 pr-5 pb-3 -mt-1">
+      <button type="button" onClick={() => setShow((v) => !v)} aria-expanded={show} className="focusable inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full"
+        style={{ color: c.textSecondary, backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}>
+        <ChevronDown size={12} style={{ transform: show ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-1) var(--ease-out)' }} />
+        {affectedText(g.children)} — caused by this outage</button>
+      <Collapse open={show}><div className="mt-2 rounded-xl overflow-hidden" style={{ border: `1px solid ${c.hairline}`, boxShadow: `inset 3px 0 0 ${hexToRgba(c.textTertiary, 0.4)}` }}>
+        {g.children.map((x, i) => <AlertRow key={x.key || i} c={c} a={x} onNavigate={onNavigate} onOpen={onOpen} last={i} />)}
+      </div></Collapse>
+    </div>
+  </div>);
+}
+
 // One alert: what, where, since; its timeline; and what you can do with it.
-export function AlertPanel({ c, id, onClose, onChanged, onGo, canAct = true, canMaint = false }) {
+export function AlertPanel({ c, id, onClose, onChanged, onGo, canAct = true, canMaint = false, canRunbook = false, onRunbook }) {
   const toast = useToast();
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(''); const [to, setTo] = useState(''); const [reason, setReason] = useState('fixed'); const [cause, setCause] = useState('');
+  const [kTab, setKTab] = useState('runbook');   // Batch 79: Runbook · Last time · Timeline
   useEffect(() => {
     if (!id) return; setD(null); setErr(''); setNote(''); setTo(''); setReason('fixed'); setCause('');
-    api('/api/alerts/' + id).then((x) => { setD(x); if (x && x.alert && x.alert.kind === 'outage_review') setCause(suggestedCause(x.alert.msg)); }).catch((e) => setErr(e.message));
+    api('/api/alerts/' + id).then((x) => { setD(x); setKTab(x && x.knowledge && x.knowledge.runbook ? 'runbook' : (x && x.knowledge && x.knowledge.fixes && x.knowledge.fixes.length) ? 'fixes' : 'timeline');
+      if (x && x.alert && x.alert.kind === 'outage_review') setCause(suggestedCause(x.alert.msg)); }).catch((e) => setErr(e.message));
   }, [id]);
   if (!id) return null;
   async function act(action, body) {
     setBusy(true);
-    try { const x = await api('/api/alerts/' + id + '/' + action, { method: 'POST', body: JSON.stringify(body || {}) }); setD(x); setNote(''); onChanged && onChanged(); toast.ok('Saved'); }
+    try { const x = await api('/api/alerts/' + id + '/' + action, { method: 'POST', body: JSON.stringify(body || {}) }); setD((o) => ({ ...x, knowledge: x.knowledge || (o && o.knowledge) })); setNote(''); onChanged && onChanged(); toast.ok('Saved'); }
     catch (e) { toast.err(e.message); } finally { setBusy(false); }
   }
+  // Batch 79: "What fixed it?" — kept with the alert kind; shown next time under "Last time"
+  async function saveFix(body) {
+    setBusy(true);
+    try { const x = await api('/api/alerts/' + id + '/fix', { method: 'POST', body: JSON.stringify(body) }); setD(x); setKTab('fixes'); toast.ok('Fix saved — the next person will see it'); return true; }
+    catch (e) { toast.err(e.message); return false; } finally { setBusy(false); }
+  }
   const a = d && d.alert; const open = a && !a.resolved_at; const isB = a && a.alert_class === 'B';
-  const sel = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
-  const btn = (label, onClick, primary, disabled) => <button disabled={busy || disabled} onClick={onClick} className="focusable text-xs px-3 py-1.5 rounded-md" style={primary ? { backgroundColor: c.signal, color: c.onSignal, opacity: busy || disabled ? 0.5 : 1 } : { ...sel, opacity: busy || disabled ? 0.5 : 1 }}>{label}</button>;
+  // Batch 79 layout: padded sections with a label each — the alert, what you can do, (review), what DBOps knows.
+  const tone = a ? (a.sev === 'crit' ? c.crit : a.sev === 'warn' ? c.warn : c.info || c.textSecondary) : c.textSecondary;
+  const field = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
+  const btn = (label, onClick, primary, disabled, Icon) => (
+    <button type="button" disabled={busy || disabled} onClick={onClick} className="focusable inline-flex items-center justify-center gap-1.5 h-9 px-3.5 text-[13px] font-medium rounded-lg whitespace-nowrap"
+      style={{ ...(primary ? { backgroundColor: c.signal, color: c.onSignal } : field), opacity: busy || disabled ? 0.5 : 1, transition: 'opacity var(--dur-1) var(--ease-out)' }}>{Icon && <Icon size={14} />}{label}</button>);
+  const Label = ({ children }) => <p className="eyebrow mb-2" style={{ color: c.textTertiary }}>{children}</p>;
+  const inputRow = (value, setValue, placeholder, label, Icon, onGo) => (
+    <div className="flex gap-2">
+      <label className="flex-1 flex items-center gap-2 h-9 px-3 rounded-lg focus-within:ring-2" style={{ ...field, '--tw-ring-color': hexToRgba(c.signal, 0.35) }}>
+        <Icon size={14} style={{ color: c.textTertiary, flexShrink: 0 }} />
+        <input value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && value.trim()) onGo(); }} placeholder={placeholder} aria-label={placeholder}
+          className="flex-1 min-w-0 bg-transparent outline-none text-[13px]" style={{ color: c.textPrimary }} />
+      </label>
+      {btn(label, onGo, false, !value.trim())}
+    </div>);
   return (
-    <Modal c={c} open={!!id} onClose={onClose} title={a ? (isB ? 'Needs review' : 'Alert') + ' · ' + (a.source || '') : 'Alert'} width={620}>
+    <Modal c={c} open={!!id} onClose={onClose} title={a ? (isB ? 'Needs review' : 'Alert') + ' · ' + (a.source || '') : 'Alert'} width={680}>
+      <div className="p-5">{/* the Modal leaves padding to its content, like every other dialog */}
       {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
       {!d && !err && <p className="text-xs" style={{ color: c.textTertiary }}>Loading…</p>}
       {a && (
-        <div className="flex flex-col gap-4">
-          <div>
-            <p className="text-sm" style={{ color: a.sev === 'crit' ? c.crit : a.sev === 'warn' ? c.warn : c.textSecondary }}>{a.msg}</p>
-            <p className="text-[11px] mt-1" style={{ color: c.textTertiary }}>{dbLabel({ name: a.source, host: a.host })}{a.env ? ' · ' + a.env : ''} · since {fmtSince(a.first_seen)}{a.resolved_at ? ' · closed ' + fmtSince(a.resolved_at) + (a.close_reason ? ' (' + a.close_reason.replace(/_/g, ' ') + ')' : '') : ''}
-              {a.ack_by ? ' · on it: ' + a.ack_by : ''}{a.assigned_to ? ' · assigned: ' + a.assigned_to : ''}{a.snoozed_until && new Date(a.snoozed_until) > new Date() ? ' · snoozed until ' + fmtSince(a.snoozed_until) : ''}</p>
-            {a.entity_id != null && <span className="inline-flex gap-4"><button onClick={() => onGo(a)} className="focusable text-xs underline mt-1" style={{ color: c.signal }}>Open {a.entity_type === 'SERVER' ? 'the server' : 'the database'}</button>
-              {a.kind === 'ora_error' && a.entity_type === 'DATABASE' && <button onClick={() => onGo(a, 'alertlog')} className="focusable text-xs underline mt-1" style={{ color: c.signal }}>Open its alert log</button>}</span>}
-          </div>
-          {open && !canAct && <p className="text-[11px]" style={{ color: c.textTertiary }}>Your role can see alerts but not act on them.</p>}
-          {open && canAct && (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap gap-2">
-                {!a.ack_by ? btn("I'm on it", () => act('ack'), true) : btn('No longer on it', () => act('unack'))}
-                {a.snoozed_until && new Date(a.snoozed_until) > new Date() ? btn('Un-snooze', () => act('unsnooze'))
-                  : <>{btn('Snooze 1 h', () => act('snooze', { for: '1h' }))}{btn('4 h', () => act('snooze', { for: '4h' }))}{btn('Until tomorrow 08:00', () => act('snooze', { for: 'tomorrow' }))}</>}
-              </div>
-              <div className="flex gap-2">
-                <input value={to} onChange={(e) => setTo(e.target.value)} placeholder="Assign to (username)" className="focusable text-xs px-2.5 py-1.5 rounded-md flex-1" style={sel} />
-                {btn('Assign', () => act('assign', { to }), false, !to.trim())}
-              </div>
-              <div className="flex gap-2">
-                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note (e.g. disk extended by 50 GB)" className="focusable text-xs px-2.5 py-1.5 rounded-md flex-1" style={sel} />
-                {btn('Add note', () => act('note', { text: note }), false, !note.trim())}
-              </div>
-              {isB && (
-                <div className="flex flex-wrap items-center gap-2 pt-2" style={{ borderTop: `1px solid ${c.hairline}` }}>
-                  {a.kind === 'outage_review' && cause && suggestedCause(a.msg) === cause && <span className="text-[11px]" style={{ color: c.textTertiary }}>suggested from the alert log:</span>}
-                  {a.kind === 'outage_review' && <select value={cause} onChange={(e) => setCause(e.target.value)} className="focusable text-xs px-2 py-1.5 rounded-md" style={sel} aria-label="Cause"><option value="">What caused it?</option>{CAUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
-                  <select value={reason} onChange={(e) => setReason(e.target.value)} className="focusable text-xs px-2 py-1.5 rounded-md" style={sel} aria-label="Close reason">{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-                  {btn(a.kind === 'outage_review' ? 'Close review' : 'Close', () => act('close', { reason, cause: cause || undefined, text: note || undefined }), true, a.kind === 'outage_review' && !cause && !note.trim())}
-                  {/* Batch 75: record the outage as planned (counts as planned downtime; the SLA figure leaves it out) */}
-                  {a.kind === 'outage_review' && canMaint && btn('This was planned', () => act('planned', { text: note || undefined }))}
-                </div>)}
-              {!isB && <p className="text-[11px]" style={{ color: c.textTertiary }}>This alert closes by itself when the problem is gone.</p>}
-            </div>)}
-          <div>
-            <p className="eyebrow mb-2" style={{ color: c.textTertiary }}>Timeline</p>
-            <div className="flex flex-col gap-1.5 text-xs">
-              <p style={{ color: c.textSecondary }}><span className="mono" style={{ color: c.textTertiary }}>{fmtSince(a.first_seen)}</span> · raised{a.peak_sev && a.peak_sev !== a.sev ? ' (worst: ' + a.peak_sev + ')' : ''}</p>
-              {(d.events || []).map((e, i) => <p key={i} style={{ color: c.textSecondary }}><span className="mono" style={{ color: c.textTertiary }}>{fmtSince(e.at)}</span> · {e.by || 'dbops'} · {ACT_LABEL[e.action] || e.action}{e.text ? ': ' + e.text : ''}</p>)}
-              {a.resolved_at && <p style={{ color: c.ok }}><span className="mono" style={{ color: c.textTertiary }}>{fmtSince(a.resolved_at)}</span> · {a.resolve_note === 'cleared' ? 'resolved (the problem is gone)' : a.resolve_note === 'expired' ? 'expired, not reviewed' : a.resolve_note === 'target_removed' ? 'target removed' : 'closed'}</p>}
+        <div className="flex flex-col gap-5">
+          {/* the alert */}
+          <div className="rounded-xl px-4 py-3.5" style={{ backgroundColor: hexToRgba(tone, 0.07), border: `1px solid ${hexToRgba(tone, 0.3)}`, boxShadow: `inset 3px 0 0 ${tone}` }}>
+            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+              <span className="eyebrow px-2 py-0.5 rounded-full" style={{ color: tone, backgroundColor: hexToRgba(tone, 0.14) }}>{a.resolved_at ? 'Closed' : sevLabel[a.sev] || a.sev}</span>
+              {a.env && <span className="text-[11px] mono" style={{ color: c.textTertiary }}>{a.env}</span>}
             </div>
+            <p className="text-sm leading-relaxed" style={{ color: c.textPrimary }}>{a.msg}</p>
+            <p className="text-[11px] mt-2 leading-relaxed" style={{ color: c.textTertiary }}>{dbLabel({ name: a.source, host: a.host })} · since {fmtSince(a.first_seen)}{a.resolved_at ? ' · closed ' + fmtSince(a.resolved_at) + (a.close_reason ? ' (' + a.close_reason.replace(/_/g, ' ') + ')' : '') : ''}
+              {a.ack_by ? ' · on it: ' + a.ack_by : ''}{a.assigned_to ? ' · assigned: ' + a.assigned_to : ''}{a.snoozed_until && new Date(a.snoozed_until) > new Date() ? ' · snoozed until ' + fmtSince(a.snoozed_until) : ''}</p>
+            {a.entity_id != null && <div className="flex flex-wrap gap-4 mt-2"><button type="button" onClick={() => onGo(a)} className="focusable text-xs underline" style={{ color: c.signal }}>Open {a.entity_type === 'SERVER' ? 'the server' : 'the database'}</button>
+              {a.kind === 'ora_error' && a.entity_type === 'DATABASE' && <button type="button" onClick={() => onGo(a, 'alertlog')} className="focusable text-xs underline" style={{ color: c.signal }}>Open its alert log</button>}</div>}
           </div>
+          {open && !canAct && <p className="text-xs" style={{ color: c.textTertiary }}>Your role can see alerts but not act on them.</p>}
+          {/* what you can do */}
+          {open && canAct && (
+            <div>
+              <Label>Act</Label>
+              <div className="flex flex-col gap-2.5">
+                <div className="flex flex-wrap gap-2">
+                  {!a.ack_by ? btn("I'm on it", () => act('ack'), true) : btn('No longer on it', () => act('unack'))}
+                  {a.snoozed_until && new Date(a.snoozed_until) > new Date() ? btn('Un-snooze', () => act('unsnooze'))
+                    : <>{btn('Snooze 1 h', () => act('snooze', { for: '1h' }))}{btn('4 h', () => act('snooze', { for: '4h' }))}{btn('Until tomorrow 08:00', () => act('snooze', { for: 'tomorrow' }))}</>}
+                </div>
+                {inputRow(to, setTo, 'Assign to (username)', 'Assign', UserPlus, () => act('assign', { to }))}
+                {inputRow(note, setNote, 'Add a note (e.g. disk extended by 50 GB)', 'Add note', MessageSquarePlus, () => act('note', { text: note }))}
+                {!isB && <p className="text-[11px]" style={{ color: c.textTertiary }}>This alert closes by itself when the problem is gone.</p>}
+              </div>
+            </div>)}
+          {/* B alerts: a person closes them */}
+          {open && canAct && isB && (
+            <div className="rounded-xl p-4 flex flex-col gap-3.5" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}>
+              <p className="text-[13px] font-semibold" style={{ color: c.textPrimary }}>{a.kind === 'outage_review' ? 'Close the review' : 'Close the alert'}</p>
+              {a.kind === 'outage_review' && <div>
+                <p className="text-[11px] mb-1.5" style={{ color: c.textTertiary }}>What caused it?{cause && suggestedCause(a.msg) === cause ? ' — suggested from the alert log' : ''}</p>
+                <PickChips c={c} size="sm" value={cause} onChange={setCause} options={CAUSES} ariaLabel="Cause" allowNone /></div>}
+              <div>
+                <p className="text-[11px] mb-1.5" style={{ color: c.textTertiary }}>How did it end?</p>
+                <Segmented c={c} size="sm" value={reason} onChange={setReason} options={REASONS} ariaLabel="Close reason" />
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {btn(a.kind === 'outage_review' ? 'Close review' : 'Close', () => act('close', { reason, cause: cause || undefined, text: note || undefined }), true, a.kind === 'outage_review' && !cause && !note.trim())}
+                {/* Batch 75: record the outage as planned (counts as planned downtime; the SLA figure leaves it out) */}
+                {a.kind === 'outage_review' && canMaint && btn('This was planned', () => act('planned', { text: note || undefined }))}
+              </div>
+            </div>)}
+          {/* Batch 79: what DBOps knows about this kind of alert */}
+          {(() => { const k = d.knowledge || {}; const nFix = (k.fixes || []).length + (k.own_fixes || []).length;
+            return (<div className="flex flex-col gap-4 pt-5" style={{ borderTop: `1px solid ${c.hairline}` }}>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <p className="eyebrow" style={{ color: c.textTertiary }}>About this kind of alert</p>
+                <Segmented c={c} size="sm" value={kTab} onChange={setKTab} ariaLabel="About this alert" options={[['runbook', 'Runbook', { icon: BookOpen }], ['fixes', 'Last time' + (nFix ? ' · ' + nFix : ''), { icon: Lightbulb }], ['timeline', 'Timeline', { icon: History }]]} />
+              </div>
+              {kTab === 'runbook' && (k.runbook ? <RunbookView c={c} rb={k.runbook} onEdit={canRunbook && onRunbook ? () => onRunbook(a.kind) : null} />
+                : <p className="text-xs" style={{ color: c.textTertiary }}>No runbook for this kind of alert yet.{canRunbook && onRunbook ? <> <button type="button" onClick={() => onRunbook(a.kind)} className="focusable underline" style={{ color: c.signal }}>Write one</button></> : ' An admin can write one in Admin › Runbooks.'}</p>)}
+              {kTab === 'fixes' && (<div className="flex flex-col gap-3">
+                {(k.own_fixes || []).length > 0 && <><p className="eyebrow" style={{ color: c.textTertiary }}>On this alert</p><FixCards c={c} fixes={k.own_fixes} own /></>}
+                {(k.fixes || []).length > 0 && <><p className="eyebrow" style={{ color: c.textTertiary }}>The last times this was fixed</p><FixCards c={c} fixes={k.fixes} /></>}
+                {!nFix && <p className="text-xs leading-relaxed" style={{ color: c.textTertiary }}>{k.ready === false ? 'Needs migration 055.' : 'Nobody has said yet what fixes this kind of alert. When you fix it, write it below — it shows here next time.'}</p>}
+              </div>)}
+              {kTab === 'timeline' && (
+                <ol className="flex flex-col gap-2 text-xs">
+                  <li style={{ color: c.textSecondary }}><span className="mono" style={{ color: c.textTertiary }}>{fmtSince(a.first_seen)}</span> · raised{a.peak_sev && a.peak_sev !== a.sev ? ' (worst: ' + a.peak_sev + ')' : ''}</li>
+                  {(d.events || []).map((e, i) => <li key={i} style={{ color: c.textSecondary }}><span className="mono" style={{ color: c.textTertiary }}>{fmtSince(e.at)}</span> · {e.by || 'dbops'} · {ACT_LABEL[e.action] || e.action}{e.text ? ': ' + e.text : ''}</li>)}
+                  {a.resolved_at && <li style={{ color: c.ok }}><span className="mono" style={{ color: c.textTertiary }}>{fmtSince(a.resolved_at)}</span> · {a.resolve_note === 'cleared' ? 'resolved (the problem is gone)' : a.resolve_note === 'expired' ? 'expired, not reviewed' : a.resolve_note === 'target_removed' ? 'target removed' : 'closed'}</li>}
+                </ol>)}
+              {canAct && k.ready !== false && <FixForm c={c} busy={busy} resolved={!open} compact={!!open} onSave={saveFix} />}
+            </div>); })()}
         </div>)}
+      </div>
     </Modal>
   );
 }

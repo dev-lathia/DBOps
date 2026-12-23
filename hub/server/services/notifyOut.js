@@ -16,6 +16,7 @@ import { CATEGORIES, chatFor, emailFor, sampleEvent, titleOf, webhookFor } from 
 import { RESOLVED_LOOKBACK_MIN, deliveriesFor, eventForRule, maskUrl, planDispatch, validateDest, validateGroup, validateRule, validateSettings } from '../lib/notifyPlan.js';
 import { annotateMaintenance } from './maintenance.js';
 import { notifyEvent } from './notifications.js';
+import { runbookFor } from './runbooks.js';   // Batch 79: the runbook's first steps go in the message
 import { deleteSecret, getSecret, setSecret } from './notifySecrets.js';
 
 const notMigrated = (e) => /ORA-00904|ORA-00942/.test(String(e && e.message));
@@ -90,13 +91,15 @@ async function deliver(events, cfg, now) {
     const doneEmails = new Set(); const doneDests = new Set();
     for (const rule of ev.rules) {
       const evR = eventForRule(ev, rule); if (!evR) continue;
+      let runbook = null;   // Batch 79 (cached by services/runbooks.js; a failure only leaves the steps out)
+      if (evR.alert && evR.type !== 'group' && evR.type !== 'resolve') { try { runbook = await runbookFor(evR.alert.kind, evR.alert.env); } catch (_) { runbook = null; } }
       const groups = (rule.group_ids || []).map((id) => groupById.get(id)).filter(Boolean);
       const sig = evR.type === 'group' ? evR.items.map((x) => x.id).join(',') : '';
       for (const d0 of deliveriesFor(evR, rule, groups, destById)) {
         let d = d0;
         if (d.channel === 'EMAIL') { const to = d.to.filter((x) => !doneEmails.has(x + '|' + sig)); if (!to.length) continue; to.forEach((x) => doneEmails.add(x + '|' + sig)); d = { ...d, to }; }
         else { if (doneDests.has(d.dest.id + '|' + sig)) continue; doneDests.add(d.dest.id + '|' + sig); }
-        const ctx = { base: linkBase(cfg.settings), rule, groups, now };
+        const ctx = { base: linkBase(cfg.settings), rule, groups, now, runbook };
         const r = await sendTo(d, evR, ctx, cfg.settings);
         const row = { event: evR.type, alert_id: evR.alert ? evR.alert.id : null, rule_id: rule.id, channel: d.channel, dest_id: d.dest ? d.dest.id : null,
           target: targetText(d), ok: r.ok, error: r.error, title: titleOf(evR, now) };
@@ -284,7 +287,8 @@ export async function testEmail(to, user) {
 export async function preview(type, format) {
   const cfg = await config().catch(() => ({ ready: false }));
   const now = new Date(); const ev = sampleEvent(type, now);
-  const ctx = { base: linkBase(cfg.ready ? cfg.settings : {}), now, rule: { name: 'PROD critical' }, groups: [{ name: 'PROD DBAs' }] };
+  let runbook = null; if (ev.alert) { try { runbook = await runbookFor(ev.alert.kind, ev.alert.env); } catch (_) { runbook = null; } }   // Batch 79
+  const ctx = { base: linkBase(cfg.ready ? cfg.settings : {}), now, rule: { name: 'PROD critical' }, groups: [{ name: 'PROD DBAs' }], runbook };
   if (format === 'chat') return { format, body: chatFor(ev, ctx) };
   if (format === 'webhook') return { format, body: webhookFor(ev, ctx) };
   const m = emailFor(ev, ctx);

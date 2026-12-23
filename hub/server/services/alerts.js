@@ -9,6 +9,9 @@ import { loadSchedule } from './collectorsConfig.js';
 import { corruptionRows, stopHintsMap } from './alertLogEvents.js';   // Batch 78
 import { corruptionAlert, hintApplies, hintWords } from '../lib/oraEvents.js';   // Batch 78
 import { listRecentJobs } from './agentBus.js';
+import { dbopsInputs, forecastInputs } from './intelligence.js';   // Batch 79
+import { forecastAlerts } from '../lib/forecast.js';   // Batch 79
+import { dbopsAlerts } from '../lib/dbopsChecks.js';   // Batch 79
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
@@ -136,6 +139,21 @@ export async function evaluateLive(conn, t) {
     }
   } catch (_) { /* migration 046 not applied yet */ }
   alerts.sort((a, b) => rank[a.sev] - rank[b.sev]);
+  // Batch 79 (feature plan 1.7 #5): smart thresholds — warn BEFORE a tablespace, the FRA or a filesystem fills up (lib/forecast.js).
+  // Runs after the % checks, so a target that already has its % alert gets no forecast on top.
+  try {
+    const fi = await forecastInputs(conn);
+    const dbMap = new Map(dbs.map((r) => [Number(r.id), { name: r.name, env: r.env, host: r.host }]));
+    const srvMap = new Map(srv.map((r) => [Number(r.id), { hostname: r.hostname, env: r.env }]));
+    alerts.push(...forecastAlerts({ ts: fi.ts, fra: fi.fra, disk: fi.disk, dbs: dbMap, servers: srvMap, tFor, liveKeys: new Set(alerts.map((a) => a.key)) }));
+    if (fi.ok) evaluated.add('forecast');
+  } catch (e) { console.warn('[alerts] forecast skipped: ' + String(e.message).split(/\r?\n/)[0]); }
+  // Batch 79 (feature plan 1.7 #7): alerts on DBOps itself — collectors, its own space, failing notifications, the clean-up job
+  try {
+    const di = await dbopsInputs(conn);
+    alerts.push(...dbopsAlerts({ ...di, t: tFor(null) }));
+    if (di.ok) evaluated.add('dbops');
+  } catch (e) { console.warn('[alerts] DBOps self-check skipped: ' + String(e.message).split(/\r?\n/)[0]); }
   return { alerts, meta: { evaluated, known } };
 }
 // The sweep (index.js, about every 60 s): evaluate and write the alert lifecycle (services/alertLifecycle.js).

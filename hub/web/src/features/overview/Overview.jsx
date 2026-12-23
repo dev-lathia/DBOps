@@ -10,6 +10,7 @@ import { AlertTriangle, Bell, CheckCircle2, Database, HardDrive, Search, Server 
 import { SectionCard } from '../../design/components/card';
 import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { DataTable, selStyle } from '../../design/components/DataTable';
+import { ForecastBar } from '../alerts/Knowledge';   // Batch 79
 
 export function AlertRow({ c, a, onNavigate, last, onOpen }) {   // onOpen (Batch 74): the Alerts inbox opens the alert's panel instead of the target
   const col = a.sev === 'crit' ? c.crit : a.sev === 'warn' ? c.warn : c.textTertiary;
@@ -20,8 +21,11 @@ export function AlertRow({ c, a, onNavigate, last, onOpen }) {   // onOpen (Batc
       <div className="flex-1 min-w-0"><p className="text-sm"><span className="mono" style={{ color: c.textPrimary }}>{dbLabel({ name: a.source, host: a.host })}</span>{a.env && <span className="text-[10px] mono ml-2 px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>{a.env}</span>}</p>
         <p className="text-xs mt-0.5" style={{ color: col === c.textTertiary ? c.textSecondary : col, wordBreak: 'break-word' }}>{a.msg}</p>
         {/* Batch 54: what the alert history knows — state, worst severity so far, how often it came back */}
-        {(a.state || a.reopened > 0 || (a.peak_sev === 'crit' && a.sev !== 'crit') || a.ack_by || a.assigned_to || a.snoozed_until || a.maintenance) && (
+        {(a.state || a.reopened > 0 || (a.peak_sev === 'crit' && a.sev !== 'crit') || a.ack_by || a.assigned_to || a.snoozed_until || a.maintenance || a.forecast || a.kind === 'dbops_health') && (
           <p className="flex flex-wrap gap-1.5 mt-1">
+            {/* Batch 79: a forecast shows its runway; an alert about DBOps itself says so */}
+            {a.forecast && <ForecastBar c={c} f={a.forecast} sev={a.sev} />}
+            {a.kind === 'dbops_health' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: hexToRgba(c.signal, 0.1), color: c.signal }} title="DBOps watches itself: collectors, its own space, notifications, the clean-up job">DBOps itself</span>}
             {/* Batch 74: who is on it, who it is given to, snoozed */}
             {a.ack_by && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.signal }} title={a.ack_at ? 'since ' + fmtSince(a.ack_at) : undefined}>on it: {a.ack_by}</span>}
             {a.assigned_to && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }}>assigned: {a.assigned_to}</span>}

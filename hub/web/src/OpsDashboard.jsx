@@ -41,6 +41,7 @@ import { PostConnectForm, RegistryPage, SetupBanner } from './features/registry/
 import { AdminUsersPage } from './features/admin/AdminUsersPage';
 import { AdminSettingsPage } from './features/admin/AdminSettingsPage';
 import { NotificationsPage } from './features/admin/NotificationsPage';   // Batch 76
+import { AdminRunbooksPage } from './features/admin/AdminRunbooksPage';   // Batch 79
 import { ReportPage } from './features/reports/ReportPage';               // Batch 77
 import { AdminCollectorsPage } from './features/admin/AdminCollectorsPage';
 import { AdminCredentialsPage } from './features/admin/AdminCredentialsPage';
@@ -318,7 +319,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /><PlannedThisWeek c={c} planned={fleet && fleet.data ? fleet.data.planned : null} servers={servers} onOpen={() => navigateTo('maintenance')} /></div>);
   else if (selectedId === 'maintenance') content = <MaintenancePage c={c} servers={servers} canManage={canMaint} />;   // Batch 75
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
-  else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} canMaint={canMaint} />;
+  else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} canMaint={canMaint} canRunbook={(user && user.perms || []).includes('manage.settings')} />;
   else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
   else if (selectedId === 'reports') content = <ReportPage c={c} />;   // Batch 77: the report emails' "Open in DBOps"
   else if (selectedId === 'profile') content = <ProfilePage c={c} user={user} theme={theme} setTheme={setTheme} prefs={prefs} setPrefs={setPrefs} />;
@@ -327,6 +328,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedId === 'admin-collectors') content = <AdminCollectorsPage c={c} />;
   else if (selectedId === 'admin-credentials') content = <AdminCredentialsPage c={c} perms={(user && user.perms) || []} />;
   else if (selectedId === 'admin-notify') content = (user && user.perms || []).includes('manage.settings') ? <NotificationsPage c={c} /> : <p className="text-xs" style={{ color: c.textTertiary }}>External notifications are managed by admins.</p>;   // Batch 76
+  else if (selectedId === 'admin-runbooks') content = <AdminRunbooksPage c={c} canEdit={(user && user.perms || []).includes('manage.settings')} />;   // Batch 79: everyone may read, admins write
   else if (selectedId === 'admin-settings') content = <AdminSettingsPage c={c} theme={theme} setTheme={setTheme} refreshInterval={refreshInterval} setRefreshInterval={setRefreshInterval} canEdit={(user && user.perms || []).includes('manage.settings')} />;
   else if (selectedId === 'capacity') content = <CapacityPage c={c} servers={servers} onNavigate={navigateTo} />;
   else if (selectedId === 'audit') content = <AuditLogPage c={c} />;

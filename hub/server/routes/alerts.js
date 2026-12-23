@@ -3,12 +3,16 @@
 // PUT  /api/admin/alert-thresholds   { values: { <key>: number | null } } — null = back to the default    (manage.settings)
 // PUT  /api/admin/alert-thresholds/env   { environment, values: { <key>: number | null } } — per-environment override; null = global (Batch 71)
 // Every change is in the audit trail (SETTINGS / alert_thresholds_changed) with the values before and after.
+// Batch 79 (migration 055): POST /api/alerts/:id/fix  { text, script? } — "What fixed it?"   (ack.alerts)
+//   GET /api/runbooks · GET /api/runbooks/:kind   the runbook list / one kind with its saved versions, starter, fixes   (view.details)
+//   PUT /api/runbooks { kind, environment|null, title, body } · DELETE /api/runbooks/:kind/:ENV|ALL   (manage.settings; audited)
 import { requirePerm } from '../http/helpers.js';
 import * as agent from '../agent.js';
 import * as audit from '../audit.js';
 import { setAlertThresholdsEnv } from '../services/alertLifecycle.js';   // Batch 71
 import { alertAction, alertDetail } from '../services/alertActions.js';   // Batch 74
 import { alertWatch } from '../services/alertLogEvents.js';   // Batch 78
+import { deleteRunbook, listRunbooks, recordFix, runbookDetail, saveRunbook } from '../services/runbooks.js';   // Batch 79
 import { NOT_HANDLED } from './notHandled.js';
 
 export async function alertRoutes({ req, res, pathname, body, sess0, send }) {
@@ -61,6 +65,36 @@ export async function alertRoutes({ req, res, pathname, body, sess0, send }) {
     const guard = requirePerm(req, 'ack.alerts');   // DBAs and admins; read-only and auditor roles can look, not act
     if (guard.err) return send(guard.err.code, guard.err);
     try { audit.annotate({ label: ('alert ' + m[1] + ' ' + m[2]).slice(0, 200) }); return send(200, await alertAction(m[1], m[2], body || {}, guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  // Batch 79: "What fixed it?" — on an open or a resolved alert (people who may act on alerts)
+  if ((m = /^\/api\/alerts\/(\d{1,12})\/fix$/.exec(pathname)) && req.method === 'POST') {
+    const guard = requirePerm(req, 'ack.alerts');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { audit.annotate({ label: ('alert ' + m[1] + ' fix').slice(0, 200) }); return send(200, await recordFix(m[1], body || {}, guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  // Batch 79: runbooks — everyone who sees details may read them; admins (manage.settings) write them
+  if (pathname === '/api/runbooks' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await listRunbooks()); } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if ((m = /^\/api\/runbooks\/([a-z_]{1,40})$/.exec(pathname)) && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await runbookDetail(m[1])); } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/runbooks' && req.method === 'PUT') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { audit.annotate({ label: (String((body && body.kind) || '') + ' · ' + String((body && body.environment) || 'every environment')).slice(0, 200) }); return send(200, await saveRunbook(body || {}, guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message, errors: e.errors }); }
+  }
+  if ((m = /^\/api\/runbooks\/([a-z_]{1,40})\/([A-Z]{1,20})$/.exec(pathname)) && req.method === 'DELETE') {   // env 'ALL' = the general runbook
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { audit.annotate({ label: (m[1] + ' · ' + (m[2] === 'ALL' ? 'every environment' : m[2])).slice(0, 200) }); return send(200, await deleteRunbook(m[1], m[2] === 'ALL' ? null : m[2], guard.user)); }
     catch (e) { return send(e.status || 500, { error: e.message }); }
   }
   return NOT_HANDLED;

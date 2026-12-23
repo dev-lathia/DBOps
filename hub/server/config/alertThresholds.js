@@ -20,13 +20,20 @@ export const ALERT_THRESHOLDS = [
   { key: 'redo_switch_per_day', group: 'Redo', label: 'Redo switches — at least', unit: 'per 24 h', def: 50, min: 10, max: 2000 },
   { key: 'redo_interval_min', group: 'Redo', label: 'Redo switches — average interval under', unit: 'min', def: 10, min: 1, max: 120 },
   { key: 'account_crit_days', group: 'Database accounts', label: 'Password expiry — critical within', unit: 'days', def: 3, min: 0, max: 30 },
+  { key: 'forecast_warn_days', group: 'Forecast', label: 'Will be full within — warning', unit: 'days', def: 7, min: 2, max: 90 },   // Batch 79
+  { key: 'forecast_crit_days', group: 'Forecast', label: 'Will be full within — critical', unit: 'days', def: 2, min: 1, max: 30 },   // Batch 79
+  { key: 'dbops_job_late_h', group: 'DBOps itself', label: 'Clean-up job is late after', unit: 'h', def: 3, min: 2, max: 48 },   // Batch 79
   { key: 'resolve_after_min', group: 'Alert lifecycle', label: 'Mark resolved after the problem is gone for', unit: 'min', def: 2, min: 1, max: 60 },
   { key: 'reopen_window_min', group: 'Alert lifecycle', label: 'Re-open (flapping) when it returns within', unit: 'min', def: 10, min: 0, max: 240 },
   { key: 'resolved_show_days', group: 'Alert lifecycle', label: 'Show resolved alerts for', unit: 'days', def: 7, min: 1, max: 90 },
 ];
 // warning must stay below critical
 export const THRESHOLD_PAIRS = [['ts_warn_pct', 'ts_crit_pct'], ['fra_warn_pct', 'fra_crit_pct'], ['disk_warn_pct', 'disk_crit_pct'],
-  ['backup_db_warn_h', 'backup_db_crit_h'], ['backup_arch_warn_h', 'backup_arch_crit_h']];
+  ['backup_db_warn_h', 'backup_db_crit_h'], ['backup_arch_warn_h', 'backup_arch_crit_h'],
+  ['forecast_crit_days', 'forecast_warn_days']];   // Batch 79: days to full — the critical number is the SMALLER one
+// The words when a pair is broken.
+const pairText = (w, c, a, b) => (w === 'forecast_crit_days' ? `Will be full within — critical (${a} days) must be fewer days than the warning (${b} days)`
+  : `${BY_KEY.get(w).label} (${a}) must be lower than its critical value (${b})`);
 const BY_KEY = new Map(ALERT_THRESHOLDS.map((d) => [d.key, d]));
 const inRange = (d, v) => typeof v === 'number' && Number.isFinite(v) && v >= d.min && v <= d.max;
 
@@ -60,14 +67,14 @@ export function validateThresholdPatch(patch, current) {
     const after = { ...(current || defaultThresholds()) };
     for (const k of reset) after[k] = BY_KEY.get(k).def;
     Object.assign(after, set);
-    for (const [w, c] of THRESHOLD_PAIRS) if (!(after[w] < after[c])) errors.push(`${BY_KEY.get(w).label} (${after[w]}) must be lower than its critical value (${after[c]})`);
+    for (const [w, c] of THRESHOLD_PAIRS) if (!(after[w] < after[c])) errors.push(pairText(w, c, after[w], after[c]));
   }
   return errors.length ? { ok: false, errors } : { ok: true, set, reset };
 }
 
 // ---- Batch 71 (E7 / E5): per-environment values on top of the global ones -------------------------------------------
 // Lifecycle and telemetry settings stay global (they describe DBOps itself, not a database).
-const ENV_GLOBAL_ONLY = new Set(['Alert lifecycle', 'Telemetry']);
+const ENV_GLOBAL_ONLY = new Set(['Alert lifecycle', 'Telemetry', 'DBOps itself']);   // 'DBOps itself': Batch 79
 export const envAllowed = (key) => { const d = BY_KEY.get(key); return !!d && !ENV_GLOBAL_ONLY.has(d.group); };
 // The values for one environment: the global effective values, then that environment's overrides (unknown / global-only /
 // out-of-range keys ignored); a broken warning/critical pair falls back to the global pair.
@@ -94,7 +101,7 @@ export function validateEnvPatch(patch, globalEff, envCurrentStored) {
   if (!errors.length) {
     const after = { ...(envCurrentStored || {}) }; for (const k of reset) delete after[k]; Object.assign(after, set);
     const merged = { ...globalEff }; for (const [k, v] of Object.entries(after)) merged[k] = v;
-    for (const [w, c] of THRESHOLD_PAIRS) if (!(merged[w] < merged[c])) errors.push(`${BY_KEY.get(w).label} must stay below ${BY_KEY.get(c).label.toLowerCase()}`);
+    for (const [w, c] of THRESHOLD_PAIRS) if (!(merged[w] < merged[c])) errors.push(w === 'forecast_crit_days' ? pairText(w, c, merged[w], merged[c]) : `${BY_KEY.get(w).label} must stay below ${BY_KEY.get(c).label.toLowerCase()}`);
   }
   return errors.length ? { ok: false, errors } : { ok: true, set, reset };
 }

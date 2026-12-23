@@ -78,6 +78,9 @@ const ROUTES = [
   { m: 'PUT', re: /^\/api\/admin\/retention$/, cat: 'SETTINGS', action: 'retention_changed', fields: ['changes'] },   // Batch 71
   { m: 'POST', re: /^\/api\/alerts\/\d+\/(ack|unack|note|assign|snooze|unsnooze|close)$/, cat: 'ALERTS', action: 'alert_action', fields: ['text', 'to', 'for', 'reason', 'cause'] },   // Batch 74
   { m: 'POST', re: /^\/api\/alerts\/\d+\/planned$/, cat: 'ALERTS', action: 'outage_marked_planned', fields: ['text'] },   // Batch 75
+  { m: 'POST', re: /^\/api\/alerts\/\d+\/fix$/, cat: 'ALERTS', action: 'alert_fix_recorded', fields: ['text'] },   // Batch 79 (the script stays on the alert, not in the audit row)
+  { m: 'PUT', re: /^\/api\/runbooks$/, cat: 'SETTINGS', action: 'runbook_saved', fields: ['kind', 'environment', 'title'] },   // Batch 79 (the old text is in ALR_RUNBOOK_HIST)
+  { m: 'DELETE', re: /^\/api\/runbooks\/[a-z_]{1,40}\/[A-Z]{1,20}$/, cat: 'SETTINGS', action: 'runbook_deleted', fields: [] },   // Batch 79
   { m: 'POST', re: /^\/api\/maintenance(\/now)?$/, cat: 'MAINTENANCE', action: 'maintenance_planned', fields: ['scope_type', 'scope_id', 'environment', 'reason', 'starts_at', 'ends_at', 'recur', 'recur_days', 'recur_until', 'minutes', 'status'] },   // Batch 75
   { m: 'POST', re: /^\/api\/maintenance\/\d+\/(confirm|end)$/, cat: 'MAINTENANCE', action: 'maintenance_changed', fields: [] },   // Batch 75
   { m: 'POST', re: /^\/api\/ora-ignore\/apply$/, cat: 'ACTION', action: 'ora_ignore_list_changed', fields: ['database_ids', 'source_id'] },   // Batch 78b: the changes are in the label / before; each database's write is its own job

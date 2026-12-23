@@ -10,6 +10,8 @@
 //   RecipientInput   email addresses as chips, like Gmail: type / paste, suggestions from DBOps users, invalid ones marked
 //   Avatar, AvatarStack  initials in an identity hue (never status colours)
 //   TimeField        a time of day (24 h): hours and minutes you can type, − / + in 15-minute steps, preset times (Batch 77)
+//   PickChips        one choice out of many: pills in a radio group, optionally cleared by a second click (Batch 79)
+//   TextArea         multi-line text that grows with it; mono for scripts; counter near the limit; Ctrl+Enter submits (Batch 79)
 //
 // Keyboard: everything is reachable with Tab; Space/Enter toggles; arrows move inside Segmented / SeverityLadder.
 // Motion: 120–240 ms, off with reduced motion (globalStyle handles that).
@@ -287,5 +289,60 @@ export function RecipientInput({ c, value = [], onChange, people = [], placehold
         <span aria-live="polite">{note || (value.length ? <>{value.length} {value.length === 1 ? 'address' : 'addresses'}{known ? ` · ${known} DBOps user${known === 1 ? '' : 's'}` : ''}{wrong ? <span style={{ color: c.crit }}> · {wrong} to fix</span> : ''}</> : 'Paste a whole list — commas, semicolons or new lines all work.')}</span>
         {value.length > 1 && <button type="button" className="focusable hover:underline" onClick={() => { try { navigator.clipboard.writeText(value.join(', ')); setNote('Copied ' + value.length + ' addresses'); } catch (_) { /* ignore */ } }}>Copy all</button>}
       </div>
+    </div>);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- PickChips
+// Batch 79: ONE choice out of many (too many for Segmented): pills like ChoiceChips, but a radio group. value: one value or ''.
+// options: [[value, label, { icon, hint, dot }]]; allowNone: clicking the chosen pill again clears it.
+export function PickChips({ c, value, onChange, options, ariaLabel, allowNone = false, size = 'md' }) {
+  const idx = options.findIndex((o) => o[0] === value);
+  const key = (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0; if (!d) return;
+    e.preventDefault(); const n = ((idx < 0 ? (d > 0 ? -1 : 0) : idx) + d + options.length) % options.length; onChange(options[n][0]);
+    const el = e.currentTarget.querySelectorAll('[role=radio]')[n]; if (el) el.focus();
+  };
+  const pad = size === 'sm' ? '3px 10px' : '5px 12px';
+  return (
+    <div role="radiogroup" aria-label={ariaLabel} onKeyDown={key} className="flex flex-wrap gap-1.5">
+      {options.map(([v, label, o = {}], i) => {
+        const on = v === value; const Icon = o.icon;
+        return (<button key={String(v)} type="button" role="radio" aria-checked={on} tabIndex={on || (idx < 0 && i === 0) ? 0 : -1} title={o.hint}
+          onClick={() => onChange(on && allowNone ? '' : v)}
+          className={'focusable inline-flex items-center gap-1.5 rounded-full font-medium whitespace-nowrap ' + (size === 'sm' ? 'text-[11px]' : 'text-xs')}
+          style={{ padding: pad, color: on ? c.textPrimary : c.textSecondary, backgroundColor: on ? hexToRgba(c.signal, 0.14) : 'transparent',
+            border: `1px solid ${on ? hexToRgba(c.signal, 0.7) : c.hairline}`, boxShadow: on ? `0 0 0 3px ${hexToRgba(c.signal, 0.10)}` : 'none', transition: 'all var(--dur-1) var(--ease-out)' }}>
+          {o.dot && <span aria-hidden="true" className="inline-block rounded-full" style={{ width: 7, height: 7, backgroundColor: o.dot }} />}
+          {Icon && <Icon size={13} strokeWidth={2} style={{ color: on ? c.signal : c.textTertiary }} />}<span>{label}</span>
+        </button>);
+      })}
+    </div>);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- TextArea
+// Batch 79: the kit's multi-line field — grows with its text (minRows..maxRows), a quiet counter near the limit, optional mono
+// (scripts), a label and a hint; Ctrl/Cmd+Enter calls onSubmit. Same surface, border and focus ring as the other kit fields.
+export function TextArea({ c, value, onChange, label, hint, placeholder, max, minRows = 2, maxRows = 12, mono = false, onSubmit, ariaLabel, autoFocus, invalid }) {
+  const ref = useRef(null); const id = useId(); const [focus, setFocus] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current; if (!el) return;
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 18;
+    el.style.height = 'auto';
+    el.style.height = Math.min(Math.max(el.scrollHeight, lh * minRows + 18), lh * maxRows + 18) + 'px';
+  }, [value, minRows, maxRows]);
+  const n = String(value || '').length; const near = max && n > max * 0.8;
+  return (
+    <div className="flex flex-col gap-1">
+      {label && <label htmlFor={id} className="text-[11px] font-medium" style={{ color: c.textSecondary }}>{label}</label>}
+      <div className="relative rounded-lg" style={{ backgroundColor: c.raised, border: `1px solid ${invalid ? c.crit : focus ? hexToRgba(c.signal, 0.7) : c.hairline}`,
+        boxShadow: focus ? `0 0 0 3px ${hexToRgba(invalid ? c.crit : c.signal, 0.12)}` : 'none', transition: 'border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out)' }}>
+        <textarea ref={ref} id={id} value={value} placeholder={placeholder} aria-label={ariaLabel || label} autoFocus={autoFocus} rows={minRows} spellCheck={!mono}
+          onChange={(e) => onChange(max ? e.target.value.slice(0, max) : e.target.value)} onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
+          onKeyDown={(e) => { if (onSubmit && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onSubmit(); } }}
+          className={'block w-full resize-none bg-transparent outline-none px-3 py-2 ' + (mono ? 'mono text-[12px] leading-[18px]' : 'text-[13px] leading-[19px]')}
+          style={{ color: c.textPrimary, caretColor: c.signal }} />
+        {near && <span className="absolute right-2 bottom-1 mono text-[10px]" style={{ color: n >= max ? c.crit : c.textTertiary }}>{n}/{max}</span>}
+      </div>
+      {hint && <p className="text-[11px]" style={{ color: c.textTertiary }}>{hint}</p>}
     </div>);
 }

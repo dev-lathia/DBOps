@@ -1,7 +1,7 @@
 // features/shell/navigation.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Breadcrumbs, search, command palette, notifications, live chip, theme toggle, fleet strip.
 import { GOTO_HINT } from '../../lib/shortcuts';   // Batch 70
-import { AlertTriangle, Bell, BellRing, CalendarDays, CheckCircle2, ChevronRight, Circle, Clock, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellRing, BookOpen, CalendarDays, CheckCircle2, ChevronRight, Circle, Clock, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, StatusDot } from '../../design/components/core';
 import { envHue, healthTint, hexToRgba } from '../../design/tokens';
@@ -32,6 +32,7 @@ export function getPath(selectedId, dbTab, servers) {
   if (selectedId === 'admin-collectors') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-collectors', label: 'Collectors' }];
   if (selectedId === 'admin-settings') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-settings', label: 'System settings' }];
   if (selectedId === 'admin-notify') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-notify', label: 'External notifications' }];   // Batch 76
+  if (selectedId === 'admin-runbooks') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-runbooks', label: 'Runbooks' }];   // Batch 79
   if (selectedId === 'admin-credentials') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-credentials', label: 'Database accounts' }];
   const tabLabelMap = { health: 'Health', pdbs: 'PDBs', info: null, tablespaces: 'Tablespaces', sessions: 'Sessions', objects: 'Objects', users: 'Users', dataguard: 'Data Guard', archivelog: 'Archivelog', redo: 'Redo', backups: 'Backups', alertlog: 'Alert log', downtime: 'Downtime', resources: 'Resources', analysis: 'Analysis' };
   if (typeof selectedId === 'string' && selectedId.startsWith('bucket-')) {
@@ -83,7 +84,7 @@ export function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
   function clear() { setQ(''); }
   const items = [];
   servers.forEach((s) => { items.push({ id: `srv-${s.id}`, label: s.hostname, sub: 'Server' }); (s.databases || []).forEach((d) => items.push({ id: `db-${d.id}`, label: d.name + ' (' + s.hostname + ')', sub: 'Database' })); });
-  items.push({ id: 'admin-users', label: 'Users & roles', sub: 'Admin' }, { id: 'admin-registry', label: 'Registry', sub: 'Admin' }, { id: 'admin-collectors', label: 'Collectors', sub: 'Admin' }, { id: 'admin-credentials', label: 'Database accounts', sub: 'Admin' }, { id: 'admin-settings', label: 'System settings', sub: 'Admin' }, { id: 'admin-notify', label: 'External notifications', sub: 'Admin' });
+  items.push({ id: 'admin-users', label: 'Users & roles', sub: 'Admin' }, { id: 'admin-registry', label: 'Registry', sub: 'Admin' }, { id: 'admin-collectors', label: 'Collectors', sub: 'Admin' }, { id: 'admin-credentials', label: 'Database accounts', sub: 'Admin' }, { id: 'admin-settings', label: 'System settings', sub: 'Admin' }, { id: 'admin-notify', label: 'External notifications', sub: 'Admin' }, { id: 'admin-runbooks', label: 'Runbooks', sub: 'Admin' });
   const matches = q ? items.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
   return (
     <div className="relative flex-1 max-w-md mx-6">
@@ -190,7 +191,7 @@ export function paletteItems({ servers, fleet, perms, actions }) {
   const out = [];
   const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell], ['maintenance', 'Planned downtime', Clock], ['reports', 'Reports — daily, weekly, monthly', CalendarDays],   // reports: Batch 77
     ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
-    ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['admin-notify', 'External notifications — email, Google Chat, webhooks', BellRing], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
+    ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['admin-notify', 'External notifications — email, Google Chat, webhooks', BellRing], ['admin-runbooks', 'Runbooks — what to do per alert', BookOpen], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
   for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hint: GOTO_HINT[id], hay: label });   // hint: Batch 70
   for (const s of servers || []) {
     const env = String(s.environment || '').toUpperCase();
