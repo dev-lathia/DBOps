@@ -8,23 +8,23 @@ import {
 import { createPortal } from 'react-dom';
 import { LogoMark, Wordmark } from './brand.jsx';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LineChart, Line, ReferenceLine, ReferenceArea, ComposedChart, Area, Legend } from 'recharts';
+// ---- code reform D1a (Batch 43): shared helpers and the design kit live in lib/ and design/ ----
+import { ENV_META, ENV_OPTIONS, ENV_ORDER, STEP_LABELS, envLabel } from './lib/constants';
+import { _pad2, ago, dbLabel, fmtAgeH, fmtAxis, fmtB, fmtBytes, fmtDate, fmtDateTime, fmtDur, fmtMin, fmtMs, fmtNum, fmtSecs, fmtSince, fmtTime, timeAgo, timeOnly } from './lib/format';
+import { actionSummary, api, runAction } from './lib/api';
+import { dbHealth, isDownState, serverHealth } from './lib/health';
+import { buildInfra, filterInfra, infraAncestors } from './lib/infraTree';
+import { BK_KIND_ORDER, BK_SCHED, BK_TYPES, bucketCoverage, bucketSetsCsv, groupIntoSets } from './lib/bucketParser';
+import { copyText } from './lib/exportTables';
+import { cronHuman, cronParse } from './lib/cron';
+import { CAT_HUES, envHue, healthTint, hexToRgba, palettes, prefersReducedMotion, riskTone, seqFill } from './design/tokens';
+import { GLOBAL_STYLE } from './design/globalStyle';
+import { ToastCtx, ToastHost, useToast } from './design/components/toast';
+import { Bar1, Chip, Collapse, ConfirmDialog, CountUp, EmptyState, EnvChip, Field, KpiCard, KpiTile, LiveEmpty, LiveErr, LiveSpinner, Modal, ProdAck, RefreshBadge, SegBar, SevChip, SplitBar, StatusDot, TabSearch, Toggle, ToneChip, WarnNote } from './design/components/core';
+import { ExportCtx, SectionCard, SqlCell } from './design/components/card';
+import { Donut, HeatStrip } from './design/components/charts';
+import { MindMap } from './design/components/MindMap';
 
-// Quiet Signal design tokens (references/DBOps-UI-UX-DESIGN.md §3). Every colour in the app comes from here.
-// signal = Signal Lime (you / selection / primary action / brand) — never status. ok/warn/crit/info = status only.
-const palettes = {
-  dark: { void: '#0B0D10', surface: '#121519', raised: '#1A1E24', hairline: '#252A31', textPrimary: '#ECEFF2', textSecondary: '#9BA3AE', textTertiary: '#7C8590',
-    ok: '#2DD4BF', warn: '#F5B53D', crit: '#FF5C6C', info: '#6AA8FF', signal: '#B8F24A', onSignal: '#0B0D10', onOk: '#04211C',
-    shadow: 'none', shadowPop: '0 24px 48px -12px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.03)', shadowHover: '0 10px 24px -12px rgba(0,0,0,0.6)', mode: 'dark' },
-  light: { void: '#F4F5F2', surface: '#FFFFFF', raised: '#EDEFEA', hairline: '#DFE2DB', textPrimary: '#15181B', textSecondary: '#535C66', textTertiary: '#6B737D',
-    ok: '#0E9384', warn: '#B7700A', crit: '#D93445', info: '#2F6FDB', signal: '#437A0C', onSignal: '#FFFFFF', onOk: '#FFFFFF',
-    shadow: '0 1px 2px rgba(20,24,20,0.06), 0 1px 1px rgba(20,24,20,0.04)', shadowPop: '0 24px 48px -12px rgba(20,24,20,0.22), 0 0 0 1px rgba(20,24,20,0.04)', shadowHover: '0 10px 24px -12px rgba(20,24,20,0.25)', mode: 'light' },
-};
-// identity hues (environments) — never status, never a filled container (design doc §3.2)
-const ENV_HUE = {
-  dark: { PROD: '#B794F6', TEST: '#7CC4FA', DEV: '#F28FC6', RND: '#CDB892', OTHER: '#94A3B8' },
-  light: { PROD: '#7C3AED', TEST: '#0369A1', DEV: '#BE185D', RND: '#7C6A48', OTHER: '#64748B' },
-};
-const envHue = (c, e) => { const t = ENV_HUE[c.mode === 'light' ? 'light' : 'dark']; return t[String(e || '').toUpperCase()] || t.OTHER; };
 function useSystemDark() {
   const q = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   const [dark, setDark] = useState(q ? q.matches : true);
@@ -32,112 +32,9 @@ function useSystemDark() {
   return dark;
 }
 
-const GLOBAL_STYLE = `
-  @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
-  :root { --ease-out: cubic-bezier(.2,.8,.2,1); --dur-1: 120ms; --dur-2: 180ms; --dur-3: 240ms; }
-  .app-root { font-family: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-feature-settings: 'ss01', 'cv11'; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
-    transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out); }
-  .mono { font-family: 'Geist Mono', 'JetBrains Mono', ui-monospace, 'SF Mono', monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  .text-\[10px\] { font-size: 11px !important; }   /* design doc §4: minimum 11px */
-  .text-\[11px\] { font-size: 12px !important; }
-  .eyebrow { font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
-  ::selection { background: var(--c-signal-a); }
-  * { scrollbar-width: thin; scrollbar-color: var(--c-hairline) transparent; }
-  *::-webkit-scrollbar { width: 10px; height: 10px; }
-  *::-webkit-scrollbar-track { background: transparent; }
-  *::-webkit-scrollbar-thumb { background-color: var(--c-hairline); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
-  *::-webkit-scrollbar-thumb:hover { background-color: var(--c-text-tertiary); }
-  button { transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out); }
-  button:disabled { cursor: not-allowed; }
-  .focusable:focus-visible, button:focus-visible, a:focus-visible, [role=button]:focus-visible { outline: 2px solid var(--c-signal); outline-offset: 2px; }
-  select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.bare) { transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
-  select:focus, textarea:focus, input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.bare):focus { outline: none; border-color: var(--c-signal) !important; box-shadow: 0 0 0 3px var(--c-signal-a); }
-  input.bare:focus { outline: none; }
-  input[type=checkbox], input[type=radio] { accent-color: var(--c-signal); }
-  input::placeholder, textarea::placeholder { color: var(--c-text-tertiary); }
-  @keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(2.6); opacity: 0; } }
-  @keyframes skel-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
-  .skel { background: linear-gradient(90deg, var(--c-raised) 25%, var(--c-hairline) 50%, var(--c-raised) 75%); background-size: 800px 100%; animation: skel-shimmer 1.4s ease-in-out infinite; border-radius: 6px; }
-  @keyframes spin-loop { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  @keyframes spin-once { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  .spin-once { animation: spin-once 0.6s var(--ease-out); }
-  .row-hover:hover { background-color: var(--c-raised); }
-  @keyframes sidebar-in { from { transform: translateX(-14px); opacity: 0.3; } to { transform: translateX(0); opacity: 1; } }
-  @keyframes toast-in { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
-  @keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-  @keyframes fade-up { from { transform: translateY(6px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-  .fade-up { animation: fade-up 220ms var(--ease-out) backwards; }   /* fill 'backwards': no persistent transform, so cards don't trap popovers */
-  @keyframes page-in { from { transform: translateY(4px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-  .page-in { animation: page-in var(--dur-3) var(--ease-out) backwards; }
-  @keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes pop-in { from { transform: translateY(6px) scale(0.98); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
-  .overlay { animation: overlay-in var(--dur-2) var(--ease-out); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
-  .pop-in { animation: pop-in var(--dur-3) var(--ease-out); }
-  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-  .breathe { animation: breathe 2s ease-in-out infinite; }
-  @keyframes crit-glow { 0%,100% { box-shadow: 0 0 0 0 rgba(255,92,108,0.0); } 50% { box-shadow: 0 0 0 4px rgba(255,92,108,0.18); } }
-  .fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-2) var(--ease-out); }
-  .fold.open { grid-template-rows: 1fr; }
-  .fold > .fold-inner { overflow: hidden; min-height: 0; }
-  .chev { transition: transform var(--dur-2) var(--ease-out); }
-  .chev.open { transform: rotate(90deg); }
-  .lift { transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
-  .lift:not(:disabled):hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
-  .fleet-strip { height: 4px; transition: height var(--dur-2) var(--ease-out); }
-  .fleet-strip:hover { height: 10px; }
-  .fleet-strip > button { transition: filter var(--dur-1) var(--ease-out), opacity var(--dur-1); }
-  .fleet-strip > button:hover { filter: brightness(1.25); }
-  kbd.k { font-family: 'Geist Mono', 'JetBrains Mono', monospace; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 5px; border: 1px solid var(--c-hairline); background: var(--c-raised); color: var(--c-text-tertiary); }
-  .tab:hover { color: var(--c-text-primary) !important; }
-  .noscrollbar { scrollbar-width: none; } .noscrollbar::-webkit-scrollbar { display: none; }
-  .jump > span { transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out); }
-  .jump:not(:disabled):hover > span { transform: rotate(45deg) scale(1.35); }
-  @keyframes env-flash { 0% { box-shadow: 0 0 0 0 transparent; } 25% { box-shadow: 0 0 0 2px var(--flash); background-color: var(--flash-bg); } 100% { box-shadow: 0 0 0 0 transparent; } }
-  .env-flash { animation: env-flash 1100ms var(--ease-out); }
-  @keyframes diamond-glow { 0%, 100% { box-shadow: 0 0 0 2px var(--glow-soft), 0 0 8px 1px var(--glow); } 50% { box-shadow: 0 0 0 3px var(--glow-soft), 0 0 14px 3px var(--glow); } }
-  .diamond-glow { animation: diamond-glow 2.4s ease-in-out infinite; }
-  @keyframes breathe-ring { 0%, 100% { box-shadow: 0 0 0 0 var(--c-signal-a); } 50% { box-shadow: 0 0 0 5px var(--c-signal-a); } }
-  .breathe-ring { animation: breathe-ring 2.6s ease-in-out infinite; }
-  @keyframes log-in { from { opacity: 0; transform: translateX(-6px); background-color: rgba(184,242,74,0.10); } to { opacity: 1; transform: none; } }
-  .log-in { animation: log-in 700ms var(--ease-out); }
-  @keyframes dg-flow { to { stroke-dashoffset: -28; } }
-  .dg-flow { animation: dg-flow 0.9s linear infinite; } .dg-flow.slow { animation-duration: 2.2s; }
-  .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; } }
-  .tbl-scroll { max-height: 460px; overflow: auto; }
-  .tbl-scroll thead th { position: sticky; top: 0; background: var(--c-surface); z-index: 1; }
-  .card-export { opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
-  .has-export:hover .card-export, .card-export:focus-within, .card-export.open { opacity: 1; }
-`;
 
-function hexToRgba(hex, alpha) {
-  const h = hex.replace('#', '');
-  return `rgba(${parseInt(h.substring(0, 2), 16)},${parseInt(h.substring(2, 4), 16)},${parseInt(h.substring(4, 6), 16)},${alpha})`;
-}
-const statusColor = (c, s) => {
-  const k = (s || '').toString().toLowerCase();
-  if (k === 'ok' || k === 'open' || k === 'online' || k === 'active') return c.ok;
-  if (k === 'warn' || k === 'warning') return c.warn;
-  if (k === 'crit' || k === 'critical' || k === 'error' || k === 'offline' || k === 'down' || k === 'unreachable' || k === 'listener_down') return c.crit;
-  return c.textTertiary;
-};
-function matchesSearch(obj, fields, q) {
-  if (!q) return true;
-  const s = q.toLowerCase();
-  return fields.some((f) => String(obj[f] || '').toLowerCase().includes(s));
-}
 
-async function api(path, opts) {
-  const r = await fetch(path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opts });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || d.msg || `HTTP ${r.status}`);
-  return d;
-}
 
-const ENV_OPTIONS = ['RND', 'DEV', 'TEST', 'PROD'];
-const CDB_MODES = ['CDB', 'PDB', 'Non-CDB'];
-const DB_ROLES = ['Primary', 'Standby', 'Physical Standby', 'Snapshot'];
-const STEP_LABELS = { connect: 'Connect', read_user: 'Read-only account', write_user: 'Write account', register: 'Register', telemetry: 'First telemetry', blocked: 'Blocked', provision: 'Provision', detect: 'Detect', discover: 'Discover' };
 
 function useRegistry() {
   const [servers, setServers] = useState([]);
@@ -235,239 +132,10 @@ function getPath(selectedId, dbTab, servers) {
   return [{ id: 'overview', label: 'Overview' }];
 }
 
-function StatusDot({ status, c, size = 8 }) {
-  const color = statusColor(c, status);
-  const k = (status || '').toString().toLowerCase();
-  const healthy = k === 'ok' || k === 'open' || k === 'online' || k === 'active';
-  const abnormal = color === c.crit || color === c.warn;
-  if (!healthy && !abnormal)      // unknown / no data: a hollow ring, so it can never be mistaken for "all good"
-    return <span className="inline-flex rounded-full" style={{ height: size, width: size, border: `1.5px solid ${c.textTertiary}`, opacity: 0.8 }} title="no data" />;
-  return (<span className="relative inline-flex" style={{ height: size, width: size }}>{abnormal && <span className="absolute inset-0 rounded-full" style={{ backgroundColor: hexToRgba(color, 0.4), animation: 'pulse-ring 1.6s ease-out infinite' }} />}<span className="relative rounded-full" style={{ backgroundColor: color, height: size, width: size, opacity: healthy ? 0.85 : 1 }} /></span>);
-}
-function Bar1({ pct, c, color }) {
-  const col = color || (pct > 85 ? c.crit : pct > 70 ? c.warn : c.ok);
-  return (<div className="h-1.5 rounded-full overflow-hidden transition-colors duration-150" style={{ backgroundColor: c.hairline }}><div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, backgroundColor: col, transition: 'width 500ms ease, background-color 150ms ease' }} /></div>);
-}
-function Toggle({ on, onClick, c }) {
-  return (<button onClick={onClick} className="focusable relative inline-flex h-5 w-9 rounded-full transition-colors duration-150" style={{ backgroundColor: on ? c.signal : c.hairline }}><span className="absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all duration-150" style={{ left: on ? 18 : 2 }} /></button>);
-}
-// ===========================================================================
-// Toasts — one tiny notification system for the whole app (replaces alert()/inline flashes)
-// ===========================================================================
-const ToastCtx = createContext(null);
-const NOOP_TOAST = { ok: () => {}, err: () => {}, info: () => {} };
-function useToast() { return useContext(ToastCtx) || NOOP_TOAST; }
-function ToastItem({ c, t, dismiss }) {
-  const col = t.kind === 'err' ? c.crit : t.kind === 'ok' ? c.ok : c.signal;
-  const Icon = t.kind === 'err' ? AlertTriangle : t.kind === 'ok' ? CheckCircle2 : Circle;
-  const left = useRef(t.dur); const started = useRef(Date.now()); const timer = useRef(null); const [paused, setPaused] = useState(false);
-  useEffect(() => {
-    if (paused) { left.current -= Date.now() - started.current; clearTimeout(timer.current); return undefined; }
-    started.current = Date.now(); timer.current = setTimeout(() => dismiss(t.id), Math.max(200, left.current));
-    return () => clearTimeout(timer.current);
-  }, [paused]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return (
-    <div role="status" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} className="relative overflow-hidden rounded-xl"
-      style={{ width: 360, backgroundColor: c.surface, border: `1px solid ${hexToRgba(col, 0.35)}`, boxShadow: c.shadowPop, animation: 'toast-in 240ms cubic-bezier(.2,.8,.2,1)', wordBreak: 'break-word' }}>
-      <div className="flex items-start gap-3 px-3.5 py-3">
-        <span className="mt-0.5 shrink-0" style={{ color: col }}><Icon size={16} /></span>
-        <div className="flex-1 min-w-0"><p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: col }}>{t.kind === 'err' ? 'Error' : t.kind === 'ok' ? 'Done' : 'Notice'}</p><p className="text-xs mt-0.5" style={{ color: c.textPrimary, lineHeight: 1.45 }}>{t.msg}</p></div>
-        <button onClick={() => dismiss(t.id)} aria-label="Dismiss" className="focusable shrink-0 p-1 rounded-md" style={{ color: c.textTertiary }}><X size={14} /></button>
-      </div>
-      <div style={{ height: 3, backgroundColor: hexToRgba(col, 0.15) }}><div style={{ height: 3, backgroundColor: col, transformOrigin: 'left', animation: `toast-bar ${t.dur}ms linear forwards`, animationPlayState: paused ? 'paused' : 'running' }} /></div>
-    </div>
-  );
-}
-function ToastHost({ c, toasts, dismiss }) {
-  return (
-    <div className="fixed z-[60] flex flex-col gap-2.5" style={{ right: 20, top: 20 }}>
-      {toasts.map((t) => <ToastItem key={t.id} c={c} t={t} dismiss={dismiss} />)}
-    </div>
-  );
-}
 
-// ===========================================================================
-// Table export — works on ANY card that contains a <table>, read straight from the DOM,
-// so no table needed rewiring: Copy as Markdown / CSV, or Print (Save as PDF from the dialog).
-// ===========================================================================
-function tableRows(tbl) {
-  // Read a cell's export text. Header cells (TH) carry their label inside a <button>
-  // (DataTable wraps every sortable header in a button + a filter button), so for TH we
-  // keep button text but drop icons; data cells (TD) strip action buttons entirely.
-  const cellText = (td) => {
-    const isHead = td.tagName === 'TH';
-    const cl = td.cloneNode(true);
-    // always drop nested tables + form controls + icon svgs
-    cl.querySelectorAll('table,svg,input,select').forEach((n) => n.remove());
-    if (isHead) {
-      // keep the button text (the column label); the filter button contributes no text
-      return cl.textContent.replace(/\s+/g, ' ').trim();
-    }
-    cl.querySelectorAll('button').forEach((n) => n.remove());
-    return cl.textContent.replace(/\s+/g, ' ').trim();
-  };
-  const rows = [];
-  for (const tr of tbl.querySelectorAll(':scope > thead > tr, :scope > tbody > tr, :scope > tr')) {
-    const cells = [...tr.children].filter((x) => x.tagName === 'TD' || x.tagName === 'TH');
-    if (!cells.length) continue;
-    if (cells.length === 1 && (cells[0].querySelector('table') || cells[0].colSpan > 1)) continue;   // expander / "no rows" filler
-    rows.push(cells.map(cellText));
-  }
-  if (!rows.length) return rows;
-  const keep = rows[0].map((_, i) => rows.some((r) => (r[i] || '') !== ''));      // drop empty icon/action columns
-  return rows.map((r) => r.filter((_, i) => keep[i]));
-}
-function cardTables(card) { return [...card.querySelectorAll('table')].map(tableRows).filter((r) => r.length > 0); }
-// Where am I? Provided once by the app shell so every copy / print says WHICH database / server / tab it came from.
-const ExportCtx = createContext({ lines: [] });
-async function copyText(text) {
-  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (_e) { /* fall through */ }
-  // plain-http fallback (navigator.clipboard only exists on https/localhost): hidden textarea + execCommand
-  const ta = document.createElement('textarea');
-  ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
-  document.body.appendChild(ta); ta.focus(); ta.select();
-  let ok = false; try { ok = document.execCommand('copy'); } catch (_e) { ok = false; }
-  document.body.removeChild(ta); return ok;
-}
-const mdEsc = (v) => String(v).replace(/\|/g, '\\|');
-const toMarkdown = (title, tables, lines) => tables.map((rows, i) => (i === 0 ? (title ? `**${title}**\n\n` : '') + (lines && lines.length ? lines.map(([k, v]) => `${k}: ${v}`).join(' · ') + '\n\n' : '') : '') + '| ' + rows[0].map(mdEsc).join(' | ') + ' |\n| ' + rows[0].map(() => '---').join(' | ') + ' |\n' + rows.slice(1).map((r) => '| ' + r.map(mdEsc).join(' | ') + ' |').join('\n')).join('\n\n');
-const toCsv = (tables) => tables.map((rows) => rows.map((r) => r.map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n')).join('\n\n');
-const escHtml = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-function printTables(title, tables, lines) {
-  const w = window.open('', '_blank');
-  if (!w) return false;
-  const meta = (lines || []).map(([k, v]) => `<tr><td class="mk">${escHtml(k)}</td><td>${escHtml(v)}</td></tr>`).join('');
-  const body = tables.map((rows) => '<table><thead><tr>' + rows[0].map((h) => `<th>${escHtml(h)}</th>`).join('') + '</tr></thead><tbody>' + rows.slice(1).map((r) => '<tr>' + r.map((v) => `<td>${escHtml(v)}</td>`).join('') + '</tr>').join('') + '</tbody></table>').join('');
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(title || 'DBOps')}</title><style>body{font:12px/1.4 -apple-system,Segoe UI,Arial,sans-serif;margin:24px;color:#111}h1{font-size:15px;margin:0 0 2px}p{margin:0 0 14px;color:#666}table{border-collapse:collapse;width:100%;margin-bottom:18px}th,td{border:1px solid #bbb;padding:4px 7px;text-align:left;vertical-align:top;word-break:break-word}th{background:#eee}table.meta{width:auto;margin-bottom:14px}table.meta td{border:none;padding:1px 14px 1px 0}td.mk{color:#666}.brand{font-size:10px;letter-spacing:.08em;color:#888;text-transform:uppercase;margin-bottom:6px}@media print{body{margin:8mm}}</style></head><body><div class="brand">DBOps · Database Operations Platform</div><h1>${escHtml(title || 'DBOps')}</h1><table class="meta">${meta}<tr><td class="mk">Exported</td><td>${escHtml(fmtDateTime(new Date()))}</td></tr></table>${body}</body></html>`);
-  w.document.close(); w.focus(); setTimeout(() => { try { w.print(); } catch (_e) {} }, 250);
-  return true;
-}
-function ExportMenu({ c, cardRef, title }) {
-  const [open, setOpen] = useState(false); const box = useRef(null); const toast = useToast(); const ctx = useContext(ExportCtx);
-  useEffect(() => {
-    if (!open) return undefined;
-    const off = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
-    document.addEventListener('mousedown', off); return () => document.removeEventListener('mousedown', off);
-  }, [open]);
-  async function go(kind) {
-    setOpen(false);
-    const t = cardRef.current ? cardTables(cardRef.current) : [];
-    if (!t.length) { toast.info('Nothing to export in this table.'); return; }
-    const rowCount = t.reduce((n, r) => n + r.length - 1, 0);
-    if (kind === 'print') { if (!printTables(title, t, ctx.lines)) toast.err('Pop-up blocked — allow pop-ups to print.'); return; }
-    const ok = await copyText(kind === 'md' ? toMarkdown(title, t, ctx.lines) : toCsv(t));
-    if (ok) toast.ok(`Copied ${rowCount} row${rowCount === 1 ? '' : 's'} as ${kind === 'md' ? 'Markdown' : 'CSV'}`);
-    else toast.err('Copy was blocked by the browser. Use Print / Save as PDF, or open the dashboard over https.');
-  }
-  const item = 'focusable block w-full text-left text-xs px-3 py-2 row-hover whitespace-nowrap';
-  return (
-    <div ref={box} className={'card-export relative ' + (open ? 'open' : '')}>
-      <button onClick={() => setOpen(!open)} title="Copy / print this table" className="focusable p-1.5 rounded-md" style={{ color: c.textTertiary }}><Copy size={13} /></button>
-      {open && (<div className="absolute right-0 mt-1 rounded-md overflow-hidden z-30 shadow-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
-        <button className={item} onClick={() => go('md')}>Copy as Markdown</button>
-        <button className={item} onClick={() => go('csv')}>Copy as CSV</button>
-        <button className={item} onClick={() => go('print')} style={{ borderTop: `1px solid ${c.hairline}` }}>Print / Save as PDF</button>
-      </div>)}
-    </div>
-  );
-}
 
-// `source`: where the card's numbers come from (view / collector, and the formula). Shown as an (i) next to the title,
-// so every figure can be traced. Plain text; hover or keyboard focus shows it.
-function SourceInfo({ c, text }) {
-  if (!text) return null;
-  return (<span tabIndex={0} role="note" aria-label={'Source: ' + text} title={text} className="focusable inline-flex items-center align-middle ml-1.5 rounded cursor-help" style={{ color: c.textTertiary }}><Info size={12} /></span>);
-}
-function SectionCard({ c, title, action, children, className = '', source }) {
-  const ref = useRef(null); const [hasTable, setHasTable] = useState(false);
-  useEffect(() => {
-    const el = ref.current; if (!el) return undefined;
-    const check = () => setHasTable(!!el.querySelector('table'));
-    check(); const mo = new MutationObserver(check); mo.observe(el, { childList: true, subtree: true });
-    return () => mo.disconnect();
-  }, []);
-  const hasHeader = !!(title || action || source);
-  const exp = hasTable ? <ExportMenu c={c} cardRef={ref} title={typeof title === 'string' ? title : ''} /> : null;
-  return (
-    <div ref={ref} className={`relative has-export rounded-xl ${className}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
-      {hasHeader && (<div className="flex items-center justify-between gap-3 px-5 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}><h2 className="text-[13px] font-semibold tracking-tight">{title}<SourceInfo c={c} text={source} /></h2><div className="flex items-center gap-2">{exp}{action}</div></div>)}
-      {!hasHeader && exp && <div className="absolute z-10" style={{ right: 8, top: 6 }}>{exp}</div>}
-      {children}
-    </div>
-  );
-}
-function Field({ c, label, hint, children }) {
-  return (<div><label className="text-xs font-medium block mb-1" style={{ color: c.textSecondary }}>{label}</label>{children}{hint && <p className="text-[10px] mt-1 leading-snug" style={{ color: c.textTertiary }}>{hint}</p>}</div>);
-}
-function Modal({ open, onClose, title, children, width = 560, c }) {
-  useEffect(() => { function onKey(e) { if (e.key === 'Escape') onClose(); } if (open) window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [open, onClose]);
-  if (!open) return null;
-  return (
-    <div className="overlay fixed inset-0 z-50 flex items-center justify-center px-4" style={{ backgroundColor: 'rgba(5,7,9,0.55)' }} onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} onClick={(e) => e.stopPropagation()} className="pop-in w-full rounded-2xl overflow-hidden max-h-[85vh] overflow-y-auto" style={{ maxWidth: width, backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>
-        <div className="flex items-center justify-between px-5 py-4 sticky top-0 z-[1]" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-[15px] font-semibold tracking-tight">{title}</h2><button onClick={onClose} className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
-        {children}
-      </div>
-    </div>
-  );
-}
 
-// ---- SQL cell: click the truncated text to pop a tiny 2-option menu (Copy / View full)
-// right at the cursor — like a context menu, not a permanently-visible affordance. ----
-function SqlCell({ sql, c }) {
-  const [menuAt, setMenuAt] = useState(null); // {x,y} or null
-  const [showFull, setShowFull] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const menuRef = useRef(null);
-  useEffect(() => {
-    if (!menuAt) return;
-    function onDocClick(e) { if (menuRef.current && !menuRef.current.contains(e.target)) setMenuAt(null); }
-    function onEsc(e) { if (e.key === 'Escape') setMenuAt(null); }
-    document.addEventListener('mousedown', onDocClick);
-    window.addEventListener('keydown', onEsc);
-    return () => { document.removeEventListener('mousedown', onDocClick); window.removeEventListener('keydown', onEsc); };
-  }, [menuAt]);
-  if (!sql) return <span style={{ color: c.textTertiary }}>—</span>;
-  const short = sql.length > 44 ? sql.slice(0, 43) + '…' : sql;
-  async function copy() { if (await copyText(sql)) { setCopied(true); setTimeout(() => setCopied(false), 1200); } }
-  return (
-    <>
-      <span
-        className="mono text-xs cursor-pointer hover:underline"
-        style={{ color: c.textSecondary, textDecorationColor: c.hairline }}
-        onClick={(e) => { e.stopPropagation(); setMenuAt({ x: e.clientX, y: e.clientY }); }}
-        title="Click for options"
-      >{short}</span>
-      {menuAt && (
-        <div
-          ref={menuRef}
-          className="fixed z-50 flex overflow-hidden rounded-md shadow-lg transition-colors duration-150"
-          style={{ left: menuAt.x + 6, top: menuAt.y + 6, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}
-        >
-          <button onClick={() => { copy(); setMenuAt(null); }} className="focusable flex items-center gap-1.5 text-xs px-3 py-2 row-hover transition-colors duration-150" style={{ color: c.textPrimary, borderRight: `1px solid ${c.hairline}` }}>
-            <Copy size={12} />Copy
-          </button>
-          <button onClick={() => { setShowFull(true); setMenuAt(null); }} className="focusable flex items-center gap-1.5 text-xs px-3 py-2 row-hover transition-colors duration-150" style={{ color: c.textPrimary }}>
-            <Maximize2 size={12} />View full
-          </button>
-        </div>
-      )}
-      <Modal open={showFull} onClose={() => setShowFull(false)} title="Full SQL text (SQL_FULLTEXT)" c={c} width={700}>
-        <div className="p-5">
-          <pre className="text-xs mono whitespace-pre-wrap p-3 rounded-md" style={{ backgroundColor: c.raised, color: c.textSecondary, maxHeight: 400, overflow: 'auto' }}>{sql}</pre>
-          {sql.length >= 3000 && <p className="text-[11px] mt-2" style={{ color: c.warn }}>Shown text is cut at 3,000 characters.</p>}
-          <div className="flex justify-end mt-3"><button onClick={copy} className="focusable flex items-center gap-1 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><Copy size={12} />{copied ? 'Copied' : 'Copy'}</button></div>
-        </div>
-      </Modal>
-    </>
-  );
-}
 
-// Batch: unambiguous DB identity — a DB name is not unique across servers (IDEN on two
-// hosts, DTPSSCDB on two hosts). Always show "NAME (host)" so no DB reference is ever
-// ambiguous. The DB id is the true key; this is the human label. Host = the server
-// hostname verbatim from the registry.
-function dbLabel(db) { if (!db) return ''; const h = db.host || db.hostname; const n = db.name || db.source || ''; if (!h) return n; if (!n) return h; return n + ' (' + h + ')'; }
 function Breadcrumb({ path, onNavigate, c }) {
   return (<nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs whitespace-nowrap min-w-0 overflow-hidden">{path.map((seg, i) => (<span key={i} className="flex items-center gap-1.5 shrink-0">{i > 0 && <ChevronRight size={11} style={{ color: c.textTertiary }} />}<button disabled={seg.clickable === false} onClick={() => onNavigate(seg)} className="focusable rounded px-0.5 disabled:cursor-default hover:underline underline-offset-4" style={{ color: i === path.length - 1 ? c.textSecondary : c.textTertiary, backgroundColor: 'transparent' }}>{seg.label}</button></span>))}</nav>);
 }
@@ -497,89 +165,7 @@ function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
   );
 }
 
-// ===========================================================================
-// INFRASTRUCTURE SIDEBAR (Batch 32 / F-3a) — layered containers, not a flat tree:
-//   Environment (tinted container, health badge) → Server (neutral container) → CDB (indigo/blue container with its PDBs inset)
-//   | non-CDB database (directly under its server — never a fake CDB) | Cron jobs / Bucket utility rows.
-// Built ONLY from the registry + the fleet health feed (the same sources as before — no new feed, no hardcoded names).
-// Expansion is stored as the set of COLLAPSED ids (localStorage), so new servers/DBs appear open; selecting anything opens its parents.
-// ===========================================================================
-const ENV_ORDER = ['PROD', 'TEST', 'DEV', 'RND'];
-const ENV_META = {   // labels; colours come from envHue(c, env) (theme-aware identity hues, design doc §3.2)
-  PROD: { label: 'PRODUCTION', color: '#B794F6' }, TEST: { label: 'TESTING', color: '#7CC4FA' },
-  DEV: { label: 'DEVELOPMENT', color: '#F28FC6' }, RND: { label: 'R&D', color: '#CDB892' }, OTHER: { label: 'UNASSIGNED', color: '#94A3B8' },
-};
-const isCdbMode = (m) => /^(cdb|yes|y|true|1)$/i.test(String(m == null ? '' : m).trim());
 
-// ---- infra-tree:start — pure helpers (no React). Unit-tested by slicing this block out of the file. ----
-function buildServerNodes(servers, fleet) {
-  const fd = (fleet && fleet.databases) || [], fs = (fleet && fleet.servers) || [];
-  const dbById = Object.fromEntries(fd.map((d) => [d.id, d])), srvById = Object.fromEntries(fs.map((x) => [x.id, x]));
-  const have = !!fleet;
-  return (servers || []).map((s) => {
-    const dbs = (s.databases || []).map((db) => {
-      const h = have ? dbHealth(dbById[db.id]) : 'unknown';
-      // PDBs come from the SAME discovery list as the PDBs tab / counts / header (fleet.pdb_list = CUR_PDB_STATUS);
-      // the registry list is only the fallback before the first discovery.
-      const fl = dbById[db.id] && dbById[db.id].pdb_list;
-      const src = fl ? fl.filter((x) => x.registered_id != null).map((x) => ({ id: x.registered_id, name: x.name, open_mode: x.open_mode, restricted: x.restricted })) : (db.pdbs || []).map((x) => ({ id: x.id, name: x.name }));
-      const pdbs = src.map((pdb) => {
-        const open = pdb.open_mode == null ? true : String(pdb.open_mode).toUpperCase().startsWith('READ');
-        const st = h === 'crit' ? 'crit' : h === 'unknown' ? 'unknown' : (!open || pdb.restricted === 'YES') ? 'warn' : 'ok';
-        return { id: `pdb-${pdb.id}`, label: pdb.name, kind: 'pdb', status: st, note: !open ? String(pdb.open_mode || '').toLowerCase() : pdb.restricted === 'YES' ? 'restricted' : '' };
-      });
-      const isCdb = db.dbType !== 'ATP' && (isCdbMode(db.cdbMode) || pdbs.length > 0);
-      return { id: `db-${db.id}`, label: db.name, kind: 'database', status: h, isCdb, atp: db.dbType === 'ATP', role: db.role || '', children: pdbs };
-    });
-    const cloud = s.connectionMethod === 'hub_direct';
-    const sh = have ? serverHealth(srvById[s.id]) : 'unknown';
-    const utils = cloud ? [{ id: `bucket-${s.id}`, label: 'Bucket', kind: 'bucket' }] : [{ id: `cron-${s.id}`, label: 'Cron jobs', kind: 'cron' }];
-    const lbl = s.agentStatus === 'PENDING' ? `${s.hostname} · waiting` : (s.setupDone === false ? `${s.agentHostname || s.hostname} · new` : s.hostname);
-    const status = cloud ? worstOf(dbs.map((d) => d.status)) : (sh === 'ok' && dbs.some((d) => d.status === 'crit') ? 'warn' : sh);
-    const issues = dbs.reduce((n, d) => n + (d.status === 'crit' || d.status === 'warn' ? 1 : 0) + d.children.filter((p) => p.status === 'crit' || p.status === 'warn').length, 0);
-    return { id: `srv-${s.id}`, label: cloud ? s.hostname : lbl, kind: 'server', cloud, env: String(s.environment || '').toUpperCase(), status, issues, dbs, utils };
-  });
-}
-function buildInfra(servers, fleet) {
-  const nodes = buildServerNodes(servers, fleet);
-  const by = new Map();
-  for (const n of nodes) { const e = ENV_ORDER.includes(n.env) ? n.env : 'OTHER'; if (!by.has(e)) by.set(e, []); by.get(e).push(n); }
-  const keys = [...ENV_ORDER, ...(by.has('OTHER') ? ['OTHER'] : [])];
-  return keys.map((e) => {
-    const list = by.get(e) || [];
-    const status = list.length ? worstOf(list.map((s) => s.status)) : 'none';
-    return { id: `env-${e}`, env: e, label: ENV_META[e].label, color: ENV_META[e].color, status, servers: list, issues: list.filter((s) => s.status === 'crit' || s.status === 'warn').length };
-  });
-}
-// id -> list of ancestor container ids (env, server, CDB) — used to open the path to whatever is selected
-function infraAncestors(envs) {
-  const m = new Map();
-  for (const e of envs) for (const s of e.servers) {
-    m.set(s.id, [e.id]);
-    for (const u of s.utils) m.set(u.id, [e.id, s.id]);
-    for (const d of s.dbs) { m.set(d.id, [e.id, s.id]); for (const p of d.children) m.set(p.id, [e.id, s.id, d.id]); }
-  }
-  return m;
-}
-// search keeps the hierarchy: a matching container keeps ALL its contents; otherwise only matching descendants (and their parents) stay
-function filterInfra(envs, q) {
-  const qq = String(q || '').trim().toLowerCase(); if (!qq) return envs;
-  const hit = (x) => String(x || '').toLowerCase().includes(qq);
-  const out = [];
-  for (const e of envs) {
-    if (hit(e.label) || hit(e.env)) { if (e.servers.length) out.push(e); continue; }
-    const servers = [];
-    for (const s of e.servers) {
-      if (hit(s.label)) { servers.push(s); continue; }
-      const dbs = s.dbs.map((d) => (hit(d.label) ? d : { ...d, children: d.children.filter((p) => hit(p.label)) })).filter((d) => hit(d.label) || d.children.length);
-      const utils = s.utils.filter((u) => hit(u.label));
-      if (dbs.length || utils.length) servers.push({ ...s, dbs, utils });
-    }
-    if (servers.length) out.push({ ...e, servers, base: e });   // base: the badge keeps counting the whole environment
-  }
-  return out;
-}
-// ---- infra-tree:end ----
 
 const SIDEBAR_MIN = 232, SIDEBAR_MAX = 480, SIDEBAR_DEFAULT = 288;
 const clampSidebarW = (w) => { const n = Number(w); return Number.isFinite(n) ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(n))) : SIDEBAR_DEFAULT; };
@@ -592,7 +178,6 @@ function Chev({ open, c, onClick, label }) {
   return (<span role="button" tabIndex={-1} aria-label={label} onClick={(e) => { e.stopPropagation(); onClick(); }} className="inline-flex shrink-0 items-center justify-center rounded" style={{ width: 16, height: 16, color: c.textTertiary, cursor: 'pointer' }}><ChevronRight size={13} className={'chev' + (open ? ' open' : '')} /></span>);
 }
 const Spacer = () => <span className="shrink-0" style={{ width: 16 }} />;
-function Collapse({ open, children }) { return <div className={'fold' + (open ? ' open' : '')} aria-hidden={!open}><div className="fold-inner">{children}</div></div>; }
 function SelMark({ c }) { return <span className="absolute left-0 top-1.5 bottom-1.5 rounded-full" style={{ width: 2, backgroundColor: c.signal }} />; }
 function treeRow(c, sel, extra) { return { backgroundColor: sel ? c.raised : 'transparent', color: sel ? c.textPrimary : c.textSecondary, ...(extra || {}) }; }
 function EnvBadge({ c, env: shown }) {
@@ -786,74 +371,7 @@ function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSelect, ale
   );
 }
 
-function EmptyState({ c, title, subtitle, action, icon: Icon = Database }) {
-  return (<div className="flex flex-col items-center justify-center py-14 px-6 text-center fade-up"><span className="h-12 w-12 rounded-2xl flex items-center justify-center mb-3.5" style={{ backgroundColor: c.raised, color: c.textTertiary, boxShadow: `inset 0 0 0 1px ${c.hairline}` }}><Icon size={22} strokeWidth={1.75} /></span><h3 className="text-[15px] font-semibold tracking-tight" style={{ color: c.textPrimary }}>{title}</h3>{subtitle && <p className="text-[13px] mt-1 max-w-sm leading-relaxed" style={{ color: c.textTertiary }}>{subtitle}</p>}{action}</div>);
-}
 
-// ================================================================
-// MIND MAP
-// ================================================================
-function layoutMindMap(root, expanded) {
-  const positions = {}; let maxDepth = 0; const cursor = { y: 0 };
-  function walk(node, depth) {
-    maxDepth = Math.max(maxDepth, depth);
-    const isOpen = expanded.has(node.id);
-    const hasKids = node.children && node.children.length > 0;
-    if (!hasKids || !isOpen) { const y = cursor.y; positions[node.id] = { x: depth, y, depth, node }; cursor.y += 1; return y; }
-    const childYs = node.children.map((ch) => walk(ch, depth + 1));
-    const y = (childYs[0] + childYs[childYs.length - 1]) / 2;
-    positions[node.id] = { x: depth, y, depth, node };
-    return y;
-  }
-  walk(root, 0);
-  return { positions, maxDepth, rows: Math.max(cursor.y, 1) };
-}
-function MindMap({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) {
-  const [expanded, setExpanded] = useState(() => new Set(defaultExpanded || [root.id]));
-  const [scale, setScale] = useState(1);                 // 27B: zoom (only offered when `zoomable`)
-  const { positions, maxDepth, rows } = layoutMindMap(root, expanded);
-  const NODE_W = 208, NODE_H = 40, COL_W = 272, ROW_H = 52;
-  const width = (maxDepth + 1) * COL_W + 40;
-  const height = rows * ROW_H + 40;
-  function toggle(id) { setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
-  function collectEdges(node) { const edges = []; if (expanded.has(node.id) && node.children) node.children.forEach((ch) => { edges.push([node.id, ch.id]); edges.push(...collectEdges(ch)); }); return edges; }
-  function collectVisible(node) { const list = [node]; if (expanded.has(node.id) && node.children) node.children.forEach((ch) => list.push(...collectVisible(ch))); return list; }
-  const edges = collectEdges(root); const nodes = collectVisible(root);
-  const vh = Math.max(height, 200);
-  return (
-    <div className="relative">
-    {zoomable && (<div className="absolute flex items-center gap-1 rounded-md px-1 py-0.5 z-10" style={{ right: 10, top: 8, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
-      <button onClick={() => setScale((x) => Math.max(0.5, Math.round((x - 0.15) * 100) / 100))} className="focusable text-xs px-1.5" style={{ color: c.textSecondary }} aria-label="Zoom out">−</button>
-      <button onClick={() => setScale(1)} className="focusable text-[10px] mono px-1" style={{ color: c.textTertiary }} aria-label="Reset zoom">{Math.round(scale * 100)}%</button>
-      <button onClick={() => setScale((x) => Math.min(1.6, Math.round((x + 0.15) * 100) / 100))} className="focusable text-xs px-1.5" style={{ color: c.textSecondary }} aria-label="Zoom in">+</button></div>)}
-    <div className="overflow-auto rounded-md" style={{ maxHeight: 560, backgroundColor: c.void, border: `1px solid ${c.hairline}` }}>
-      <svg width={width * scale} height={vh * scale} viewBox={`0 0 ${width} ${vh}`} style={{ display: 'block' }}>
-        <g transform="translate(20,20)">
-          {edges.map(([pid, cid]) => { const p = positions[pid], ch = positions[cid]; if (!p || !ch) return null; const x1 = p.x * COL_W + NODE_W, y1 = p.y * ROW_H + NODE_H / 2, x2 = ch.x * COL_W, y2 = ch.y * ROW_H + NODE_H / 2, mx = (x1 + x2) / 2; return <path key={pid + '>' + cid} d={`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`} fill="none" stroke={c.hairline} strokeWidth="1.4" />; })}
-          {nodes.map((node) => {
-            const pos = positions[node.id]; if (!pos) return null;
-            const hasKids = node.children && node.children.length > 0, isOpen = expanded.has(node.id);
-            const px = pos.x * COL_W, py = pos.y * ROW_H;
-            const fill = pos.depth === 0 ? hexToRgba(c.signal, 0.16) : c.surface;
-            const stroke = pos.depth === 0 ? c.signal : (node.status ? statusColor(c, node.status) : c.hairline);
-            return (
-              <g key={node.id} style={{ transform: `translate(${px}px, ${py}px)`, transition: 'transform 280ms ease' }}>
-                <title>{node.label + (node.sublabel ? ' — ' + node.sublabel : '')}</title>
-                <rect width={NODE_W} height={NODE_H} rx="8" fill={fill} stroke={stroke} strokeWidth="1.3" onClick={() => (hasKids ? toggle(node.id) : node.drill && onNodeClick && onNodeClick(node))} style={{ cursor: hasKids || (node.drill && onNodeClick) ? 'pointer' : 'default' }} />
-                {node.drill && onNodeClick && !hasKids && <text x={NODE_W - 18} y={NODE_H / 2 + 0.5} fontSize="12" fill={c.signal} dominantBaseline="central" style={{ pointerEvents: 'none' }}>↗</text>}
-                <text x={10} y={node.sublabel ? 15 : NODE_H / 2} fontSize="11.5" fill={c.textPrimary} dominantBaseline="central" style={{ pointerEvents: 'none' }}>{node.label && node.label.length > 26 ? node.label.slice(0, 25) + '…' : node.label}</text>
-                {node.sublabel && <text x={10} y={27} fontSize="9.5" fill={c.textTertiary} dominantBaseline="central" style={{ pointerEvents: 'none' }}>{node.sublabel.length > 30 ? node.sublabel.slice(0, 29) + '…' : node.sublabel}</text>}
-                {node.act && onNodeAct && (<g onClick={() => onNodeAct(node)} style={{ cursor: 'pointer' }} transform={`translate(${NODE_W - (hasKids ? 40 : 18)}, ${NODE_H / 2 - 9})`}><title>Details &amp; actions</title><circle r="9" cx="9" cy="9" fill={c.raised} stroke={c.signal} /><text x="9" y="9.5" textAnchor="middle" dominantBaseline="central" fontSize="11" fill={c.signal} style={{ pointerEvents: 'none' }}>⋯</text></g>)}
-                {hasKids && (<g onClick={() => toggle(node.id)} style={{ cursor: 'pointer' }} transform={`translate(${NODE_W - 18}, ${NODE_H / 2 - 9})`}><circle r="9" cx="9" cy="9" fill={c.raised} stroke={c.hairline} /><text x="9" y="9.5" textAnchor="middle" dominantBaseline="central" fontSize="11" fill={c.textSecondary} style={{ pointerEvents: 'none' }}>{isOpen ? '−' : '+'}</text></g>)}
-              </g>
-            );
-          })}
-        </g>
-      </svg>
-    </div>
-    </div>
-  );
-}
 
 // ---- forms ----
 function StepIcon({ c, status }) {
@@ -1560,27 +1078,6 @@ function AdminUsersPage({ c }) {
   );
 }
 
-// ===========================================================================
-// Batch 12 — fleet health (one cheap call, drives tree dots / overview / alerts), DOWN panel, PDBs tab, Overview, Alerts
-// ===========================================================================
-const DOWN_STATES = ['DOWN', 'UNREACHABLE', 'LISTENER_DOWN'];
-const isDownState = (i) => DOWN_STATES.includes(String(i || '').toUpperCase());
-function dbHealth(d) {
-  if (!d) return 'unknown';
-  const i = String(d.instance_status || '').toUpperCase();
-  if (isDownState(i)) return 'crit';
-  if (i === 'STARTING') return 'warn';
-  const st = String(d.status || '').toLowerCase();
-  return ['ok', 'warn', 'crit'].includes(st) ? st : 'unknown';
-}
-function serverHealth(x) {
-  if (!x) return 'unknown';
-  if (x.agent === 'OFFLINE') return 'crit';
-  if (x.agent && x.agent !== 'VERIFIED') return 'unknown';
-  const st = String(x.status || '').toLowerCase();
-  return ['ok', 'warn', 'crit'].includes(st) ? st : 'unknown';
-}
-const worstOf = (list) => (list.includes('crit') ? 'crit' : list.includes('warn') ? 'warn' : list.length && list.every((x) => x === 'unknown') ? 'unknown' : list.length ? 'ok' : 'unknown');
 function useFleet(tick) {
   const [f, setF] = useState({ loading: true, error: null, data: null });
   const load = useCallback(() => {
@@ -1590,19 +1087,7 @@ function useFleet(tick) {
   useEffect(() => { const t = setInterval(load, 20000); return () => clearInterval(t); }, [load]);   // health dots never go stale, even with auto-refresh off
   return f;
 }
-const fmtSince = (iso) => (iso ? fmtDateTime(iso) : '—');   // date+time: DD-MM-YYYY HH:MI:SS AM
-const timeOnly = (iso) => (iso ? fmtTime(iso) : '—');   // time-only: HH:MI:SS AM
 
-// Friendly text for the raw agent/Oracle error that used to be dumped on every tab of a down database
-function friendlyDbError(msg) {
-  const m = String(msg || '');
-  if (/ORA-01034|ORA-27101|shared memory realm|ORACLE not available/i.test(m)) return { title: 'The database instance is not running', hint: 'ORA-01034 / ORA-27101 — start the instance (Health tab → Start database), then this view loads by itself.' };
-  if (/DPY-6005|timed out|ORA-12170|Errno 110|Errno 113/i.test(m)) return { title: 'The database cannot be reached from here', hint: 'Network timeout — for an ATP database check the VPC route / firewall / DNS between the hub and the ATP endpoint.' };
-  if (/ORA-12541|ORA-12514|ORA-12505|ORA-12528|Connection refused/i.test(m)) return { title: 'Cannot reach the database listener', hint: 'The listener is down or the service is not registered. Check lsnrctl status on the server.' };
-  if (/ORA-01017|ORA-28000|ORA-28001/i.test(m)) return { title: 'The monitoring account cannot log in', hint: 'Password wrong, locked or expired — re-provision the account from Admin → Registry.' };
-  if (/ORA-00942/i.test(m)) return { title: 'The monitoring account is missing a privilege', hint: 'Run 021_ro_grants_repair.sql as SYS on this database (or re-provision it from Admin → Registry).' };
-  return null;
-}
 
 function DbDownPanel({ c, db, info, canRun, isPdbCtx, isAtp = false, onDone }) {
   const toast = useToast();
@@ -1842,16 +1327,6 @@ function PdbsTab({ c, pdbs, loading, onOpenPdb, cdbSizeGb, onMap }) {
   );
 }
 
-function KpiTile({ c, label, value, sub, tone, onClick }) {
-  const col = tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : tone === 'ok' ? c.ok : c.textPrimary;
-  return (
-    <button onClick={onClick} disabled={!onClick} className={'focusable text-left rounded-xl p-4 fade-up' + (onClick ? ' lift' : '')} style={{ backgroundColor: c.surface, border: `1px solid ${tone === 'crit' ? hexToRgba(c.crit, 0.45) : c.hairline}`, boxShadow: c.shadow, cursor: onClick ? 'pointer' : 'default' }}>
-      <p className="eyebrow" style={{ color: c.textTertiary }}>{label}</p>
-      <p className="text-[28px] leading-tight mono font-medium mt-1.5" style={{ color: col }}>{value}</p>
-      <p className="text-[11px] mt-1" style={{ color: c.textTertiary }}>{sub}</p>
-    </button>
-  );
-}
 function AlertRow({ c, a, onNavigate, last }) {
   const col = a.sev === 'crit' ? c.crit : a.sev === 'warn' ? c.warn : c.textTertiary;
   const go = () => onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts');
@@ -1861,41 +1336,6 @@ function AlertRow({ c, a, onNavigate, last }) {
       <div className="flex-1 min-w-0"><p className="text-sm"><span className="mono" style={{ color: c.textPrimary }}>{dbLabel({ name: a.source, host: a.host })}</span>{a.env && <span className="text-[10px] mono ml-2 px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>{a.env}</span>}</p>
         <p className="text-xs mt-0.5" style={{ color: col === c.textTertiary ? c.textSecondary : col, wordBreak: 'break-word' }}>{a.msg}</p></div>
       {a.since && <span className="text-[11px] mono shrink-0" style={{ color: c.textTertiary }}>since {fmtSince(a.since)}</span>}
-    </button>
-  );
-}
-// ===========================================================================
-// OVERVIEW (Batch 34 / Quiet Signal). Same /api/overview data and navigation as before.
-// Hero status line (the app's voice) → 4 KPI cards whose mini-visuals are computed from real numbers (never decorative trends)
-// → Needs attention → Database inventory (search + environment filter) → Servers + size chart.
-// ===========================================================================
-const envLabel = (e) => { const k = String(e || '').toUpperCase(); return (ENV_META[k] && ENV_META[k].label) || k || '—'; };
-function EnvChip({ c, env }) {
-  const hue = envHue(c, env);
-  return <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap" title={String(env || '').toUpperCase()} style={{ color: c.textSecondary, backgroundColor: c.raised }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: hue }} />{envLabel(env)}</span>;
-}
-function ToneChip({ c, tone, children }) {
-  const col = tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : tone === 'ok' ? c.ok : tone === 'info' ? c.info : c.textTertiary;
-  return <span className="inline-flex items-center text-[11px] font-semibold tracking-wide px-2 py-0.5 rounded-md whitespace-nowrap mono" style={{ color: col, backgroundColor: hexToRgba(col, 0.1), border: `1px solid ${hexToRgba(col, 0.32)}` }}>{children}</span>;
-}
-function SevChip({ c, sev }) { return <ToneChip c={c} tone={sev === 'crit' ? 'crit' : sev === 'warn' ? 'warn' : 'info'}>{sev === 'crit' ? 'CRITICAL' : sev === 'warn' ? 'WARNING' : 'INFO'}</ToneChip>; }
-// segmented bar: one segment per item, coloured by health — the same language as the fleet strip
-function SegBar({ c, items }) {
-  if (!items.length) return <div className="h-1.5 rounded-full" style={{ backgroundColor: c.hairline }} />;
-  return <div className="flex gap-[2px] h-1.5">{items.map((h, i) => <span key={i} className="flex-1 rounded-full" style={{ backgroundColor: healthTint(c, h) }} />)}</div>;
-}
-function SplitBar({ c, parts }) {   // [{ v, color, label }]
-  const tot = parts.reduce((a, p) => a + p.v, 0);
-  if (!tot) return <div className="h-1.5 rounded-full" style={{ backgroundColor: hexToRgba(c.ok, 0.35) }} />;
-  return <div className="flex gap-[2px] h-1.5">{parts.filter((p) => p.v > 0).map((p, i) => <span key={i} title={p.label} className="rounded-full" style={{ flexGrow: p.v, flexBasis: 0, minWidth: 4, backgroundColor: p.color }} />)}</div>;
-}
-function KpiCard({ c, label, icon: Icon, value, unit, foot, viz, onClick, tone }) {
-  const edge = tone === 'crit' ? hexToRgba(c.crit, 0.45) : tone === 'warn' ? hexToRgba(c.warn, 0.4) : c.hairline;
-  return (
-    <button onClick={onClick} disabled={!onClick} className={'focusable text-left rounded-xl p-4 flex flex-col gap-3 fade-up' + (onClick ? ' lift' : '')} style={{ backgroundColor: c.surface, border: `1px solid ${edge}`, boxShadow: c.shadow, cursor: onClick ? 'pointer' : 'default', minHeight: 136 }}>
-      <div className="flex items-center justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>{label}</span>{Icon && <Icon size={15} style={{ color: tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : c.textTertiary }} />}</div>
-      <div className="flex items-baseline gap-1.5"><span className="text-[30px] leading-none mono font-medium tracking-tight" style={{ color: c.textPrimary }}>{value}</span>{unit && <span className="text-sm mono" style={{ color: c.textTertiary }}>{unit}</span>}</div>
-      <div className="mt-auto flex flex-col gap-2">{viz}<div className="text-xs" style={{ color: c.textTertiary }}>{foot}</div></div>
     </button>
   );
 }
@@ -2215,73 +1655,10 @@ function useDbDetail(dbId, tab, tick, pdbId, pausedRef) {
   return { meta, unav, state, ts, sess: g('sessions'), objs: g('objects'), users: g('users'), frag: g('fragmentation'), dg: g('dataguard'), df: g('datafiles'), tsl: g('tablespaces'), health: g('health'), pdbs: g('pdbs'), arch: g('archivelog'), redo: g('redo'), backups: g('backups'), lbk: g('logicalbackups'), inst: g('instance'), prm: g('parameters'), profs: g('profiles'), pdbCur: pc, loadKind, reload };
 }
 
-// ---- action runner: trigger a named action, then poll the job until it finishes ----
-// Every action is a named, catalogued job (RBAC + env-scope + audit enforced by the hub;
-// the agent re-validates). Returns the final job {status, finished, output}.
-async function runAction(body, timeoutMs = 90000) {
-  const r = await api('/api/actions/trigger', { method: 'POST', body: JSON.stringify(body) });
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    await new Promise((res) => setTimeout(res, 1000));
-    const j = await api('/api/actions/job?id=' + r.job_id);
-    if (j.finished) return j;
-  }
-  return { status: 'PENDING', finished: false, output: null };
-}
-function actionSummary(j) {
-  if (!j) return '';
-  if (j.status === 'COMPLETED') return 'Done.';
-  if (!j.finished) return 'Still running on the agent — check the audit log for the result.';
-  const first = String(j.output || '').trim().split('\n').filter(Boolean).pop() || '';
-  return j.status + (first ? ': ' + first : '');
-}
 
-// small shared state helpers
-// 28C — instant view: a tab that is still reading shows the SHAPE of the page (tiles, table header, rows) as shimmering placeholders instead of a blank
-// canvas or a lone "Loading…". Presentational only; announced once to assistive tech.
-function SkelBar({ w = '100%', h = 12, style }) { return <div className="skel" style={{ width: w, height: h, ...style }} aria-hidden="true" />; }
-function SkelTiles({ c, n = 4 }) {
-  return (<div className="grid gap-4" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>{Array.from({ length: n }).map((_, i) => (
-    <div key={i} className="rounded-lg p-4" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><SkelBar w="45%" h={10} /><SkelBar w="60%" h={24} style={{ marginTop: 12 }} /></div>))}</div>);
-}
-function SkelTable({ c, rows = 6, cols = 5, title = true }) {
-  const widths = ['18%', '30%', '12%', '22%', '14%', '16%'];
-  return (
-    <div className="rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
-      {title && <div className="px-5 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}><SkelBar w={150} h={12} /></div>}
-      <div className="px-5 py-3 flex gap-6" style={{ borderBottom: `1px solid ${c.hairline}` }}>{Array.from({ length: cols }).map((_, j) => <SkelBar key={j} w={widths[j % widths.length]} h={9} />)}</div>
-      {Array.from({ length: rows }).map((_, i) => (<div key={i} className="px-5 py-3 flex gap-6" style={{ borderTop: i ? `1px solid ${c.hairline}` : 'none' }}>{Array.from({ length: cols }).map((_, j) => <SkelBar key={j} w={widths[(j + i) % widths.length]} h={11} />)}</div>))}
-    </div>
-  );
-}
-function LiveSpinner({ c, variant = 'mixed', compact }) {
-  if (compact) return (<div role="status" aria-busy="true" aria-label="Loading" className="flex flex-col gap-2 py-1"><SkelBar w="80%" h={10} /><SkelBar w="60%" h={10} /><SkelBar w="70%" h={10} /></div>);
-  return (
-    <div role="status" aria-busy="true" aria-label="Loading" className="flex flex-col gap-5">
-      {(variant === 'mixed' || variant === 'tiles') && <SkelTiles c={c} />}
-      {variant !== 'tiles' && <SkelTable c={c} rows={variant === 'table' ? 8 : 5} />}
-    </div>
-  );
-}
-// the small status line shown next to the tab bar: cached data is on screen while the fresh read runs / failed
-function RefreshBadge({ c, meta }) {
-  if (!meta || (!meta.refreshing && !meta.error)) return null;
-  const ago = meta.at ? fmtDur(Math.max(0, Math.round((Date.now() - meta.at) / 1000))) + ' ago' : null;
-  const txt = meta.error ? `Couldn't refresh — showing data from ${ago || 'earlier'}` : meta.stale ? `Showing data from ${ago || 'earlier'} · refreshing…` : 'Refreshing…';
-  return (<div role="status" className="flex items-center gap-2 text-[11px]" style={{ color: meta.error ? c.warn : c.textTertiary }}><StatusDot status={meta.error ? 'warn' : 'unknown'} c={c} size={6} />{txt}</div>);
-}
-function LiveErr({ c, msg }) {
-  const f = friendlyDbError(msg);
-  if (f) return (<div className="p-12 text-center"><p className="text-sm font-medium" style={{ color: c.crit }}>{f.title}</p><p className="text-xs mt-1.5 max-w-xl mx-auto" style={{ color: c.textSecondary }}>{f.hint}</p><details className="mt-3 text-[11px]" style={{ color: c.textTertiary }}><summary className="cursor-pointer">technical detail</summary><p className="mono mt-1" style={{ wordBreak: 'break-word' }}>{msg}</p></details></div>);
-  return <EmptyState c={c} icon={AlertTriangle} title="Couldn't load this view" subtitle={<span style={{ color: c.crit, wordBreak: 'break-word' }}>{msg || 'Failed to load.'}</span>} />;
-}
-function LiveEmpty({ c, title, subtitle }) { return <EmptyState c={c} title={title} subtitle={subtitle} />; }
 
 // ---- Objects tab (live DBA_OBJECTS) ----
 const STATUS_STYLE = (c, v) => { const bad = v && v !== 'VALID' && v !== 'OPEN'; return { backgroundColor: hexToRgba(bad ? c.crit : c.ok, 0.12), color: bad ? c.crit : c.ok }; };
-function Chip({ c, active, onClick, children }) {
-  return <button onClick={onClick} className="focusable text-[11px] px-2 py-1 rounded transition-colors duration-150" style={{ backgroundColor: active ? c.surface : 'transparent', color: active ? c.textPrimary : c.textTertiary }}>{children}</button>;
-}
 const selStyle = (c) => ({ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary });
 
 // ===========================================================================
@@ -2918,7 +2295,7 @@ function DrPipWatch({ c, dbId, dbLabel, active, onClose, onOpenTab }) {
     setDrag(true);
     let x2 = r.left, y2 = r.top;
     function move2(ev) { x2 = Math.max(0, Math.min(window.innerWidth - r.width, ev.clientX - offX)); y2 = Math.max(0, Math.min(window.innerHeight - r.height, ev.clientY - offY)); setPos({ left: x2, bottom: window.innerHeight - r.height - y2, interval }); }
-    function up2() { setDrag(false); window.removeEventListener('mousemove', move2); window.removeEventListener('mouseup', up2); try { localStorage.setItem('dbops_pip_pos', JSON.stringify({ left: x2, bottom: y2, interval: intervalSec })); } catch (_) {} }
+    function up2() { setDrag(false); window.removeEventListener('mousemove', move2); window.removeEventListener('mouseup', up2); try { localStorage.setItem('dbops_pip_pos', JSON.stringify({ left: x2, bottom: y2 })); } catch (_) {} }
     window.addEventListener('mousemove', move2); window.addEventListener('mouseup', up2);
   }
   return (
@@ -2976,6 +2353,7 @@ function agoLabel(ts) {
   return Math.round(s / 86400) + 'd';
 }
 function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh }) {
+  const toast = useToast();   // Batch 43 fix: Switch log / Diagnose called an undefined `toast` (their messages never showed)
   const pip = usePip();
   const [drSec, setDrSec] = useDrRefresh(5);   // shared with the PiP watch
   const [grp, setGrp] = useState(data && data.configured && data.primary ? data : null);
@@ -3201,13 +2579,6 @@ function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh }) {
 const PipCtx = createContext({ activeFor: null, start: () => {}, stop: () => {} });
 function usePip() { return useContext(PipCtx); }
 
-// ---- Backups tab (no live RMAN source -> real empty state) ----
-// ===========================================================================
-// BATCH 22 — Backups tab (RMAN). Facts come from V$RMAN_BACKUP_JOB_DETAILS through the SAME code the collector uses
-// (_backupstat); thresholds and the resulting alerts live in ONE place (the hub alert engine) and are shown here from it.
-// ===========================================================================
-const fmtAgeH = (h) => (h == null ? 'never' : h < 1 ? Math.max(1, Math.round(h * 60)) + ' min ago' : h < 48 ? Math.round(h) + ' h ago' : Math.round(h / 24) + ' days ago');
-const fmtSecs = (s) => (s == null ? '—' : s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : (s / 3600).toFixed(1) + ' h');
 const BK_KINDS = ['backup_failed', 'no_backup', 'backup_stale', 'archbackup_stale'];
 const bkTone = (c, st) => (/^FAILED/.test(st || '') || st === 'COMPLETED WITH ERRORS' ? c.crit : /WARNINGS|^RUNNING/.test(st || '') ? c.warn : st === 'COMPLETED' ? c.ok : c.textSecondary);
 
@@ -3241,8 +2612,6 @@ function BackupTrend({ c, dbId, refreshKey }) {
   );
 }
 
-// ================= batch 24: Backups = LOGICAL | PHYSICAL · Instance (SGA/PGA) · Parameters =================
-const fmtB = (b) => { if (b == null || b === '') return '—'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; let v = Number(b); let i = 0; while (v >= 1024 && i < 4) { v /= 1024; i++; } return (i === 0 ? String(Math.round(v)) : v.toFixed(v >= 100 ? 0 : 1)) + ' ' + u[i]; };
 const LB_OVERDUE_H = 24;     // the logical backup runs daily: nothing successful for a day is "overdue" (display rule; collector alert comes later)
 const lbTone = (c, st) => (st === 'Successful' ? c.ok : st === 'Failed/Warning' ? c.warn : st === 'Failed' ? c.crit : c.textSecondary);
 const mbBytes = (mb) => (mb == null ? null : Number(mb) * 1048576);
@@ -4310,7 +3679,6 @@ function AlertLogTab({ c, dbId, dbName, canRun }) {
 // Owners are resolved per database by the hub; every state (not found / unusable / not open) is shown as a real state, never a blank.
 // ===========================================================================
 const dtEventTone = (c, ev, open) => (open ? c.crit : /abnormal|crash|failover|resetlog/i.test(ev || '') ? c.crit : /switchover/i.test(ev || '') ? c.warn : c.signal);
-const fmtMin = (m) => { if (m == null || m === '') return '—'; const n = Number(m); if (n < 60) return n + ' min'; if (n < 1440) return Math.floor(n / 60) + 'h ' + (n % 60) + 'm'; return Math.floor(n / 1440) + 'd ' + Math.floor((n % 1440) / 60) + 'h'; };
 function HeartbeatCard({ c, hb, facts }) {
   const st = hb && hb.state;
   const tone = st === 'alive' ? c.ok : st === 'stale' ? c.warn : st === 'silent' ? c.crit : c.textTertiary;
@@ -4656,91 +4024,8 @@ function SessionActionModal({ c, s, tree, canKill, env, dbId, dbName, onClose, o
 
 
 
-// ===========================================================================
-// Shared small bits for the live tabs
-// ===========================================================================
-function TabSearch({ c, value, onChange, placeholder, right }) {
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}>
-        <Search size={12} style={{ color: c.textTertiary }} />
-        <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="bg-transparent text-xs outline-none w-44" style={{ color: c.textPrimary }} />
-        {value && <button onClick={() => onChange('')} className="focusable" style={{ color: c.textTertiary }}><X size={12} /></button>}
-      </div>
-      {right}
-    </div>
-  );
-}
-function WarnNote({ c, list }) {
-  if (!list || !list.length) return null;
-  return <div className="text-[11px] px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.1), color: c.warn }}>{list.join(' · ')}</div>;
-}
-const fmtNum = (v, d = 1) => (v == null || v === '' ? '—' : Number(v).toLocaleString(undefined, { maximumFractionDigits: d }));
-// ---- Shared date/time formatters (single source of truth for display format) ----
-// Full date+time: DD-MM-YYYY HH:MI:SS AM (12-hour). Time-only: HH:MI:SS AM. Date-only: DD-MM-YYYY.
-// Accepts a Date, an ISO string, or the agent's "YYYY-MM-DD HH24:MI:SS" string; returns '—' when empty.
-const _pad2 = (n) => String(n).padStart(2, '0');
-const _toDate = (v) => { if (!v) return null; if (v instanceof Date) return v; const s = String(v).trim(); if (!s) return null;
-  const d = new Date(s.replace(' ', 'T')); if (!isNaN(d)) return d;
-  const m = s.match(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(:\d{2})?)?/); if (m) { const dd = new Date(s.slice(0,10)+'T'+(s.slice(11).replace('T','')||'00:00:00')); return isNaN(dd) ? null : dd; }
-  return null; };
-const fmtDateTime = (v) => { const d = _toDate(v); if (!d) return '—'; let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12; if (h === 0) h = 12;
-  return _pad2(d.getDate()) + '-' + _pad2(d.getMonth()+1) + '-' + d.getFullYear() + ' ' + _pad2(h) + ':' + _pad2(d.getMinutes()) + ':' + _pad2(d.getSeconds()) + ' ' + ap; };
-const fmtTime = (v) => { const d = _toDate(v); if (!d) return '—'; let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12; if (h === 0) h = 12;
-  return _pad2(h) + ':' + _pad2(d.getMinutes()) + ':' + _pad2(d.getSeconds()) + ' ' + ap; };
-const fmtDate = (v) => { const d = _toDate(v); if (!d) return '—'; return _pad2(d.getDate()) + '-' + _pad2(d.getMonth()+1) + '-' + d.getFullYear(); };
-// Compact chart-axis label: DD-MM (date context); adds HH:MM when the view is intraday (hour-level span).
-const fmtAxis = (v, withTime) => { const d = _toDate(v); if (!d) return ''; let h = d.getHours(); const ap = h < 12 ? 'AM' : 'PM'; h = h % 12; if (h === 0) h = 12;
-  return withTime ? _pad2(d.getDate()) + '-' + _pad2(d.getMonth()+1) + ' ' + _pad2(h) + ':' + _pad2(d.getMinutes()) : _pad2(d.getDate()) + '-' + _pad2(d.getMonth()+1); };
 
-const fmtDur = (sec) => { if (sec == null) return '—'; const s = Math.round(Number(sec)); const sign = s < 0 ? '-' : ''; const a = Math.abs(s); if (a < 60) return sign + a + 's'; if (a < 3600) { const mm = Math.floor(a / 60), ss = a % 60; return sign + mm + 'm' + (ss ? ' ' + ss + 's' : ''); } const hh = Math.floor(a / 3600), mm = Math.floor((a % 3600) / 60); return sign + hh + 'h' + (mm ? ' ' + mm + 'm' : ''); };
 
-// ===========================================================================
-// TABLESPACES — merged with Capacity. Expandable rows -> datafile detail.
-// Columns follow the DBA's master tablespace query (allocated / free allocated / used /
-// max extendable / free extendable / pct used / pct free) plus growth + predicted full date
-// from the capacity rollups when history exists.
-// ===========================================================================
-// ===========================================================================
-// Batch 36 — per-tab design primitives (design doc §13). One sequential scale for magnitude, one categorical set for
-// categories (never status hues), status colours keep their meaning. Motion only on live data.
-// ===========================================================================
-const seqFill = (c, t) => hexToRgba(c.signal, 0.14 + 0.71 * Math.max(0, Math.min(1, Number(t) || 0)));
-const seqInk = (c, t) => ((Number(t) || 0) > 0.5 ? c.onSignal : c.textSecondary);
-const CAT_HUES = (c) => (c.mode === 'light' ? ['#7C3AED', '#0369A1', '#BE185D', '#7C6A48', '#475569', '#437A0C'] : ['#B794F6', '#7CC4FA', '#F28FC6', '#CDB892', '#94A3B8', '#B8F24A']);
-const riskTone = (c, pct) => (pct >= 95 ? c.crit : pct >= 85 ? c.warn : null);   // = the alert engine's TS_WARN / TS_CRIT (85 / 95)
-function Donut({ c, parts, size = 140, thick = 14, label, children }) {
-  const r = (size - thick) / 2, C = 2 * Math.PI * r; const tot = parts.reduce((a, p) => a + (Number(p.v) || 0), 0) || 1; let off = 0;
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={label}>
-      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={c.raised} strokeWidth={thick} />
-        {parts.map((p, i) => { const len = (C * (Number(p.v) || 0)) / tot; const el = (
-          <circle key={i} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={p.color} strokeWidth={thick} strokeDasharray={`${Math.max(0, len - (len > 3 ? 2 : 0))} ${C}`} strokeDashoffset={-off}
-            style={{ transition: 'stroke-dasharray 700ms cubic-bezier(.2,.8,.2,1), stroke-dashoffset 700ms cubic-bezier(.2,.8,.2,1)' }}><title>{p.label}</title></circle>); off += len; return el; })}
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>
-    </div>
-  );
-}
-// 24 hourly cells: intensity on the sequential scale; amber when above warnAt (a real threshold, not decoration)
-function HeatStrip({ c, cells, warnAt, unit, emptyText }) {
-  if (!cells || !cells.length) return <p className="p-5 text-xs" style={{ color: c.textTertiary }}>{emptyText}</p>;
-  const max = Math.max(1, ...cells.map((x) => Number(x.v) || 0));
-  const hotN = warnAt == null ? 0 : cells.filter((x) => x.v > warnAt).length;
-  return (
-    <div className="px-4 pt-4 pb-3">
-      <div className="flex gap-[3px]">{cells.map((x, i) => { const t = (Number(x.v) || 0) / max; const hot = warnAt != null && x.v > warnAt; return (
-        <div key={i} className="flex-1 min-w-0 flex flex-col items-center gap-1.5" title={`${x.label}:00 · ${fmtNum(x.v, 0)} ${unit}`}>
-          <div className="w-full rounded-md flex items-end justify-center" style={{ height: 46, backgroundColor: x.v ? (hot ? hexToRgba(c.warn, 0.3 + 0.55 * t) : seqFill(c, t)) : c.raised, boxShadow: hot ? `inset 0 0 0 1px ${hexToRgba(c.warn, 0.7)}` : 'none' }}>
-            {x.v > 0 && <span className="text-[10px] mono pb-1 leading-none" style={{ color: hot ? (c.mode === 'light' ? c.textPrimary : '#1A1200') : seqInk(c, t) }}>{fmtNum(x.v, 0)}</span>}
-          </div>
-          <span className="text-[10px] mono leading-none" style={{ color: c.textTertiary, visibility: i % 3 === 0 ? 'visible' : 'hidden' }}>{x.label}</span>
-        </div>); })}</div>
-      {warnAt != null && <p className="text-[11px] mt-2.5" style={{ color: hotN ? c.warn : c.textTertiary }}>{hotN ? `${hotN} hour${hotN === 1 ? '' : 's'} above ${warnAt} ${unit} per hour` : `Every hour at or below ${warnAt} ${unit} — amber marks an hour above that.`}</p>}
-    </div>
-  );
-}
 const hourCells = (rows, field) => (rows || []).map((r) => ({ label: String(r.hour).slice(11, 13), v: Number(r[field]) || 0 }));
 
 // ---- Tablespaces: "fuel gauge" — used on the sequential scale, allocated-but-free lighter, autoextend headroom hatched, 85/95 ticks ----
@@ -5666,114 +4951,12 @@ function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSea
 }
 
 
-// ---------------- cron helpers (ported from the old live page, with fixes) ----------------
-const CRON_DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-const CRON_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const CRON_MACROS = { '@reboot': 'At system reboot', '@yearly': 'Once a year (Jan 1, 00:00)', '@annually': 'Once a year (Jan 1, 00:00)', '@monthly': 'Monthly (1st, 00:00)', '@weekly': 'Weekly (Sun 00:00)', '@daily': 'Daily at 00:00', '@midnight': 'Daily at 00:00', '@hourly': 'Hourly (at minute 0)' };
-const cronTime = (h, m) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-const CRON_NAME_DOW = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
-const CRON_NAME_MON = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
 // critical = backups / exports / DB availability jobs: toggling or removing them needs a harder confirm
 const CRIT_PATTERN = /rman|expdp|impdp|backup|restore|archivelog|dbavail|db_avail/i;
 
-function cronNum(tok, names, offset) {
-  const u = String(tok).toUpperCase();
-  const i = names ? names.indexOf(u.slice(0, 3)) : -1;
-  return i >= 0 ? i + offset : parseInt(tok, 10);
-}
-// Expand one field into the list of values it matches. min..max inclusive; dow 7 == 0.
-function cronExpand(field, min, max, names, offset, isDow) {
-  const out = new Set();
-  for (const part of String(field).split(',')) {
-    let step = 1, body = part;
-    const sl = part.indexOf('/');
-    if (sl > -1) { body = part.slice(0, sl); step = parseInt(part.slice(sl + 1), 10) || 1; }
-    let lo, hi;
-    if (body === '*' || body === '') { lo = min; hi = max; }
-    else if (body.includes('-')) { const [a, b] = body.split('-'); lo = cronNum(a, names, offset); hi = cronNum(b, names, offset); }
-    else { lo = cronNum(body, names, offset); hi = sl > -1 ? max : lo; }
-    if (Number.isNaN(lo) || Number.isNaN(hi)) throw new Error('bad field');
-    for (let n = lo; n <= hi; n += step) out.add(isDow ? n % 7 : n);
-  }
-  return [...out].sort((a, b) => a - b);
-}
-function cronRanges(nums) {
-  if (!nums.length) return '';
-  const ch = []; let s = nums[0], p = nums[0];
-  for (let i = 1; i < nums.length; i++) { if (nums[i] === p + 1) p = nums[i]; else { ch.push([s, p]); s = p = nums[i]; } }
-  ch.push([s, p]);
-  return ch.map(([a, b]) => (a === b ? String(a) : `${a}-${b}`)).join(', ');
-}
-const cronStep = (f) => { const m = String(f).match(/^\*\/(\d+)$/); return m ? +m[1] : null; };
 
-// [min, hour, dom, mon, dow] (strings) or a single '@macro' -> plain English
-function cronHuman(fields) {
-  if (fields.length === 1) return CRON_MACROS[fields[0].toLowerCase()] || fields[0];
-  const [min, hour, dom, mon, dow] = fields;
-  const mins = cronExpand(min, 0, 59), hours = cronExpand(hour, 0, 23);
-  const doms = cronExpand(dom, 1, 31), mons = cronExpand(mon, 1, 12, CRON_NAME_MON, 1), dows = cronExpand(dow, 0, 7, CRON_NAME_DOW, 0, true);
-  const allM = mins.length === 60, allH = hours.length === 24;
-  const times = hours.flatMap((h) => mins.map((m) => cronTime(h, m)));
-  const hstep = cronStep(hour), mstep = cronStep(min);
-  let time;
-  if (allM && allH) time = 'Every minute';
-  else if (allM) time = hstep ? `Every minute, every ${hstep} hours` : `Every minute during hour ${cronRanges(hours)}`;
-  else if (allH) {
-    if (mstep) time = mstep >= 60 ? `Every ${Math.round(mstep / 60)} hours` : `Every ${mstep} minute${mstep > 1 ? 's' : ''}`;
-    else time = `At minute ${cronRanges(mins)} of every hour`;
-  } else if (hstep && mins.length === 1) time = `At minute ${mins[0]} every ${hstep} hours`;
-  else time = times.length === 1 ? `At ${times[0]}` : `At ${times.slice(0, 6).join(', ')}${times.length > 6 ? ` (+${times.length - 6} more)` : ''}`;
-  const q = [];
-  if (dows.length !== 7) q.push('on ' + dows.map((n) => CRON_DOW[n]).join(', '));
-  if (dom !== '*') q.push(`on day ${cronRanges(doms)} of the month`);
-  if (mon !== '*') q.push('in ' + mons.map((n) => CRON_MON[n - 1]).join(', '));
-  return (time + (q.length ? ' ' + q.join(' ') : '')).trim();
-}
 
-// One crontab line -> {kind:'job'|'other', enabled, fields, cmd, target} (target = canonical text sent to the agent)
-const CRON_TOK = /^(\*|[0-9A-Za-z]+(-[0-9A-Za-z]+)?)(\/\d+)?(,(\*|[0-9A-Za-z]+(-[0-9A-Za-z]+)?)(\/\d+)?)*$/;
-function cronParse(entry) {
-  const raw = String(entry.line || '').trim();
-  const enabled = entry.enabled !== false;
-  const parts = raw.split(/\s+/);
-  if (parts[0] && parts[0].startsWith('@') && CRON_MACROS[parts[0].toLowerCase()] && parts.length >= 2)
-    return { kind: 'job', enabled, fields: [parts[0]], cmd: parts.slice(1).join(' '), target: raw };
-  if (parts.length >= 6 && parts.slice(0, 5).every((f) => CRON_TOK.test(f) && /[0-9*A-Za-z]/.test(f))) {
-    // a field list must contain a digit/star/day-name; the command should look like a path
-    const cmd = parts.slice(5).join(' ');
-    if (enabled || cmd.includes('/')) return { kind: 'job', enabled, fields: parts.slice(0, 5), cmd, target: parts.slice(0, 5).join(' ') + ' ' + cmd };
-  }
-  return { kind: 'other', enabled, raw };
-}
 
-// Extra confirmation for PRODUCTION targets (decision 2026-10-25: same functionality everywhere, a deliberate human step on PROD).
-function ProdAck({ c, checked, onChange, what }) {
-  return (
-    <label className="flex items-start gap-2 text-xs px-3 py-2 rounded-md cursor-pointer" style={{ backgroundColor: hexToRgba(c.crit, 0.08), border: `1px solid ${hexToRgba(c.crit, 0.35)}`, color: c.textPrimary }}>
-      <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} style={{ accentColor: c.crit, marginTop: 2 }} />
-      <span><span className="font-semibold" style={{ color: c.crit }}>PRODUCTION.</span> I understand {what || 'this change'} takes effect immediately on a live system and I have checked it.</span>
-    </label>);
-}
-function ConfirmDialog({ c, open, title, message, confirmLabel = 'Confirm', danger = true, busy, onConfirm, onCancel, prod = null }) {
-  const [ack, setAck] = useState(false); const [typed, setTyped] = useState('');
-  useEffect(() => { if (open) { setAck(false); setTyped(''); } }, [open]);
-  const okProd = !prod || (ack && typed.trim().toUpperCase() === String(prod).toUpperCase());
-  return (
-    <Modal open={open} onClose={busy ? () => {} : onCancel} title={title} c={c} width={460}>
-      <div className="p-5 flex flex-col gap-4">
-        <p className="text-xs" style={{ color: c.textSecondary, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{message}</p>
-        {prod && (<>
-          <ProdAck c={c} checked={ack} onChange={setAck} />
-          <Field c={c} label={`Type ${prod} to confirm`}><input value={typed} onChange={(e) => setTyped(e.target.value)} className="text-sm px-3 py-1.5 rounded-md w-full mono" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }} /></Field>
-        </>)}
-        <div className="flex justify-end gap-2">
-          <button onClick={onCancel} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>Cancel</button>
-          <button onClick={onConfirm} disabled={busy || !okProd} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: danger ? c.crit : c.signal, color: c.onSignal, opacity: busy || !okProd ? 0.5 : 1 }}>{busy ? 'Working…' : confirmLabel}</button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
 
 // The script behind a cron line: shown in a modal with a header (what/where/how big), the content, and buttons below.
 function CronScriptModal({ c, server, line, onClose }) {
@@ -5829,174 +5012,7 @@ const BUCKET_KIND_NOTE = {
   not_found: 'The bucket (or its location) was not found.',
   network: 'The database could not reach Object Storage.',
 };
-function fmtBytes(b) {
-  const n = Number(b); if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0, v = n; while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
-  return (i === 0 ? String(v) : v.toFixed(v >= 100 ? 0 : 2)) + ' ' + u[i];
-}
 
-// ---- bucket-parser:start — pure helpers (no React, no DOM). Unit-tested by slicing this block out of the file. ----
-const BK_SCHED = ['Daily', 'Weekly', 'Halfyearly', 'Yearly'];
-const BK_INTERVAL_D = { Daily: 1, Weekly: 7, Halfyearly: 183, Yearly: 366 };   // normal gap between two runs of a schedule
-const BK_GRACE_D = { Daily: 1, Weekly: 2, Halfyearly: 30, Yearly: 45 };       // lateness allowed before the newest run counts as stale
-const BK_TYPES = { full_dump: 'DataPump full', nodata: 'DataPump no-data', additional: 'DataPump additional', rman_full: 'RMAN full', rman_incr: 'RMAN incremental', trace: 'RMAN trace', config: 'Config files', other: 'Other' };
-const BK_DATAPUMP = new Set(['full_dump', 'nodata', 'additional']);
-const BK_AUX = new Set(['trace', 'config']);
-const BK_MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-const BK_PIECE_EXT = /\.(dmp|tar\.gz|tgz|gz|zip)$/i;
-function _bkIso(y, m, d) {
-  y = Number(y); m = Number(m); d = Number(d);
-  if (!(y >= 2000 && y <= 2100 && m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null;
-  const t = new Date(Date.UTC(y, m - 1, d)); if (t.getUTCMonth() !== m - 1) return null;     // rejects 31_02_2026
-  return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
-}
-// "21_11_2026" (top folder) -> "2026-11-21"
-function bkDateDmy(s) { const m = /(?:^|_)(\d{1,2})_(\d{1,2})_(\d{4})(?=$|_)/.exec(String(s || '')); return m ? _bkIso(m[3], m[2], m[1]) : null; }
-// "Nov212026" (2nd folder / leaf) -> "2026-11-21"; the first valid MonDDYYYY in the string wins
-function bkDateMon(s) {
-  const re = /([A-Za-z]{3})(\d{1,2})(\d{4})/g; const str = String(s || ''); let m;
-  while ((m = re.exec(str))) { const mo = BK_MON[m[1].toLowerCase()]; const iso = mo ? _bkIso(m[3], mo, m[2]) : null; if (iso) return iso; }
-  return null;
-}
-function bkType(s) {
-  const t = String(s || '').toLowerCase();
-  if (t.includes('rmantrace')) return 'trace';
-  if (t.includes('config_files')) return 'config';
-  if (t.includes('full_dump')) return 'full_dump';
-  if (t.includes('nodata')) return 'nodata';
-  if (t.includes('additional')) return 'additional';
-  if (t.includes('rman')) return /incr/.test(t) ? 'rman_incr' : 'rman_full';
-  return null;
-}
-// parseBucketPath(objectName, bucket) -> { schedule, db, date (YYYY-MM-DD), type, kind (piece|log|config|extra|folder|other), set, setKey, folder, file }
-function parseBucketPath(name, bucket = null) {
-  const raw = String(name || ''); const isFolder = raw.endsWith('/');
-  const segs = raw.split('/').filter(Boolean); const file = segs.length ? segs[segs.length - 1] : raw;
-  const out = { name: raw, bucket, file, isFolder, schedule: null, db: null, date: null, type: 'other', kind: isFolder ? 'folder' : 'other', set: null, setKey: null, folder: null };
-  const m1 = segs.length ? /^(daily|weekly|halfyearly|yearly)_([a-z0-9]+)_(\d{1,2}_\d{1,2}_\d{4})$/i.exec(segs[0]) : null;
-  if (!m1) {                                       // not a scheduled run: ATP_POC/, oci_upload*, fas_*, FAS_LOG* -> one "Other" group per top folder
-    out.folder = segs.length > 1 ? segs[0] : '(bucket root)';
-    out.setKey = isFolder ? null : 'other|' + (bucket || '') + '|' + out.folder;
-    return out;
-  }
-  out.schedule = BK_SCHED.find((x) => x.toLowerCase() === m1[1].toLowerCase());
-  out.db = m1[2].toLowerCase();
-  const d1 = bkDateDmy(m1[3]);
-  if (isFolder) { out.folder = segs.slice(0, 2).join('/'); out.date = (segs[1] && bkDateMon(segs[1])) || d1; out.type = (segs[1] && bkType(segs[1])) || 'other'; return out; }
-  if (segs.length >= 3) {                          // the normal case: <schedule folder>/<run folder>/<file>
-    out.folder = segs[0] + '/' + segs[1];
-    out.type = bkType(segs[1]) || bkType(file) || 'other';
-    out.date = bkDateMon(segs[1]) || bkDateMon(file) || d1;
-    out.setKey = 'run|' + (bucket || '') + '|' + out.folder;
-  } else {                                         // a file directly under the schedule folder: its own set per type
-    out.folder = segs[0];
-    out.type = bkType(file) || 'other';
-    out.date = bkDateMon(file) || d1;
-    out.setKey = 'run|' + (bucket || '') + '|' + out.folder + '|' + out.type;
-  }
-  const lf = file.toLowerCase();
-  if (lf.endsWith('.log')) out.kind = 'log';
-  else if (lf.includes('config_files')) out.kind = 'config';
-  else {
-    const n = /_(\d{1,3})\.(dmp|tar\.gz|tgz|gz|zip)$/i.exec(file);
-    if (n) { out.kind = 'piece'; out.set = Number(n[1]); }
-    else if (BK_PIECE_EXT.test(file)) out.kind = 'piece';
-    else out.kind = 'extra';                       // ATP-native RMAN .BAK pieces, control files (ctl<DB>_c-…), anything else in the run
-  }
-  return out;
-}
-const bkWhen = (s) => s.latest || (s.date ? s.date + ' 00:00:00' : '');
-function bkAgeDays(s, now) { const w = bkWhen(s); if (!w) return null; const t = new Date(w.replace(' ', 'T')).getTime(); return Number.isFinite(t) ? Math.max(0, (now - t) / 86400000) : null; }
-const BK_KIND_ORDER = { piece: 0, extra: 1, config: 2, log: 3, other: 4 };
-// groupIntoSets(objects [{name, bytes, created, modified, bucket}], now) -> sets, newest first
-function groupIntoSets(objects, now = Date.now()) {
-  const map = new Map();
-  for (const o of objects || []) {
-    const p = parseBucketPath(o.name, o.bucket);
-    if (p.isFolder || !p.setKey) continue;
-    let s = map.get(p.setKey);
-    if (!s) { s = { key: p.setKey, bucket: p.bucket, folder: p.folder, schedule: p.schedule, db: p.db, type: p.type, date: p.date, files: [], size: 0, latest: null }; map.set(p.setKey, s); }
-    const f = { name: o.name, file: p.file, bytes: Number(o.bytes) || 0, created: o.created || null, modified: o.modified || null, kind: p.kind, set: p.set };
-    s.files.push(f); s.size += f.bytes;
-    if (f.created && (!s.latest || f.created > s.latest)) s.latest = f.created;
-    if (!s.date && p.date) s.date = p.date;
-  }
-  const sets = [...map.values()];
-  const hi = (s) => s.files.reduce((m, f) => (f.kind === 'piece' && f.set != null ? Math.max(m, f.set) : m), 0);
-  // DataPump splits into a FIXED number of pieces (e.g. _01…_04). Learn the usual count per DB+type from the data, so a run that is
-  // missing its LAST piece (_01…_03 only) is still caught. RMAN piece counts grow with the database, so RMAN uses only its own highest number.
-  const votes = new Map();
-  for (const s of sets) {
-    if (!BK_DATAPUMP.has(s.type)) continue; const h = hi(s); if (!h) continue;
-    const k = s.db + '|' + s.type; const v = votes.get(k) || new Map(); v.set(h, (v.get(h) || 0) + 1); votes.set(k, v);
-  }
-  const usual = new Map();
-  for (const [k, v] of votes) { let best = 0, n = -1; for (const [h, cnt] of v) if (cnt > n || (cnt === n && h > best)) { best = h; n = cnt; } usual.set(k, best); }
-  for (const s of sets) {
-    const pieces = s.files.filter((f) => f.kind === 'piece'); const logs = s.files.filter((f) => f.kind === 'log');
-    const extras = s.files.filter((f) => f.kind === 'extra' || f.kind === 'config');
-    const nums = new Set(pieces.filter((f) => f.set != null).map((f) => f.set));
-    const h = hi(s); const learned = BK_DATAPUMP.has(s.type) ? (usual.get(s.db + '|' + s.type) || 0) : 0;
-    const expected = h ? Math.max(h, learned) : pieces.length;
-    const present = h ? nums.size : pieces.length;
-    const missing = []; if (h) for (let i = 1; i <= expected; i++) if (!nums.has(i)) missing.push(i);
-    const emptyPieces = pieces.filter((f) => f.bytes === 0).length;
-    const emptyLog = logs.some((f) => f.bytes === 0);
-    const noLog = BK_DATAPUMP.has(s.type) && logs.length === 0;
-    const issues = []; let status;
-    if (s.key.startsWith('other|') || BK_AUX.has(s.type) || s.type === 'other') status = 'other';
-    else {
-      if (!pieces.length && !extras.length) issues.push('no data pieces (log only)');
-      if (missing.length) issues.push((missing.length > 1 ? 'missing pieces ' : 'missing piece ') + missing.join(', '));
-      if (emptyPieces) issues.push(emptyPieces + (emptyPieces > 1 ? ' pieces are' : ' piece is') + ' 0 bytes');
-      if (emptyLog) issues.push('the log is 0 bytes (possible failed or empty run)');
-      if (noLog) issues.push('no .log file');
-      status = (!pieces.length && !extras.length) || missing.length || emptyPieces ? 'incomplete' : emptyLog ? 'empty_log' : noLog ? 'no_log' : 'complete';
-    }
-    s.files.sort((a, b) => (BK_KIND_ORDER[a.kind] ?? 9) - (BK_KIND_ORDER[b.kind] ?? 9) || (a.set ?? 999) - (b.set ?? 999) || a.file.localeCompare(b.file));
-    Object.assign(s, { pieces: pieces.length, present, expected, missing, logs: logs.length, extras: extras.length, emptyLog, noLog, issues, status, stale: false, newest: false, ageDays: null });
-  }
-  // Stale = the NEWEST run of an established cadence (db + schedule + type with >= 3 runs) is older than the schedule allows.
-  // One-off / discontinued series (a couple of "Additional" runs) are not flagged forever.
-  const groups = new Map();
-  for (const s of sets) {
-    if (s.status === 'other' || !s.schedule) continue;
-    const k = s.db + '|' + s.schedule + '|' + s.type; const g = groups.get(k) || { n: 0, top: null };
-    g.n++; if (!g.top || bkWhen(s) > bkWhen(g.top)) g.top = s; groups.set(k, g);
-  }
-  for (const g of groups.values()) {
-    const s = g.top; s.newest = true; s.ageDays = bkAgeDays(s, now);
-    const limit = BK_INTERVAL_D[s.schedule] + BK_GRACE_D[s.schedule];
-    if (g.n >= 3 && s.ageDays != null && s.ageDays > limit) {
-      s.stale = true; if (s.status === 'complete') s.status = 'stale';
-      s.issues.push('newest ' + s.schedule.toLowerCase() + ' ' + (BK_TYPES[s.type] || s.type) + ' run is ' + Math.floor(s.ageDays) + ' days old (expected every ' + BK_INTERVAL_D[s.schedule] + 'd)');
-    }
-  }
-  return sets.sort((a, b) => (bkWhen(a) < bkWhen(b) ? 1 : bkWhen(a) > bkWhen(b) ? -1 : 0));
-}
-// Coverage: schedule x DB -> newest scheduled run (any backup type) + a tone from its age.
-function bucketCoverage(sets, now = Date.now()) {
-  const dbs = [...new Set(sets.filter((s) => s.schedule && s.status !== 'other').map((s) => s.db))].sort();
-  const cells = {};
-  for (const sc of BK_SCHED) {
-    cells[sc] = {};
-    for (const db of dbs) {
-      const top = sets.find((s) => s.schedule === sc && s.db === db && s.status !== 'other');   // sets are newest first
-      if (!top) { cells[sc][db] = { tone: 'none', set: null, ageDays: null }; continue; }
-      const age = bkAgeDays(top, now); const lim = BK_INTERVAL_D[sc] + BK_GRACE_D[sc];
-      cells[sc][db] = { set: top, ageDays: age, tone: age == null ? 'none' : age <= lim ? 'ok' : age <= 2 * lim ? 'warn' : 'crit' };
-    }
-  }
-  return { dbs, cells };
-}
-// CSV of the selected sets' METADATA (names/sizes/dates already on screen). Cells that a spreadsheet would run as a formula are quoted.
-function bucketSetsCsv(sets) {
-  const head = ['bucket', 'db', 'type', 'schedule', 'date', 'pieces_present', 'pieces_expected', 'missing_pieces', 'files', 'size_bytes', 'latest_piece_ist', 'status', 'issues', 'folder'];
-  const esc = (v) => { let s = v == null ? '' : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-  const rows = sets.map((s) => [s.bucket, s.db, BK_TYPES[s.type] || s.type, s.schedule, s.date, s.present, s.expected, s.missing.join(' '), s.files.length, s.size, s.latest, s.status, s.issues.join('; '), s.folder]);
-  return [head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n') + '\r\n';
-}
-// ---- bucket-parser:end ----
 
 const BUCKET_REFRESH_MS = 15000;     // the batch-30 cadence (like the other live views); paused while the browser tab is hidden
 const bkStatusMeta = (c) => ({
@@ -6869,9 +5885,7 @@ const AUDIT_QUICK = [
   { k: 'settings', label: 'Settings changes', set: { cat: 'SETTINGS' } },
 ];
 const auditLabel = (a) => AUDIT_LABEL[a] || String(a || '').replace(/_/g, ' ');
-const fmtMs = (ms) => (ms == null ? '—' : ms < 1000 ? ms + ' ms' : ms < 60000 ? (ms / 1000).toFixed(1) + ' s' : Math.round(ms / 60000) + ' min');
 const prettyJson = (v) => { if (v == null || v === '') return ''; try { return JSON.stringify(JSON.parse(v), null, 2); } catch (_e) { return String(v); } };
-const ago = (iso) => { if (!iso) return '—'; const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); return s < 60 ? Math.round(s) + ' s ago' : s < 3600 ? Math.round(s / 60) + ' min ago' : s < 86400 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
 const showVal = (v) => (v == null ? '—' : Array.isArray(v) ? (v.length ? v.join(', ') : '(none)') : typeof v === 'object' ? JSON.stringify(v) : String(v));
 // "before → after" rows for an event whose detail carries the previous values (user changes). Only fields that really changed.
 function auditChanges(detailText) {
@@ -7132,12 +6146,6 @@ const PREF_DEFAULTS = { fontSize: 'md', reduceMotion: false, refresh: '30', side
 const FONT_PX = { sm: 14, md: 16, lg: 18 };
 function loadPrefs() { try { return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem('dbops_prefs') || '{}') }; } catch (_e) { return { ...PREF_DEFAULTS }; } }
 
-// ===========================================================================
-// Notification & Events center (batch 18). EVENTS (something happened: agent connected, server went offline,
-// database down/recovered, a write action finished or failed, invite sent) — distinct from Alerts, which are
-// active CONDITIONS derived from current state. Visibility is environment-scoped on the hub.
-// ===========================================================================
-const timeAgo = (iso) => { if (!iso) return ''; const sec = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); if (sec < 60) return 'just now'; if (sec < 3600) return Math.floor(sec / 60) + ' min ago'; if (sec < 86400) return Math.floor(sec / 3600) + ' h ago'; return Math.floor(sec / 86400) + ' d ago'; };
 function useNotifications(toast) {
   const [st, setSt] = useState({ items: [], unread: 0, lastSeen: 0, ready: true });
   const lastId = useRef(null);
@@ -7204,24 +6212,6 @@ function NotificationBell({ c, n, onNavigate }) {
   );
 }
 
-// ===========================================================================
-// SHELL (Batch 34 / Quiet Signal): command palette, fleet strip, live chip, theme toggle, count-up.
-// Design doc: references/DBOps-UI-UX-DESIGN.md §7–§8.
-// ===========================================================================
-const prefersReducedMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('.reduce-motion'); } catch (_e) { return false; } };
-// Counts from the previous value to the new one (400ms) — only when the value changes; instant under reduced motion.
-function CountUp({ value, decimals = 0, format }) {
-  const [shown, setShown] = useState(Number(value) || 0); const prev = useRef(Number(value) || 0);
-  useEffect(() => {
-    const to = Number(value) || 0, from = prev.current; prev.current = to;
-    if (from === to || prefersReducedMotion()) { setShown(to); return undefined; }
-    let raf; const t0 = performance.now(); const dur = 400;
-    const step = (t) => { const k = Math.min(1, (t - t0) / dur); const e = 1 - Math.pow(1 - k, 3); setShown(from + (to - from) * e); if (k < 1) raf = requestAnimationFrame(step); };
-    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
-  }, [value]);
-  return <>{format ? format(shown) : Number(shown).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</>;
-}
-const healthTint = (c, h) => (h === 'crit' ? c.crit : h === 'warn' ? c.warn : h === 'ok' ? hexToRgba(c.ok, 0.55) : c.hairline);
 // Fleet strip — one segment per database, coloured by health, on every page (design doc §7.2). Healthy = dim; problems stand out.
 function FleetStrip({ c, fleet, onNavigate }) {
   const dbs = (fleet && fleet.data && fleet.data.databases) || [];

@@ -38,6 +38,8 @@ The eye can't tell structure from status. Quiet Signal keeps the *ideas* from th
 ## 3. Colour
 
 ### 3.1 Theme tokens (the `palettes` object, `c.*`)
+> **Where (since Batch 43):** `web/src/design/tokens.js` (palettes, environment hues, `hexToRgba`, `seqFill`, `CAT_HUES`, `riskTone`, `healthTint`), `design/globalStyle.js` (app-wide CSS), and the kit in `design/components/` (`core.jsx`, `card.jsx`, `toast.jsx`, `charts.jsx`, `MindMap.jsx`). Helpers: `web/src/lib/`.
+
 | Token | Role | Dark "Graphite" | Light "Paper" |
 |---|---|---|---|
 | `void` | app background | `#0B0D10` | `#F4F5F2` |
