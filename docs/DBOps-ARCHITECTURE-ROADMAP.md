@@ -126,7 +126,14 @@ web/src/
   - **D1a (Batch 43): `lib/` and `design/` extracted.** 134 declarations (≈1,000 lines) moved verbatim into 15 modules: lib/constants, format, api, health, infraTree, bucketParser, exportTables, cron; design/tokens, globalStyle, components/{core, card, toast, charts, MindMap}. `OpsDashboard.jsx` went from 7,537 to 6,525 lines.
   - **How:** done with `tools/split.mjs`. The layered modules never import from the monolith (no cycles). Every moved text is checked verbatim, and the split build was compared with the monolith build on about 50 views.
   - **Bugs fixed on the way** (the inventory found them as undefined identifiers): Data Guard **Switch log / Diagnose** called an undefined `toast` (their messages never showed), and the DR watch window never saved its dragged position (`intervalSec` undefined).
-  - **Next:** D1b `hooks/` + `features/` (pages and tabs), D1c `app/` (providers), then D2 (React Router).
+  - **D1b (Batch 44): `hooks/` + `features/` extracted.** 265 declarations moved verbatim into 49 modules, and `OpsDashboard.jsx` went from 6,526 to **369 lines** (the app shell only).
+    - **Where things went:** `hooks/` (useDbDetail with the 28C cache, useFleet, useRegistry, …); `features/` (sidebar, shell, overview, alerts, servers, capacity, audit, cron, atp, bucket, registry, admin, profile, maps, and database/{DatabaseDetail, states, shared, tabs/×15}); and `design/components/` gained DataTable, Popover and StepList.
+    - **Cycle resolved:** the only one (relation map ↔ database page) was removed by moving the "unavailable / mounted standby" cards into `features/database/states.jsx`. Small pieces several tabs share went to `features/database/shared.jsx`.
+    - **Proof:** the CSS is identical; 0 unresolved identifiers in 68 files; about 45 views compared side by side were identical. The Audit log and Bucket pages need mock data the harness lacks: they fail identically in both builds and are checked on DEV.
+  - **Next:**
+    - D1c: a per-page error boundary (today a single page error blanks the whole app), and `app/` providers.
+    - D2: React Router (deep links).
+    - D3: the hub router and repositories.
 
 ### 4.2 Hub (Node)
 ```
@@ -270,7 +277,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in Batch 44* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |
