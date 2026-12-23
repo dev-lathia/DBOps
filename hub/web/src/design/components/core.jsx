@@ -37,7 +37,7 @@ export function Modal({ open, onClose, title, children, width = 560, c }) {
   return (
     <div className="overlay fixed inset-0 z-50 flex items-center justify-center px-4" style={{ backgroundColor: 'rgba(5,7,9,0.55)' }} onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} onClick={(e) => e.stopPropagation()} className="pop-in w-full rounded-2xl overflow-hidden max-h-[85vh] overflow-y-auto" style={{ maxWidth: width, backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>
-        <div className="flex items-center justify-between px-5 py-4 sticky top-0 z-[1]" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-[15px] font-semibold tracking-tight">{title}</h2><button onClick={onClose} className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
+        <div className="flex items-center justify-between px-5 py-4 sticky top-0 z-[1]" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-[15px] font-semibold tracking-tight">{title}</h2><button onClick={onClose} aria-label="Close" title="Close" className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
         {children}
       </div>
     </div>

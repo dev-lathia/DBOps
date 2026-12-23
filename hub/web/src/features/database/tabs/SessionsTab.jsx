@@ -213,6 +213,6 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
 // MAP view (expandable tree): database structure, or the blocking chains
 // ===========================================================================
 export function buildBlockingMap(tree) {
-  function conv(n) { return { id: 'blk-' + n.sid, label: 'SID ' + n.sid + ' · ' + (n.username || '—'), sublabel: (actOf(n) && !(n.blocked || []).length ? actOf(n) : (n.program || '')), status: 'crit', act: true, sess: n, children: (n.blocked || []).map(conv) }; }
+  function conv(n) { return { id: 'blk-' + n.sid, label: 'SID ' + n.sid + ' · ' + (n.username || '—'), sublabel: (actOf(n) && !(n.blocked || []).length ? actOf(n) : (n.program || '')), status: 'crit', act: true, actLabel: 'Session details', sess: n, children: (n.blocked || []).map(conv) }; }
   return { id: 'blk-root', label: 'Blocking chains', sublabel: tree.length + ' root blocker' + (tree.length === 1 ? '' : 's'), children: tree.map(conv) };
 }

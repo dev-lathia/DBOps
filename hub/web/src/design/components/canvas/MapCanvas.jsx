@@ -1,7 +1,8 @@
 // design/components/canvas/MapCanvas.jsx — the map canvas (Batch 63, phase E1 / roadmap F-8, §3.1). React Flow (@xyflow/react,
 // MIT) draws a pannable / zoomable canvas; dagre (MIT) lays the tree out left to right (canvas/graph.js).
 // It takes exactly the props of the old SVG MindMap, so every map moves to it at once (MindMap.jsx loads it lazily):
-//   root, c, defaultExpanded, onNodeClick (a leaf marked `drill`), onNodeAct (the ⋯ button of a node marked `act`), zoomable
+//   root, c, defaultExpanded, onNodeClick (a leaf marked `drill`), onNodeAct (the ⋯ button of a node marked `act`; its tooltip is node.actLabel, default
+//   'Details' — Batch 65: the Sessions blocking map is the only map that uses it), zoomable
 // Interactions: drag the empty canvas to pan; zoom with the buttons / pinch (and the wheel in a modal map, `zoomable`);
 // fit to screen; minimap; click a branch to open / close it (animated re-layout); focus mode (dim what is not on the
 // selected node's path); search-to-node; keyboard (arrows move, Enter opens / drills, Esc clears); drag nodes to rearrange
@@ -45,7 +46,7 @@ const CardNode = memo(function CardNode({ data }) {
         {node.sublabel && <div style={{ fontSize: 9.5, color: c.textTertiary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.sublabel}</div>}
       </div>
       {node.act && onAct && (
-        <button onClick={(e) => { e.stopPropagation(); onAct(node); }} title="Details & actions" aria-label={'Details and actions for ' + node.label} className="nodrag"
+        <button onClick={(e) => { e.stopPropagation(); onAct(node); }} title={node.actLabel || 'Details'} aria-label={(node.actLabel || 'Details') + ' for ' + node.label} className="nodrag"
           style={{ width: 18, height: 18, borderRadius: 9, border: `1px solid ${c.signal}`, backgroundColor: c.raised, color: c.signal, fontSize: 11, lineHeight: '14px', flexShrink: 0 }}>⋯</button>)}
       {!hasKids && node.drill && onDrill && <span style={{ color: c.signal, fontSize: 12, flexShrink: 0 }} aria-hidden="true">↗</span>}
       {hasKids && (
@@ -76,6 +77,13 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
   const [animating, setAnimating] = useState(false);
   const animT = useRef(null);
   const wrap = useRef(null);
+  // Batch 65: a narrow canvas (phone, split window) stacks the search box under the toolbar and drops the minimap
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = wrap.current; if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([e]) => setNarrow(e.contentRect.width < 600)); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const reduced = prefersReducedMotion();
 
   const vis = useMemo(() => visibleGraph(idx, root.id, expanded), [idx, root.id, expanded]);
@@ -181,7 +189,7 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
     if (nx !== cur) { setSelected(nx); setTimeout(() => centreOn(nx), ev.key === 'ArrowRight' ? ANIM_MS : 0); }
   }, [selected, root.id, idx, toggle, onNodeClick, expanded, centreOn, query, focusOn]);
 
-  const height = Math.max(240, Math.min(zoomable ? 600 : 480, lay.height + 70));
+  const height = Math.max(narrow ? 300 : 240, Math.min(zoomable ? 600 : 480, lay.height + (narrow ? 100 : 70)));
   const bar = { backgroundColor: c.surface, border: `1px solid ${c.hairline}`, borderRadius: 8 };
   const dark = c.mode !== 'light';
   return (
@@ -192,9 +200,9 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
         nodesConnectable={false} elementsSelectable={false} panOnDrag zoomOnPinch zoomOnScroll={!!zoomable} preventScrolling={!!zoomable} zoomOnDoubleClick={false}
         minZoom={0.2} maxZoom={2} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} onPaneClick={() => setSelected(null)} proOptions={{ hideAttribution: true }}
         style={{ backgroundColor: c.void }}>
-        <MiniMap pannable zoomable={!!zoomable} position="bottom-right" style={{ width: 150, height: 96, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}
+        {!narrow && <MiniMap pannable zoomable={!!zoomable} position="bottom-right" style={{ width: 150, height: 96, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}
           nodeColor={(n) => (n.data.node.status ? statusColor(c, n.data.node.status) : n.data.depth === 0 ? c.signal : c.raised)} nodeStrokeWidth={0}
-          maskColor={hexToRgba(c.void, 0.6)} ariaLabel="Overview of the map" />
+          maskColor={hexToRgba(c.void, 0.6)} ariaLabel="Overview of the map" />}
       </ReactFlow>
       <div className="flex items-center gap-0.5 px-1 py-0.5" style={{ position: 'absolute', top: 8, right: 8, zIndex: 5, ...bar }}>
         <ToolBtn c={c} label="Zoom out" onClick={() => rf.zoomOut({ duration: reduced ? 0 : 200 })}><ZoomOut size={13} /></ToolBtn>
@@ -205,7 +213,7 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
         <ToolBtn c={c} label={selected ? 'Focus mode: dim what is not connected to the selected node' : 'Focus mode (select a node first)'} active={focusOn} disabled={!selected} onClick={() => setFocusOn((f) => !f)}><Crosshair size={13} /></ToolBtn>
         <ToolBtn c={c} label="Reset layout" disabled={!Object.keys(moved).length} onClick={() => { setMoved({}); setTimeout(fit, 30); }}><RotateCcw size={13} /></ToolBtn>
       </div>
-      <div className="flex items-center gap-1 px-2" style={{ position: 'absolute', top: 8, left: 8, zIndex: 5, height: 28, width: 230, ...bar }}>
+      <div className="flex items-center gap-1 px-2" style={{ position: 'absolute', top: narrow ? 42 : 8, left: 8, zIndex: 5, height: 28, width: narrow ? 'calc(100% - 16px)' : 230, ...bar }}>
         <Search size={12} style={{ color: c.textTertiary, flexShrink: 0 }} />
         <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); goMatch(e.shiftKey ? -1 : matches.length && selected === matches[hit] ? 1 : 0); } if (e.key === 'Escape' && query) { e.stopPropagation(); setQuery(''); wrap.current && wrap.current.focus(); } }}
           placeholder="Find a node…" aria-label="Find a node in the map" className="text-xs bg-transparent outline-none flex-1 min-w-0" style={{ color: c.textPrimary }} />
