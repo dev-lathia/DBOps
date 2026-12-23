@@ -14,6 +14,7 @@ import { usePip } from '../../../hooks/usePip';
 import { fmtLagS, lagToneS, toneCol, worstTone } from '../shared';
 import { REDO_ACTION_SPECS, RedoActionModal } from './RedoTab';
 import { Check, Select } from '../../../design/components/forms';
+import { chartData } from '../../../design/components/contextMenu';   // Batch 83: right-click a chart -> Copy the data as CSV
 
 // ---- Data Guard: primary → standby redo flow (live). The link animates only while transport is ACTIVE; its speed and colour follow the lag. ----
 export function DgTopology({ c, p, stbys }) {
@@ -85,7 +86,7 @@ export function DgHistory({ c, dbId, h0 }) {
     <SectionCard c={c} title={`Lag episodes (${eps.length}${h.total_rows > eps.length ? ' shown' : ''})`} action={<Select value={days} onChange={(e) => pick(Number(e.target.value))} disabled={busy} className="focusable text-xs px-2 py-1 rounded-md" style={sel} aria-label="History range">{[7, 30, 90, 180, 365].map((d) => <option key={d} value={d}>{d === 365 ? '12 months' : d === 180 ? '180 days (6 months)' : d + ' days'}</option>)}</Select>}>
       <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>{h.owner}.{h.table} · {h.note}</p>
       {err && <p className="px-5 pt-2 text-xs" style={{ color: c.crit }}>{err}</p>}
-      {daily.length > 0 && (<div className="px-5 pt-3" style={{ height: 150 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={daily} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
+      {daily.length > 0 && (<div className="px-5 pt-3" style={{ height: 150 }} {...chartData(null, daily)}><ResponsiveContainer width="100%" height="100%"><BarChart data={daily} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
         <XAxis dataKey="day" tick={axis} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={24} tickFormatter={(v) => fmtAxis(v)} /><YAxis tick={axis} axisLine={false} tickLine={false} />
         <Tooltip contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 11, color: c.textPrimary }} cursor={{ fill: hexToRgba(c.signal, 0.08) }} formatter={(v, n, p) => [v + ' min', 'Worst apply lag · ' + p.payload.episodes + ' episode(s)']} />
         <Bar dataKey="apply" radius={[3, 3, 0, 0]} isAnimationActive={false}>{daily.map((d, i) => <Cell key={i} fill={d.apply >= 15 ? c.crit : d.apply >= 5 ? c.warn : c.signal} />)}</Bar></BarChart></ResponsiveContainer></div>)}

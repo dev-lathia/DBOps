@@ -48,7 +48,7 @@ export function SectionCard({ c, title, action, children, className = '', source
   const hasHeader = !!(title || action || source);
   const exp = hasTable ? <ExportMenu c={c} cardRef={ref} title={typeof title === 'string' ? title : ''} /> : null;
   return (
-    <div ref={ref} className={`relative has-export rounded-xl ${className}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
+    <div ref={ref} data-card-title={typeof title === 'string' ? title : undefined} className={`relative has-export rounded-xl ${className}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
       {hasHeader && (<div className="flex items-center justify-between gap-3 px-5 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}><h2 className="text-[13px] font-semibold tracking-tight">{title}<SourceInfo c={c} text={source} /></h2><div className="flex items-center gap-2">{exp}{action}</div></div>)}
       {!hasHeader && exp && <div className="absolute z-10" style={{ right: 8, top: 6 }}>{exp}</div>}
       {children}

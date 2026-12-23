@@ -92,5 +92,17 @@
     "Keyboard shortcuts (? shows them all), and every view says Live or \"as of\".",
     "Tables: row count, choose columns, compact rows. A CDB that refuses common users now gets DBOps accounts in each PDB.",
     "Product docs: security & accounts (D4) and architecture (D5)."
+  ],
+  "3.6.0": [
+    "An alerts inbox: every alert has an owner, a note, snooze, and a status history; \"I'm on it\" tells the team who has it.",
+    "Planned downtime: windows per database or server (once or repeating); alerts inside a window are \"in maintenance\" and nobody is paged.",
+    "Alerts reach people outside DBOps: email and Google Chat per environment, plus daily and weekly reports.",
+    "Alert-log events are read and grouped, with an editor for ORA codes to ignore.",
+    "The new DBOps brand, logo and favicons.",
+    "Alerts learn: a runbook per kind of alert, \"what fixed it last time\", and forecasts of what will fill up next.",
+    "Team broadcasts: tell the team about a page with @mentions, see who saw it, and reply.",
+    "Start and stop a database from DBOps, with the live state read first and the exact command shown.",
+    "A designed tooltip and drop-down everywhere; a reach test before a message goes out.",
+    "Right-click a database, server, alert, table row, chart, broadcast or notification for its actions (Shift + right-click = the browser's menu; Shift F10 from the keyboard)."
   ]
 }

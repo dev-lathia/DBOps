@@ -67,6 +67,10 @@ import { InfraNav, SIDEBAR_DEFAULT, clampSidebarW, loadCollapsed } from './featu
 import { Breadcrumb, CommandPalette, FleetStrip, LiveChip, NotificationBell, ThemeToggle, getPath, isMac } from './features/shell/navigation';
 import { DrPipWatch } from './features/database/tabs/DataGuardTab';
 import { DatabaseDetail } from './features/database/DatabaseDetail';
+import { InstanceDialog } from './features/database/InstanceControl';   // Batch 83: Start / stop… from the right-click menu
+import { MenuHost } from './design/components/contextMenu';             // Batch 83: the right-click menu
+import { dbItems, pageItems, serverItems } from './lib/menuModel';     // Batch 83
+import { handoff } from './hooks/useHandoff';                           // Batch 83
 
 
 
@@ -251,6 +255,8 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   const notif = useNotifications(toastApi);
   const team = useTeam(toastApi);   // Batch 80
   const [composeOpen, setComposeOpen] = useState(false);   // Batch 80: Tell the team
+  const [composeFor, setComposeFor] = useState(null);      // Batch 83: { view, draft } when the right-click menu tells the team about something else
+  const [instFor, setInstFor] = useState(null);            // Batch 83: { db, op } — Start / stop… from the right-click menu
   const [search, setSearch] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Brand 2: Ctrl K on the 404 page comes here with the search open
@@ -322,6 +328,38 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
 
   keyAct.current = { go: (id) => navigateTo(id), refresh: () => { reload(); setTick((n) => n + 1); doRefresh(); } };   // Batch 70: read by the key handler
   const canMaint = (user && user.perms || []).includes('manage.maintenance');   // Batch 75
+  // ---- Batch 83: the right-click menu. Every item calls the same function as its button (navigate, copy, Tell the team, the plan
+  // form on the Maintenance page, the start / stop dialog); the menu only offers what this user may do.
+  const permsNow = (user && user.perms) || [];
+  const isAdminNow = ((user && user.roles) || []).some((r) => String(r).toLowerCase() === 'admin');
+  const menuCan = { maint: canMaint, run: permsNow.includes('run.actions'), admin: isAdminNow, ack: permsNow.includes('ack.alerts'), username: (user && user.username) || '' };
+  const copyIt = (text, what) => copyText(String(text == null ? '' : text)).then((ok) => (ok ? toastApi.ok((what || 'Text') + ' copied') : toastApi.err('Copy was blocked by the browser. Open DBOps over https, or select the text and press Ctrl+C.')));
+  const absUrl = (id, tab) => window.location.origin + stateToPath(id, tab);
+  const menuAct = {
+    go: (id, tab) => { if (/^(db|pdb)-/.test(id)) setDbTab(tab || 'health'); setSelectedId(id); },
+    newTab: (id, tab) => { try { window.open(absUrl(id, tab), '_blank', 'noopener'); } catch (_e) { /* blocked */ } },
+    copy: copyIt,
+    copyLink: (id, tab) => copyIt(id ? absUrl(id, tab) : window.location.href, 'Link'),
+    tell: (view, draft) => { setComposeFor(view || draft ? { view: view ? { ...view, path: view.path || stateToPath(view.id) } : null, draft: draft || '' } : null); setComposeOpen(true); },
+    refresh: () => { reload(); setTick((n) => n + 1); doRefresh(); },
+    keys: () => setKeysOpen(true),
+    plan: (scope_type, scope_id) => { handoff('dbops.plan', { scope_type, scope_id }); setSelectedId('maintenance'); },
+    instance: (db, op) => { const s = servers.find((x) => (x.databases || []).some((d) => d.id === db.id)); const d = s && (s.databases || []).find((x) => x.id === db.id); if (d) setInstFor({ op, db: { ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment } }); },
+  };
+  const fleetDb = (id) => ((fleet.data && fleet.data.databases) || []).find((x) => x.id === id);
+  const menuResolve = (key) => {
+    const m = /^(db|pdb|srv)-(\d+)$/.exec(String(key || '')); if (!m) return null; const id = Number(m[2]);
+    for (const s of servers) {
+      const env = s.environment || null;
+      if (m[1] === 'srv' && s.id === id) return serverItems({ id, host: s.hostname, env, cloud: !!s.isOci }, menuAct, menuCan);
+      for (const d of s.databases || []) {
+        if (m[1] === 'db' && d.id === id) { const f = fleetDb(id);
+          return dbItems({ id, name: d.name, env: d.environment || env, host: s.hostname, atp: d.dbType === 'ATP', cdb: String(d.cdbMode || '').toUpperCase() === 'CDB' || (d.pdbs || []).length > 0, sid: d.sid, connectionRef: d.connectionRef, down: !!(f && isDownState(f.instance_status)) }, menuAct, menuCan); }
+        if (m[1] === 'pdb') for (const p of d.pdbs || []) if (p.id === id) return dbItems({ id, name: p.name, env: d.environment || env, host: s.hostname, isPdb: true, parentName: d.name }, menuAct, menuCan);
+      }
+    }
+    return null;
+  };
   let content;
   if (regLoading && servers.length === 0) content = <div className="p-20 text-center text-sm" style={{ color: c.textTertiary }}>Loading registry…</div>;
   else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /><PlannedThisWeek c={c} planned={fleet && fleet.data ? fleet.data.planned : null} servers={servers} onOpen={() => navigateTo('maintenance')} /></div>);
@@ -364,6 +402,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   return (
     <ToastCtx.Provider value={toastApi}>
     <PipCtx.Provider value={{ activeFor: pipDb, start: startPip, stop: () => setPip(null) }}>
+    <MenuHost c={c} app={{ act: menuAct, can: menuCan, toast: toastApi, resolve: menuResolve, page: () => pageItems(menuAct) }}>
     <div data-mode={c.mode} className={"app-root w-full h-screen flex overflow-hidden" + (prefs.reduceMotion ? " reduce-motion" : "")} style={{ backgroundColor: c.void, color: c.textPrimary, '--c-signal-a': hexToRgba(c.signal, 0.28), '--shadow-hover': c.shadowHover, '--c-void': c.void, '--c-surface': c.surface, '--c-raised': c.raised, '--c-hairline': c.hairline, '--c-text-primary': c.textPrimary, '--c-text-secondary': c.textSecondary, '--c-text-tertiary': c.textTertiary, '--c-signal': c.signal, '--c-shadow-pop': c.shadowPop }}>
       <style>{GLOBAL_STYLE}</style>
       <aside className="shrink-0 h-full relative" style={{ width: sidebarOpen ? sideW : 64, borderRight: `1px solid ${c.hairline}`, transition: resizing ? 'none' : 'width 220ms cubic-bezier(.2,.8,.2,1)', zIndex: 30, backgroundColor: c.surface, userSelect: resizing ? 'none' : undefined }}
@@ -404,7 +443,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
         <ImportantBanner c={c} team={team} onOpenAll={(id) => { focusBroadcast(id); navigateTo('broadcasts'); }} />   {/* Batch 80 */}
         <Modal open={!!setupFor} onClose={() => setSetupFor(null)} title="Server connected — confirm its details" c={c} width={680}><div className="p-5">{setupFor && <PostConnectForm c={c} serverId={setupFor.id} onDone={async () => { setSetupFor(null); await reload(); }} />}</div></Modal>
         <ExportCtx.Provider value={{ lines: [['Page', path.map((x) => x.label).join(' › ')], ...(selectedServer ? [['Server', selectedServer.hostname], ['Environment', selectedServer.environment || '—']] : [])] }}>
-        <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">
+        <div ref={mainScrollRef} data-cm-page="" className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">
           {/* Batch 45 (D1c): a page that throws shows a contained error card; sidebar, header and navigation keep working */}
           {selectedId !== 'about' && <WhatsNewBanner c={c} onOpen={() => navigateTo('about')} />}
           <ErrorBoundary c={c} scope="page" label={pageTitle} resetKey={selectedId} onHome={selectedId === 'overview' ? null : () => navigateTo('overview')}>{content}</ErrorBoundary>
@@ -413,10 +452,11 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
       </main>
       {/* Batch 80: Tell the team — the page you are on goes with the message */}
       <TeamButton c={c} onClick={() => setComposeOpen(true)} />
-      <Composer c={c} open={composeOpen} onClose={() => setComposeOpen(false)} onSent={() => team.reload()}
-        view={{ id: selectedId, label: path.map((x) => x.label).join(' › '), path: stateToPath(selectedId, dbTab),
+      <Composer c={c} open={composeOpen} onClose={() => { setComposeOpen(false); setComposeFor(null); }} onSent={() => team.reload()} draft={composeFor ? composeFor.draft : ''}
+        view={composeFor && composeFor.view ? composeFor.view : { id: selectedId, label: path.map((x) => x.label).join(' › '), path: stateToPath(selectedId, dbTab),
           ...(String(selectedId).startsWith('db-') ? { entity_type: 'DATABASE', entity_id: Number(String(selectedId).slice(3)), environment: (servers.find((s) => (s.databases || []).some((d) => 'db-' + d.id === selectedId)) || {}).environment || null }
             : selectedServer ? { entity_type: 'SERVER', entity_id: selectedServer.id, environment: selectedServer.environment || null } : {}) }} />
+      {instFor && <InstanceDialog c={c} open op={instFor.op} db={instFor.db} canMaint={canMaint} isAdmin={isAdminNow} onClose={() => setInstFor(null)} onDone={() => { reload(); setTick((n) => n + 1); }} />}   {/* Batch 83 */}
       <ToastHost c={c} toasts={toasts} dismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
       <CommandPalette c={c} open={paletteOpen} onClose={() => setPaletteOpen(false)} servers={servers} fleet={fleet} perms={(user && user.perms) || []} onNavigate={navigateTo}
         actions={[
@@ -431,6 +471,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
       <ShortcutSheet c={c} open={keysOpen} onClose={() => setKeysOpen(false)} />
       <DrPipWatch c={c} dbId={pipDb} dbLabel={pipLabel} active={pipDb != null} onClose={() => setPip(null)} onOpenTab={() => pipDb != null && navigateTo('db-' + pipDb, 'dataguard')} />
     </div>
+    </MenuHost>
     </PipCtx.Provider>
     </ToastCtx.Provider>
   );

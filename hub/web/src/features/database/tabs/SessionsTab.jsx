@@ -139,10 +139,13 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
   const th = 'text-left font-normal px-5 py-2 text-xs';
   const canKill = !!canRun && !pdbId;                    // kill_session runs at the CDB / non-CDB level; PDB sessions are viewed here, killed from the CDB
   const full = (x) => Object.assign({}, x, ((data.active || []).concat(data.longRunning || [])).find((a) => a.sid === x.sid && (x.serial == null || a.serial === x.serial)) || {});
+  // Batch 83: the row's right-click items (the same modal as the row's button: details only, or Kill…)
+  const sessMenu = (x) => [{ id: 'details', label: 'Show details and SQL', icon: 'open', run: () => setSel({ ...full(x), _view: true }) },
+    { id: 'kill', label: 'Kill session ' + x.sid + (x.serial != null ? ',' + x.serial : '') + '…', icon: 'power', risky: true, show: canKill, run: () => setSel(full(x)) }];
   const sessBtn = (x) => (<td className="px-5 py-2.5"><button onClick={() => setSel(full(x))} className="focusable flex items-center gap-1 text-[11px] px-2 py-0.5 rounded" style={{ color: canKill ? c.crit : c.textSecondary, backgroundColor: canKill ? hexToRgba(c.crit, 0.1) : c.raised }}>{canKill ? <><XCircle size={11} />Kill…</> : 'Details'}</button></td>);
   return (
     <div className="flex flex-col gap-5">
-      {sel && <SessionActionModal c={c} s={sel} tree={tree} canKill={canKill} env={env} dbId={dbId} dbName={dbName} onClose={() => setSel(null)} onDone={onRefresh} />}
+      {sel && <SessionActionModal c={c} s={sel} tree={tree} canKill={canKill && !sel._view} env={env} dbId={dbId} dbName={dbName} onClose={() => setSel(null)} onDone={onRefresh} />}
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="flex-1 min-w-[320px]"><SessionActivity c={c} sm={sm} active={data.active || []} blocked={blocked} /></div>
       </div>
@@ -167,7 +170,7 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
 
       <SectionCard c={c} source="Read live by the agent (read_sessions): V$SESSION, USER sessions with STATUS = ACTIVE, longest-running first, max 100. Now = ON CPU unless STATE = WAITING (then the wait event and class); the time is the current wait, or time on CPU since the last wait. SQL text: V$SQL." title={`Active sessions (${act.length})`}>
         {act.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>{q ? 'No active session matches.' : 'No active user sessions.'}</p> : (
-          <DataTable c={c} rows={act} rowKey={(x) => x.sid + '-' + x.serial} cols={[
+          <DataTable c={c} rows={act} rowMenu={sessMenu} rowKey={(x) => x.sid + '-' + x.serial} cols={[
             { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'username', label: 'User' }, { key: 'osuser', label: 'OS user' }, { key: 'machine', label: 'Machine' }, { key: 'login_at', label: 'Login' }, { key: 'program', label: 'Program' },
             { key: 'elapsed_sec', label: 'Running', type: 'num' }, { key: 'activity', label: 'Now' }, { key: 'blocking_session', label: 'Blocked by', type: 'num' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
             renderRow={(x) => (<tr key={x.sid + '-' + x.serial} style={{ borderTop: `1px solid ${c.hairline}` }}>
@@ -180,7 +183,7 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
 
       <SectionCard c={c} source="V$SESSION: ACTIVE user sessions whose current call has run ≥ 60 s (LAST_CALL_ET), max 30." title={`Long-running statements — over 1 min (${lr.length})`}>
         {lr.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>None.</p> : (
-          <DataTable c={c} rows={lr} rowKey={(x) => x.sid + '-' + x.serial} cols={[
+          <DataTable c={c} rows={lr} rowMenu={sessMenu} rowKey={(x) => x.sid + '-' + x.serial} cols={[
             { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'sql_id', label: 'SQL ID' }, { key: 'username', label: 'User' }, { key: 'elapsed_sec', label: 'Elapsed', type: 'num' },
             { key: 'activity', label: 'Now' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
             renderRow={(x) => (<tr key={x.sid + '-' + x.serial} style={{ borderTop: `1px solid ${c.hairline}` }}>

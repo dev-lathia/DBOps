@@ -15,7 +15,7 @@ export function ServersListPage({ c, servers, fleet, onNavigate }) {
         { key: '_oci', label: 'OCI', get: (s) => (s.isOci ? 'yes' : 'no') }, { key: '_cpu', label: 'CPU', type: 'num' }, { key: '_mem', label: 'Mem', type: 'num' },
         { key: '_dbs', label: 'Databases' }]}
         renderRow={(s) => (
-          <tr className="row-hover cursor-pointer transition-colors duration-150" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`srv-${s.id}`)}>
+          <tr data-cm={`srv-${s.id}`} className="row-hover cursor-pointer transition-colors duration-150" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`srv-${s.id}`)}>
             <td className="px-5 py-3"><StatusDot status={s._st} c={c} /></td>
             <td className="px-5 py-3 mono">{s.hostname}</td>
             <td className="px-5 py-3 mono" style={{ color: c.textSecondary }}>{s.ip || '—'}</td>

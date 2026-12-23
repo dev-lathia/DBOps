@@ -6,13 +6,16 @@
 // Interactions: drag the empty canvas to pan; zoom with the buttons / pinch (and the wheel in a modal map, `zoomable`);
 // fit to screen; minimap; click a branch to open / close it (animated re-layout); focus mode (dim what is not on the
 // selected node's path); search-to-node; keyboard (arrows move, Enter opens / drills, Esc clears); drag nodes to rearrange
-// and "reset layout". Read-only: the canvas never changes data, it only shows the tree it is given.
+// and "reset layout". Batch 83: right-click a node (Open, Expand / Fold, Focus on this, Hide, Copy name) or the empty canvas
+// (Fit, Expand / Collapse all, Show hidden, Reset layout); "Reset layout" also shows hidden branches again. Read-only: the canvas never changes data, it only shows the tree it is given.
 import '@xyflow/react/dist/style.css';
 import { Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { Box, Braces, Copy, Crosshair, Database, Eye, File, Folder, FoldHorizontal, HardDrive, Hash, Layers, Link, ListOrdered, Lock, Maximize2, Radio, RotateCcw, Search,
   Shield, Table2, UnfoldHorizontal, User, Users, X, Zap, ZoomIn, ZoomOut } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hexToRgba, prefersReducedMotion, statusColor } from '../../tokens';
+import { useMenuOpen } from '../contextMenu';             // Batch 83: right-click a node / the empty canvas
+import { mapNodeItems } from '../../../lib/menuModel';   // Batch 83
 import { NODE_H, NODE_W, descendantsOf, findNodes, focusBranch, nodeKind, focusSet, indexTree, keyMove, layoutGraph, parentIds, reveal, visibleGraph } from './graph';
 
 const ANIM_MS = 300;
@@ -74,6 +77,8 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
   const [query, setQuery] = useState('');
   const [hit, setHit] = useState(0);
   const [moved, setMoved] = useState({});            // node id -> position the user dragged it to ("reset layout" clears)
+  const [hidden, setHidden] = useState(() => new Set());   // Batch 83: branches hidden from the right-click menu ("reset layout" shows them)
+  const openMenu = useMenuOpen();
   const [animating, setAnimating] = useState(false);
   const animT = useRef(null);
   const wrap = useRef(null);
@@ -86,7 +91,11 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
   }, []);
   const reduced = prefersReducedMotion();
 
-  const vis = useMemo(() => visibleGraph(idx, root.id, expanded), [idx, root.id, expanded]);
+  const vis = useMemo(() => {
+    const v = visibleGraph(idx, root.id, expanded); if (!hidden.size) return v;
+    const gone = new Set(); hidden.forEach((id) => { if (idx.has(id)) { gone.add(id); descendantsOf(idx, id).forEach((k) => gone.add(k)); } });
+    return { nodes: v.nodes.filter((id) => !gone.has(id)), edges: v.edges.filter((e) => !gone.has(e.source) && !gone.has(e.target)) };
+  }, [idx, root.id, expanded, hidden]);
   const lay = useMemo(() => layoutGraph(vis), [vis]);
   const matches = useMemo(() => findNodes(idx, query), [idx, query]);
   const matchSet = useMemo(() => new Set(matches), [matches]);
@@ -198,7 +207,16 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
       <style>{`.dbops-canvas.animating .react-flow__node{transition:transform ${ANIM_MS}ms ease}.dbops-canvas .react-flow__attribution{display:none}`}</style>
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={NODE_TYPES} onNodesChange={onNodesChange} colorMode={dark ? 'dark' : 'light'}
         nodesConnectable={false} elementsSelectable={false} panOnDrag zoomOnPinch zoomOnScroll={!!zoomable} preventScrolling={!!zoomable} zoomOnDoubleClick={false}
-        minZoom={0.2} maxZoom={2} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} onPaneClick={() => setSelected(null)} proOptions={{ hideAttribution: true }}
+        minZoom={0.2} maxZoom={2} fitView fitViewOptions={{ padding: 0.15, maxZoom: 1 }} onPaneClick={() => setSelected(null)}
+        onNodeContextMenu={(ev, n) => openMenu(ev, (x) => { const en = idx.get(n.id); if (!en) return null; const node = en.node;
+          return mapNodeItems({ label: node.label, root: n.id === root.id, hasKids: en.childIds.length > 0, isOpen: expanded.has(n.id),
+            canOpen: !!((node.drill && onNodeClick) || (node.act && onNodeAct)), openLabel: node.drill && onNodeClick ? 'Open' : node.actLabel || 'Details' }, x.act,
+          { open: () => (node.drill && onNodeClick ? onNodeClick(node) : onNodeAct && onNodeAct(node)), toggle: () => toggle(n.id),
+            focus: () => { setSelected(n.id); setFocusOn(true); setTimeout(() => centreOn(n.id), 30); }, hide: () => relayout(() => setHidden((h) => new Set([...h, n.id]))) }); })}
+        onPaneContextMenu={(ev) => openMenu(ev, () => ({ title: 'Map', items: [
+          { id: 'fit', label: 'Fit to screen', icon: 'focus', run: fit }, { id: 'exp', label: 'Expand all', icon: 'branch', run: expandAll }, { id: 'col', label: 'Collapse all', icon: 'branch', run: collapseAll },
+          { id: 'show', label: 'Show hidden branches (' + hidden.size + ')', icon: 'eyeoff', show: hidden.size > 0, run: () => relayout(() => setHidden(new Set())) },
+          { id: 'reset', label: 'Reset layout', icon: 'refresh', show: Object.keys(moved).length > 0 || hidden.size > 0, run: () => { setMoved({}); setHidden(new Set()); setTimeout(fit, 30); } }] }))} proOptions={{ hideAttribution: true }}
         style={{ backgroundColor: c.void }}>
         {!narrow && <MiniMap pannable zoomable={!!zoomable} position="bottom-right" style={{ width: 150, height: 96, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}
           nodeColor={(n) => (n.data.node.status ? statusColor(c, n.data.node.status) : n.data.depth === 0 ? c.signal : c.raised)} nodeStrokeWidth={0}
@@ -211,7 +229,7 @@ function Canvas({ root, c, defaultExpanded, onNodeClick, onNodeAct, zoomable }) 
         <ToolBtn c={c} label="Expand all" onClick={expandAll}><UnfoldHorizontal size={13} /></ToolBtn>
         <ToolBtn c={c} label="Collapse all" onClick={collapseAll}><FoldHorizontal size={13} /></ToolBtn>
         <ToolBtn c={c} label={selected ? 'Focus mode: dim what is not connected to the selected node' : 'Focus mode (select a node first)'} active={focusOn} disabled={!selected} onClick={() => setFocusOn((f) => !f)}><Crosshair size={13} /></ToolBtn>
-        <ToolBtn c={c} label="Reset layout" disabled={!Object.keys(moved).length} onClick={() => { setMoved({}); setTimeout(fit, 30); }}><RotateCcw size={13} /></ToolBtn>
+        <ToolBtn c={c} label="Reset layout" disabled={!Object.keys(moved).length && !hidden.size} onClick={() => { setMoved({}); setHidden(new Set()); setTimeout(fit, 30); }}><RotateCcw size={13} /></ToolBtn>
       </div>
       <div className="flex items-center gap-1 px-2" style={{ position: 'absolute', top: narrow ? 42 : 8, left: 8, zIndex: 5, height: 28, width: narrow ? 'calc(100% - 16px)' : 230, ...bar }}>
         <Search size={12} style={{ color: c.textTertiary, flexShrink: 0 }} />

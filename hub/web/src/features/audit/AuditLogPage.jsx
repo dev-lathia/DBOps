@@ -206,7 +206,10 @@ export function AuditLogPage({ c }) {
             : entries.length === 0 ? <EmptyState c={c} title="Nothing recorded for this selection" subtitle="Widen the time range, clear a filter, or include read-only lookups." />
             : (
               <>
-                <DataTable c={c} rows={entries} rowKey={(e) => e.key} cols={[
+                <DataTable c={c} rows={entries} rowKey={(e) => e.key} rowMenu={(e) => [   // Batch 83: the row's right-click items
+                  { id: 'open', label: 'Details', icon: 'open', run: () => setOpen(e.key) },
+                  { id: 'who', label: 'Only activity by ' + e.actor, icon: 'user', show: !!e.actor, run: () => patch({ actor: e.actor }) },
+                  { id: 'what', label: 'Only this action', icon: 'filter', show: !!e.action, run: () => patch({ action: e.action }) }]} cols={[
                   { key: 'at', label: 'When' }, { key: 'actor', label: 'Who' }, { key: '_what', label: 'What', get: (e) => auditLabel(e.action) }, { key: 'target', label: 'Target' },
                   { key: 'outcome', label: 'Result' }, { key: 'durationMs', label: 'Took', type: 'num' }, { key: 'ip', label: 'From' }, { key: 'category', label: 'Type' }]}
                   renderRow={(e) => (

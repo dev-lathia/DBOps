@@ -83,13 +83,13 @@ function Reach({ c, r, text }) {
     </div>);
 }
 
-export function Composer({ c, open, onClose, view, onSent }) {
+export function Composer({ c, open, onClose, view, onSent, draft = '' }) {   // draft (Batch 83): the text to start from (Tell the team about this alert)
   const toast = useToast();
   const [dir, setDir] = useState(null); const [err, setErr] = useState('');
   const [text, setText] = useState(''); const [level, setLevel] = useState('INFO'); const [reply, setReply] = useState(false); const [chat, setChat] = useState(false);
   const [attach, setAttach] = useState(true); const [tpl, setTpl] = useState(null); const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!open) return; setErr(''); setText(''); setLevel('INFO'); setReply(false); setChat(false); setAttach(true); setTpl(null);
+    if (!open) return; setErr(''); setText(draft || ''); setLevel('INFO'); setReply(false); setChat(false); setAttach(true); setTpl(null);
     api('/api/broadcasts/directory').then(setDir).catch((e) => setErr(e.message));
   }, [open]);
   const r = useMemo(() => reachOf(text, dir), [text, dir]);

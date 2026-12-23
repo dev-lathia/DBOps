@@ -15,6 +15,7 @@ import { RedoStepList, parseJobOut } from '../../../design/components/StepList';
 import { MapHeaderButton, StaticMapModal, redoLayoutTree } from '../../maps/relations';
 import { FindingList, hourCells } from '../shared';
 import { Check, Select } from '../../../design/components/forms';
+import { chartData } from '../../../design/components/contextMenu';   // Batch 83: right-click a chart -> Copy the data as CSV
 
 export function RedoSlots({ c, groups }) {
   const byThread = {}; (groups || []).forEach((g) => { (byThread[g.thread] = byThread[g.thread] || []).push(g); });
@@ -148,7 +149,7 @@ export const REDO_ACTION_SPECS = {
 export function SwitchChart({ c, rows, unit }) {
   const data = (rows || []).map((r) => ({ h: String(r.hour).slice(11, 16), v: Number(unit === 'mb' ? r.mb : r.switches) || 0 }));
   if (!data.length) return <p className="p-5 text-xs" style={{ color: c.textTertiary }}>No log switches in the last 24 hours.</p>;
-  return (<div style={{ height: 150 }} className="px-3 pt-3"><ResponsiveContainer width="100%" height="100%"><BarChart data={data} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
+  return (<div style={{ height: 150 }} className="px-3 pt-3" {...chartData(null, data)}><ResponsiveContainer width="100%" height="100%"><BarChart data={data} margin={{ top: 4, right: 8, left: -18, bottom: 0 }}>
     <XAxis dataKey="h" tick={{ fontSize: 10, fill: c.textTertiary }} axisLine={false} tickLine={false} interval="preserveStartEnd" /><YAxis tick={{ fontSize: 10, fill: c.textTertiary }} axisLine={false} tickLine={false} allowDecimals={false} />
     <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 11, color: c.textPrimary }} />
     <Bar dataKey="v" name={unit === 'mb' ? 'MB' : 'switches'} fill={c.signal} radius={[3, 3, 0, 0]} isAnimationActive={!prefersReducedMotion()} /></BarChart></ResponsiveContainer></div>);

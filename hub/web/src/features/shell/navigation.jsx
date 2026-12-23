@@ -10,6 +10,8 @@ import { dbHealth, isDownState } from '../../lib/health';
 import { ENV_META } from '../../lib/constants';
 import { createPortal } from 'react-dom';
 import { Select } from '../../design/components/forms';
+import { useContextMenu } from '../../design/components/contextMenu';   // Batch 83
+import { bellItems } from '../../lib/menuModel';                         // Batch 83
 
 export function nodeMatches(node, q) {
   if (!q) return true;
@@ -117,6 +119,7 @@ export function NotificationBell({ c, n, onNavigate, team, TeamList, onOpenTeam 
   const teamN = (team && team.unseen) || 0;   // Batch 80
   const items = n.items.filter((x) => only === 'all' || (only === 'problems' ? x.severity === 'crit' || x.severity === 'warn' : true));
   const go = (x) => { if (x.databaseId != null) onNavigate('db-' + x.databaseId); else if (x.serverId != null) onNavigate('srv-' + x.serverId); close(); };
+  const cm = useContextMenu((e, m) => { const el = e.target.closest ? e.target.closest('[data-bi]') : null; const x = el ? items[Number(el.getAttribute('data-bi'))] : null; return x ? bellItems(x, m.act, () => go(x)) : null; });   // Batch 83
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => (open ? close() : setOpen(true))} className="focusable relative p-1.5 rounded-md transition-colors duration-150" data-tip="Notifications" aria-label="Notifications" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
@@ -132,12 +135,12 @@ export function NotificationBell({ c, n, onNavigate, team, TeamList, onOpenTeam 
               {only !== 'team' && <button onClick={() => n.markRead()} disabled={n.unread === 0} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: n.unread ? c.signal : c.textTertiary }}>Mark all read</button>}
             </div>
           </div>
-          <div style={{ overflowY: 'auto' }}>
+          <div style={{ overflowY: 'auto' }} {...cm}>
             {only === 'team' && TeamList ? <TeamList c={c} team={team} onOpenAll={(id) => { close(); onOpenTeam(id); }} />
               : !n.ready ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Notifications need migration 025 on the database.</p>
               : items.length === 0 ? <p className="p-6 text-sm text-center" style={{ color: c.textTertiary }}>{only === 'problems' ? 'No problems reported.' : 'No events yet.'}</p>
               : items.map((x) => { const Icon = x.severity === 'ok' ? CheckCircle2 : x.severity === 'info' ? Circle : AlertTriangle; const unread = x.id > n.lastSeen; return (
-                <button key={x.id} onClick={() => go(x)} className="focusable row-hover w-full text-left flex items-start gap-3 px-4 py-3" style={{ borderTop: `1px solid ${c.hairline}`, backgroundColor: unread ? hexToRgba(sevCol(x.severity), 0.06) : 'transparent' }}>
+                <button key={x.id} data-bi={items.indexOf(x)} onClick={() => go(x)} className="focusable row-hover w-full text-left flex items-start gap-3 px-4 py-3" style={{ borderTop: `1px solid ${c.hairline}`, backgroundColor: unread ? hexToRgba(sevCol(x.severity), 0.06) : 'transparent' }}>
                   <span className="mt-0.5 shrink-0" style={{ color: sevCol(x.severity) }}><Icon size={14} /></span>
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-2"><span className="text-xs font-medium truncate" style={{ color: c.textPrimary }}>{x.title}</span>{unread && <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: c.signal }} />}</span>
@@ -162,7 +165,7 @@ export function FleetStrip({ c, fleet, onNavigate }) {
     <div className="px-6 flex items-center gap-3" style={{ height: 18 }}>
       <div className="fleet-strip flex-1 flex gap-[3px]" role="list" aria-label={`Fleet health: ${dbs.length} databases, ${bad} need attention`}>
         {list.map(({ d, h }) => (
-          <button key={d.id} role="listitem" onClick={() => onNavigate('db-' + d.id)} data-tip={`${dbLabel({ name: d.name, host: d.host })} · ${h === 'ok' ? 'healthy' : h === 'unknown' ? 'no data' : isDownState(d.instance_status) ? d.instance_status : h === 'crit' ? 'critical' : 'warning'}`}
+          <button key={d.id} role="listitem" data-cm={'db-' + d.id} onClick={() => onNavigate('db-' + d.id)} data-tip={`${dbLabel({ name: d.name, host: d.host })} · ${h === 'ok' ? 'healthy' : h === 'unknown' ? 'no data' : isDownState(d.instance_status) ? d.instance_status : h === 'crit' ? 'critical' : 'warning'}`}
             aria-label={`${d.name} ${h}`} className="flex-1 h-full rounded-full" style={{ minWidth: 6, backgroundColor: healthTint(c, h) }} />
         ))}
       </div>

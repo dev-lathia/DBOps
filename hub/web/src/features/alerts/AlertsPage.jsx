@@ -20,6 +20,8 @@ import { BookOpen, History, Lightbulb, MessageSquarePlus, UserPlus } from 'lucid
 import { hexToRgba } from '../../design/tokens';   // Batch 79
 import { affectedText, groupByOutage } from '../../lib/alertGroups';   // Batch 79
 import { ChevronDown } from 'lucide-react';   // Batch 79
+import { useHandoff } from '../../hooks/useHandoff';   // Batch 83
+import { ALERTS_CHANGED } from './alertMenu';           // Batch 83
 
 const lasted = (from, to) => (from && to ? fmtDur(Math.max(0, (new Date(to) - new Date(from)) / 1000)) : '—');
 const sevLabel = { crit: 'Critical', warn: 'Warning', info: 'Info' };
@@ -34,9 +36,12 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false, can
   const [f, setF] = useState('all'); const [tab, setTab] = useState('open');
   // Batch 76: "Open in DBOps" in an email / Chat message links to /alerts?alert=<id> and opens that alert's panel
   const [openId, setOpenId0] = useState(() => { try { const v = Number(new URLSearchParams(window.location.search).get('alert')); return v > 0 ? v : null; } catch (_) { return null; } });
-  const setOpenId = (id) => { setOpenId0(id); if (id == null) { try { if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname); } catch (_) { /* ignore */ } } };
+  const [openTab, setOpenTab] = useState(null);   // Batch 83: the right-click menu opens the panel on Runbook / What fixed it?
+  const setOpenId = (id) => { setOpenId0(id); if (id == null) setOpenTab(null); if (id == null) { try { if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname); } catch (_) { /* ignore */ } } };
   const load = useCallback(() => { api('/api/alerts').then((d) => setSt({ loading: false, error: null, alerts: d.alerts || [], pending: d.pending || [], reviews: d.reviews || [], resolved: d.resolved || [], history: d.history || [], thresholds: d.thresholds || null, lifecycle: d.lifecycle || null })).catch((e) => setSt((p) => ({ ...p, loading: false, error: e.message }))); }, []);
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { window.addEventListener(ALERTS_CHANGED, load); return () => window.removeEventListener(ALERTS_CHANGED, load); }, [load]);   // Batch 83
+  useHandoff('dbops.alert', (v) => { if (v && v.id) { setOpenTab(v.tab || null); setOpenId0(v.id); } });   // Batch 83
   if (st.loading) return <LiveSpinner c={c} label="Reading the alerts…" />;
   if (st.error && !st.alerts.length) return <LiveErr c={c} msg={st.error} />;
   const keep = (a) => f === 'all' || a.sev === f;
@@ -47,7 +52,7 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false, can
   const n = (s) => st.alerts.filter((a) => a.sev === s).length;
   const t = st.thresholds || {}; const lc = st.lifecycle || {};
   const go = (r) => onNavigate(r.entity_type === 'DATABASE' && r.entity_id != null ? `db-${r.entity_id}` : r.entity_type === 'SERVER' && r.entity_id != null ? `srv-${r.entity_id}` : 'alerts');
-  const open = (a) => { if (a.id) setOpenId(a.id); else onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts'); };
+  const open = (a) => { if (a.id) { setOpenTab(null); setOpenId(a.id); } else onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts'); };
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -97,7 +102,7 @@ export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false, can
             <tbody>{st.history.map((h, i) => (<tr key={i} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{fmtSince(h.at)}</td><td className="px-5 py-2.5 mono">{h.name}</td>
               <td className="px-5 py-2.5 text-xs">{h.from || '—'}</td><td className="px-5 py-2.5 text-xs">{h.to || '—'}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textTertiary }}>{h.detail || ''}</td></tr>))}</tbody></table>)}
       </SectionCard>
-      <AlertPanel c={c} id={openId} canAct={canAct} canMaint={canMaint} canRunbook={canRunbook} onRunbook={(kind) => { try { sessionStorage.setItem('dbops.runbook.kind', kind); } catch (_) { /* ignore */ } setOpenId(null); onNavigate('admin-runbooks'); }}
+      <AlertPanel c={c} id={openId} tab={openTab} canAct={canAct} canMaint={canMaint} canRunbook={canRunbook} onRunbook={(kind) => { try { sessionStorage.setItem('dbops.runbook.kind', kind); } catch (_) { /* ignore */ } setOpenId(null); onNavigate('admin-runbooks'); }}
         onClose={() => setOpenId(null)} onChanged={load} onGo={(r, tab2) => { setOpenId(null); if (tab2 && r.entity_type === 'DATABASE') onNavigate(`db-${r.entity_id}`, tab2); else go(r); }} />
     </div>
   );
@@ -121,16 +126,16 @@ function OutageGroup({ c, g, onNavigate, onOpen, last }) {
 }
 
 // One alert: what, where, since; its timeline; and what you can do with it.
-export function AlertPanel({ c, id, onClose, onChanged, onGo, canAct = true, canMaint = false, canRunbook = false, onRunbook }) {
+export function AlertPanel({ c, id, tab: wantTab = null, onClose, onChanged, onGo, canAct = true, canMaint = false, canRunbook = false, onRunbook }) {   // tab (Batch 83): open on 'runbook' | 'fixes'
   const toast = useToast();
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(''); const [to, setTo] = useState(''); const [reason, setReason] = useState('fixed'); const [cause, setCause] = useState('');
   const [kTab, setKTab] = useState('runbook');   // Batch 79: Runbook · Last time · Timeline
   useEffect(() => {
     if (!id) return; setD(null); setErr(''); setNote(''); setTo(''); setReason('fixed'); setCause('');
-    api('/api/alerts/' + id).then((x) => { setD(x); setKTab(x && x.knowledge && x.knowledge.runbook ? 'runbook' : (x && x.knowledge && x.knowledge.fixes && x.knowledge.fixes.length) ? 'fixes' : 'timeline');
+    api('/api/alerts/' + id).then((x) => { setD(x); setKTab(wantTab ? wantTab : x && x.knowledge && x.knowledge.runbook ? 'runbook' : (x && x.knowledge && x.knowledge.fixes && x.knowledge.fixes.length) ? 'fixes' : 'timeline');
       if (x && x.alert && x.alert.kind === 'outage_review') setCause(suggestedCause(x.alert.msg)); }).catch((e) => setErr(e.message));
-  }, [id]);
+  }, [id, wantTab]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!id) return null;
   async function act(action, body) {
     setBusy(true);

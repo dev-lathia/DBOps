@@ -44,7 +44,8 @@ export function TipLayer() {
     const over = (e) => { if (e.pointerType === 'touch') return; const el = target(e.target); if (el) arm(el); else if (s.el || s.pending) { s.pending = null; hide(); } };
     const out = (e) => { if (e.pointerType === 'touch') return; const el = target(e.target); if (!el) return; if (!el.contains(e.relatedTarget)) { s.pending = null; hide(); } };
     const down = (e) => {
-      if (e.pointerType === 'touch') { const el = target(e.target); hide(); if (el) s.press = setTimeout(() => show(el), PRESS_MS); return; }
+      // Batch 83: on something with a right-click menu, a long-press opens the menu instead (contextMenu.jsx)
+      if (e.pointerType === 'touch') { const el = target(e.target); hide(); if (el && !(e.target.closest && e.target.closest('[data-cm],[data-cm-own]'))) s.press = setTimeout(() => show(el), PRESS_MS); return; }
       hide();
     };
     const up = () => clearTimeout(s.press);

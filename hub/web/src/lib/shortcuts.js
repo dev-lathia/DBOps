@@ -17,6 +17,9 @@ export const SHORTCUTS = [
   { group: 'Anywhere', keys: ['Esc'], label: 'Close a pop-up or panel' },
   ...Object.entries(GOTO).map(([k, id]) => ({ group: 'Go to', keys: ['G', k.toUpperCase()], label: GOTO_LABEL[id] })),
   { group: 'On a database page', keys: ['←', '→'], label: 'Previous / next tab (when the tab row has focus)' },
+  { group: 'Right-click menu', keys: ['Right-click'], label: 'Actions for a database, server, alert, row, chart or the page' },   // Batch 83
+  { group: 'Right-click menu', keys: ['Shift', 'F10'], label: 'The same for what has focus (or the Menu key)' },
+  { group: 'Right-click menu', keys: ['Shift', 'Right-click'], label: "The browser's own menu" },
 ];
 
 // True while the user types in a field: shortcuts must never steal those keys.

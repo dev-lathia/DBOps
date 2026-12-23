@@ -5,6 +5,9 @@ import { Fragment, cloneElement, useEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Check } from './forms';
 import { ArrowDown, ArrowUp, Filter } from 'lucide-react';
+import { useContextMenu } from './contextMenu';                                   // Batch 83
+import { tableItems } from '../../lib/menuModel';                                  // Batch 83
+import { cellText, tableRows, toCsv, toMarkdown } from '../../lib/exportTables';  // Batch 83
 
 // ---- Objects tab (live DBA_OBJECTS) ----
 export const STATUS_STYLE = (c, v) => { const bad = v && v !== 'VALID' && v !== 'OPEN'; return { backgroundColor: hexToRgba(bad ? c.crit : c.ok, 0.12), color: bad ? c.crit : c.ok }; };
@@ -80,7 +83,10 @@ function ColumnMenu({ c, cols, hidden, onToggle, onReset, onClose, anchor }) {
       <button onClick={onReset} className="focusable underline self-start mt-1" style={{ color: c.textTertiary }}>Show all</button>
     </div>, document.body);
 }
-export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows match.', thClass = 'px-5 py-2', compact = false, sr = true, toolbar = true }) {
+// Batch 83: right-click a row = Copy cell / Copy row / Copy the table / Only rows with this value / Hide this column, under the
+// row's own items: rowMenu(row) -> [item] (Sessions: details, Kill…; Audit: only this user / action), and above them the menu of a
+// database / server the row stands for (a row with data-cm="db-12").
+export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows match.', thClass = 'px-5 py-2', compact = false, sr = true, toolbar = true, rowMenu }) {
   const prefKey = DT_PREF(cols);
   const [pref, setPref] = useState(() => loadDtPref(prefKey));     // { hidden: [keys], dense: bool }
   const [colMenu, setColMenu] = useState(null);
@@ -125,6 +131,25 @@ export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows m
   const hideIdx = new Set(cols.map((x, i) => (hid.includes(x.key) ? i : -1)).filter((i) => i >= 0));
   const vcols = cols.filter((_x, i) => !hideIdx.has(i));
   const total = (rows || []).length;
+  const cm = useContextMenu((e, { entity, act }) => {
+    const tr = e.target.closest ? e.target.closest('tr[data-dt-i]') : null;
+    if (!tr || tr.closest('tbody') !== e.currentTarget) return null;
+    const row = shown[Number(tr.getAttribute('data-dt-i'))]; if (row == null) return null;
+    const cells = [...tr.children].filter((x) => x.tagName === 'TD').slice(sr ? 1 : 0);
+    const td = e.target.closest('td'); const ci = td ? cells.indexOf(td) : -1; const col = ci >= 0 && cells.length === vcols.length ? vcols[ci] : null;
+    const label = col && typeof col.label === 'string' ? col.label : '';
+    const rowText = cells.map(cellText).filter((x) => x !== '').join('\t');
+    const table = tr.closest('table');
+    const items = tableItems({
+      cell: td && ci >= 0 ? cellText(td) : null, row: rowText, colLabel: label,
+      canFilter: !!(col && !col.plain && col.key && label), canHide: !!(canHide && col && vcols.length > 1),
+      filter: () => setFilter(col.key, { text: '', set: [sfText(sfVal(col, row))] }),
+      hide: () => updPref({ hidden: [...hid, col.key] }),
+      copyTable: (k) => { const t = table ? tableRows(table) : []; return act.copy(k === 'md' ? toMarkdown('', [t]) : toCsv([t]), k === 'md' ? 'Table (Markdown)' : 'Table (CSV)'); },
+    }, act, rowMenu ? rowMenu(row) || [] : []);
+    if (entity) return { ...entity, items: [...entity.items, '-', ...items] };
+    return { title: rowText.split('\t').slice(0, 2).join(' · ').slice(0, 80) || 'Row ' + (Number(tr.getAttribute('data-dt-i')) + 1), items };
+  });
   return (
     <div>
       {toolbar && total > 0 && (
@@ -143,17 +168,18 @@ export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows m
               <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPop(pop && pop.key === col.key ? null : { key: col.key, x: r.left, y: r.bottom }); }} className="focusable rounded p-0.5" data-tip="Filter" aria-label="Filter" style={{ color: filtered ? c.signal : c.textTertiary, backgroundColor: filtered ? hexToRgba(c.signal, 0.15) : 'transparent' }}><Filter size={11} /></button>
             </span></th>);
         })}</tr></thead>
-        <tbody>
+        <tbody {...cm}>
           {shown.map((r, i) => {
             const inner = renderRow(r, i);
             const kids0 = inner && inner.props && Array.isArray(inner.props.children) ? inner.props.children : (inner ? [inner.props.children] : []);
             const kids = hideIdx.size && kids0.length === cols.length ? kids0.filter((_k, j) => !hideIdx.has(j)) : kids0;   // Batch 73: hidden columns
+            const mark = inner && inner.type === 'tr' ? { 'data-dt-i': i } : {};   // Batch 83: which row was right-clicked
             if (sr && inner) {
               const cell = <td key="sr" className="mono text-[11px] text-right" style={{ color: c.textTertiary, width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }}>{i + 1}</td>;
-              return <Fragment key={rowKey ? rowKey(r, i) : i}>{cloneElement(inner, {}, [cell, ...kids])}</Fragment>;
+              return <Fragment key={rowKey ? rowKey(r, i) : i}>{cloneElement(inner, mark, [cell, ...kids])}</Fragment>;
             }
-            if (hideIdx.size && inner) return <Fragment key={rowKey ? rowKey(r, i) : i}>{cloneElement(inner, {}, kids)}</Fragment>;
-            return <Fragment key={rowKey ? rowKey(r, i) : i}>{inner}</Fragment>;
+            if (hideIdx.size && inner) return <Fragment key={rowKey ? rowKey(r, i) : i}>{cloneElement(inner, mark, kids)}</Fragment>;
+            return <Fragment key={rowKey ? rowKey(r, i) : i}>{inner && inner.type === 'tr' ? cloneElement(inner, mark) : inner}</Fragment>;
           })}
           {shown.length === 0 && <tr><td colSpan={vcols.length + (sr ? 1 : 0)} className="px-5 py-6 text-center text-xs" style={{ color: c.textTertiary }}>{empty}</td></tr>}
         </tbody>

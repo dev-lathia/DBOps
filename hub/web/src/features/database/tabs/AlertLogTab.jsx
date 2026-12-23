@@ -12,6 +12,7 @@ import { DataTable } from '../../../design/components/DataTable';
 import { LogTableNote } from '../shared';
 import { OraIgnoreDialog } from './OraIgnoreDialog';   // Batch 78b: the ORA ignore-list editor
 import { Check, Select } from '../../../design/components/forms';
+import { chartData } from '../../../design/components/contextMenu';   // Batch 83: right-click a chart -> Copy the data as CSV
 
 // ---- Alert log tab (no live alert-log source -> real empty state) ----
 // ================= batch 25: Alert log — HISTORICAL (the de-noised record the monitoring script logged) | LIVE (raw tail of alert_<db>.log) =================
@@ -106,7 +107,7 @@ export function AlertHistory({ c, st, days, setDays, scope, setScope, dbName, on
       <div className="grid grid-cols-2 gap-4">
         <SectionCard c={c} title="Occurrences per day">
           {days_.length === 0 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Nothing logged in this range.</p> : (
-            <div className="p-3" style={{ height: 190 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={days_} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
+            <div className="p-3" style={{ height: 190 }} {...chartData(null, days_)}><ResponsiveContainer width="100%" height="100%"><BarChart data={days_} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
               <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={30} /><YAxis tick={axis} axisLine={false} tickLine={false} allowDecimals={false} />
               <Tooltip contentStyle={tip} cursor={{ fill: hexToRgba(c.signal, 0.08) }} formatter={(v, n, p) => [v + ' occurrences · ' + p.payload.rows + ' entries', p.payload.label]} />
               <Bar dataKey="occurrences" fill={c.crit} radius={[3, 3, 0, 0]} isAnimationActive={false} /></BarChart></ResponsiveContainer></div>)}

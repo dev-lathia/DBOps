@@ -13,6 +13,7 @@ import { MapHeaderButton, StaticMapModal, archivelogFlowTree } from '../../maps/
 import { FindingList, hourCells } from '../shared';
 import { PillBtn, REDO_ACTION_SPECS, RedoActionModal, SwitchChart } from './RedoTab';
 import { Select } from '../../../design/components/forms';
+import { chartData } from '../../../design/components/contextMenu';   // Batch 83: right-click a chart -> Copy the data as CSV
 
 // FRA / archive trend from the history the ONE collector writes (MET_ARCH_RAW). Alerts and the status dot read the same
 // CUR_ARCH_STATUS row, so this chart's latest point, the alert and the dot always agree.
@@ -36,12 +37,12 @@ export function ArchTrend({ c, dbId, refreshKey }) {
         : pts.length < 2 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Collecting… the first points appear within a couple of collection cycles (the collector also feeds the alerts and the status dot).</p>
         : (<div className="grid grid-cols-2 gap-4 p-4">
             <div><p className="text-[11px] mb-1" style={{ color: c.textTertiary }}>FRA used %{cur && cur.fra_pct != null ? ` — now ${cur.fra_pct}%` : ''} · dashed lines = warn 85 / critical 95</p>
-              <div style={{ height: 160 }}><ResponsiveContainer width="100%" height="100%"><LineChart data={pts} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
+              <div style={{ height: 160 }} {...chartData(null, pts)}><ResponsiveContainer width="100%" height="100%"><LineChart data={pts} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
                 <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={40} tickFormatter={(v) => fmtAxis(v, days <= 1)} /><YAxis domain={[0, 100]} tick={axis} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={tip} formatter={(v) => [v + '%', 'FRA used']} /><ReferenceLine y={85} stroke={c.warn} strokeDasharray="4 4" /><ReferenceLine y={95} stroke={c.crit} strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="pct" stroke={c.signal} strokeWidth={1.8} dot={false} isAnimationActive={false} connectNulls /></LineChart></ResponsiveContainer></div></div>
             <div><p className="text-[11px] mb-1" style={{ color: c.textTertiary }}>Archived logs on disk, GB{cur && cur.arch_logs != null ? ` — now ${cur.arch_logs} logs` : ''}</p>
-              <div style={{ height: 160 }}><ResponsiveContainer width="100%" height="100%"><LineChart data={pts} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
+              <div style={{ height: 160 }} {...chartData(null, pts)}><ResponsiveContainer width="100%" height="100%"><LineChart data={pts} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
                 <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={40} tickFormatter={(v) => fmtAxis(v, days <= 1)} /><YAxis tick={axis} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={tip} formatter={(v) => [v + ' GB', 'archived']} />
                 <Line type="monotone" dataKey="gb" stroke={c.ok} strokeWidth={1.8} dot={false} isAnimationActive={false} connectNulls /></LineChart></ResponsiveContainer></div></div>

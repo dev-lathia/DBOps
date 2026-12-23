@@ -12,12 +12,16 @@ import { Bar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 
 import { DataTable, selStyle } from '../../design/components/DataTable';
 import { ForecastBar } from '../alerts/Knowledge';   // Batch 79
 import { Select } from '../../design/components/forms';
+import { useContextMenu } from '../../design/components/contextMenu';   // Batch 83
+import { alertMenu } from '../alerts/alertMenu';                         // Batch 83
+import { chartData } from '../../design/components/contextMenu';   // Batch 83: right-click a chart -> Copy the data as CSV
 
 export function AlertRow({ c, a, onNavigate, last, onOpen }) {   // onOpen (Batch 74): the Alerts inbox opens the alert's panel instead of the target
   const col = a.sev === 'crit' ? c.crit : a.sev === 'warn' ? c.warn : c.textTertiary;
   const go = () => onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts');
+  const cm = useContextMenu((_e, x) => alertMenu(a, x, onOpen || go));   // Batch 83: right-click = this alert's actions
   return (
-    <button onClick={onOpen ? () => onOpen(a) : go} className="focusable w-full flex items-start gap-3 px-5 py-3 text-left row-hover" style={{ borderTop: last === 0 ? 'none' : `1px solid ${c.hairline}` }}>
+    <button {...cm} onClick={onOpen ? () => onOpen(a) : go} className="focusable w-full flex items-start gap-3 px-5 py-3 text-left row-hover" style={{ borderTop: last === 0 ? 'none' : `1px solid ${c.hairline}` }}>
       <span className="mt-1.5"><StatusDot status={a.sev === 'info' ? 'unknown' : a.sev} c={c} size={8} /></span>
       <div className="flex-1 min-w-0"><p className="text-sm"><span className="mono" style={{ color: c.textPrimary }}>{dbLabel({ name: a.source, host: a.host })}</span>{a.env && <span className="text-[10px] mono ml-2 px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>{a.env}</span>}</p>
         <p className="text-xs mt-0.5" style={{ color: col === c.textTertiary ? c.textSecondary : col, wordBreak: 'break-word' }}>{a.msg}</p>
@@ -102,7 +106,7 @@ export function Overview({ c, fleet, onNavigate }) {
           <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Resource', 'Host', 'Environment', 'Severity', 'Problem', 'Since'].map((h) => <th key={h} className="text-left font-medium px-5 py-2.5 whitespace-nowrap">{h}</th>)}</tr></thead>
             <tbody>{needs.map((a, i) => (
-              <tr key={i} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts')}>
+              <tr key={i} data-cm={a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : undefined} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts')}>
                 <td className="px-5 py-2.5"><span className="inline-flex items-center gap-2.5"><StatusDot status={a.sev} c={c} size={7} /><span className="mono" style={{ color: c.textPrimary }}>{a.db_id ? dbLabel({ name: a.source, host: a.host }) : a.source}</span></span></td>
                 <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{a.host || '—'}</td>
                 <td className="px-5 py-2.5">{a.env ? <EnvChip c={c} env={a.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
@@ -122,7 +126,7 @@ export function Overview({ c, fleet, onNavigate }) {
           { key: '_h', label: '', plain: true }, { key: 'name', label: 'Database' }, { key: 'type', label: 'Type', get: invType }, { key: 'role', label: 'Role' }, { key: 'version', label: 'Version' },
           { key: 'state', label: 'State', get: invState }, { key: 'size_gb', label: 'Size', type: 'num' }, { key: 'uptime', label: 'Uptime' }, { key: 'host', label: 'Host' }, { key: 'env', label: 'Environment', get: (d) => envLabel(d.env) }]}
           renderRow={(d) => { const h = dbHealth(d); return (
-            <tr className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`db-${d.id}`)}>
+            <tr data-cm={`db-${d.id}`} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`db-${d.id}`)}>
               <td className="px-4 py-2.5"><StatusDot status={h} c={c} size={7} /></td>
               <td className="px-4 py-2.5 mono">{dbLabel({ name: d.name, host: d.host })}</td>
               <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }}>{d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '—' : d.cdb ? `CDB · ${d.pdbs == null ? '?' : d.pdbs} PDB` : 'Non-CDB'}</td>
@@ -140,14 +144,14 @@ export function Overview({ c, fleet, onNavigate }) {
         <SectionCard c={c} title={`Servers (${srvs.length})`}>
           <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['', 'Host', 'OS', 'CPU', 'Memory', 'Disk'].map((h) => <th key={h} className="text-left font-medium px-5 py-2.5">{h}</th>)}</tr></thead>
             <tbody>{srvs.map((x) => { const dk = Math.max(Number(x.disk_root) || 0, Number(x.disk_u01) || 0); const live = x.agent === 'VERIFIED' && x.cpu != null; return (
-              <tr key={x.id} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`srv-${x.id}`)}>
+              <tr key={x.id} data-cm={`srv-${x.id}`} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`srv-${x.id}`)}>
                 <td className="px-5 py-2.5"><StatusDot status={serverHealth(x)} c={c} size={7} /></td><td className="px-5 py-2.5 mono">{x.hostname}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}>{x.os || '—'}</td>
                 {[x.cpu, x.mem, dk || null].map((v, i) => <td key={i} className="px-5 py-2.5" style={{ width: 110 }}>{live && v != null ? (<div className="flex items-center gap-2"><span className="mono text-xs w-9">{Math.round(v)}%</span><Bar1 pct={Number(v)} c={c} /></div>) : <span style={{ color: c.textTertiary }}>—</span>}</td>)}
               </tr>); })}</tbody></table>
         </SectionCard>
         <SectionCard c={c} title="Database size (GB)">
           {sizeChart.length === 0 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Sizes appear after the first database poll.</p> : (
-            <div className="p-4" style={{ height: Math.max(150, sizeChart.length * 34 + 40) }}><ResponsiveContainer width="100%" height="100%"><BarChart data={sizeChart} layout="vertical" margin={{ left: 10, right: 20 }}>
+            <div className="p-4" style={{ height: Math.max(150, sizeChart.length * 34 + 40) }} {...chartData(null, sizeChart)}><ResponsiveContainer width="100%" height="100%"><BarChart data={sizeChart} layout="vertical" margin={{ left: 10, right: 20 }}>
               <XAxis type="number" stroke={c.textTertiary} fontSize={11} tickLine={false} axisLine={{ stroke: c.hairline }} /><YAxis type="category" dataKey="name" stroke={c.textTertiary} fontSize={11} width={96} tickLine={false} axisLine={false} />
               <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, borderRadius: 10, fontSize: 12, boxShadow: c.shadowPop }} formatter={(v) => [v + ' GB', 'size']} />
               <Bar dataKey="gb" radius={[0, 5, 5, 0]} maxBarSize={18} isAnimationActive={!prefersReducedMotion()}>{sizeChart.map((e, i) => <Cell key={i} fill={hexToRgba(c.signal, 0.8)} />)}</Bar></BarChart></ResponsiveContainer></div>)}

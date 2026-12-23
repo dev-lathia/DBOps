@@ -62,6 +62,27 @@ Created by the agent, running as the OS user `oracle` with `sqlplus / as sysdba`
 
 **Data Guard read (agent 1.29.0):** still SYSDBA bequeath on the server (no new grant); it now also reads the fixed views `V$DATAGUARD_CONFIG`, `V$LOG`, `V$STANDBY_LOG`.
 
+### 4.x Added in Batch 78 (agent 1.30.0)
+- `<agent>/agent_hub.json` — the hub address for `dbops_maint.py` (**not a secret**; rewritten at each agent start, 0600 anyway).
+- `<agent>/alertwatch_state.json` — alert-log read positions, the last stop seen, errors waiting for the hub (**no secrets**; credential-looking text is masked before it is stored or sent), 0600.
+- `dbops_maint.py` authenticates with the server's **own agent credential**, so only the agent's OS user (normally oracle) can run it; the hub accepts only that server and its registered databases, 5 min – 24 h, with a reason. It never sends or prints the credential; the audit row (MAINTENANCE / `maintenance_command`, actor `cmd:<user@host>`) records action, target, duration and reason only.
+- The agent reads each database's own `ORA_ERROR_IGNORE_LIST` and the alert log with the **local SYSDBA (bequeath)**, as the Alert log tab already does; nothing is written to the monitored database in this batch (the editor in 78b will write through an audited agent action with PROD approval).
+
+### 4.x Added in Batch 78b (agent 1.31.0, migration 054)
+- **The ORA ignore-list editor writes only the database's own `…IGNORE…` table**, through the catalogued WRITE action `ora_ignore_write` (`run.actions`, environment-scoped, one write at a time per server, `ACT_RUN_LOG` + an `ora_ignore_list_changed` audit row with the label and the list before). PROD targets need the PRODUCTION acknowledgement and the typed name.
+- **Owner, table and SID are taken from DBOps' registry**, never from the browser; ATP is refused; the table name must contain IGNORE.
+- **Fixed statements only:** one PL/SQL block over the local SYSDBA (bequeath) — UPDATE, else INSERT; DELETE by code + role; one COMMIT, ROLLBACK on any error. Values are validated (codes `ORA|TNS|UDE|EXP-digits`, roles COMMON / PRIMARY / STANDBY, Y/N, notes ≤ 200 printable characters, quotes doubled, `SET DEFINE OFF`), passed as separate arguments (no shell). It runs only on a PRIMARY open READ WRITE and refuses a table with a required column it does not fill.
+
+### 4.x Added in Batch 81 (agent 1.32.0, migration 057)
+- **Start / stop runs as the oracle OS user over the local SYSDBA (bequeath)**, never root; fixed commands only (`STARTUP [MOUNT|NOMOUNT]`, `ALTER DATABASE MOUNT|OPEN|OPEN READ ONLY`, `SHUTDOWN IMMEDIATE|TRANSACTIONAL|NORMAL|ABORT`), arguments validated against fixed lists, no shell.
+- `instance_control` is not a free action: the hub queues it only from `POST /api/databases/:id/instance` (run.actions, environment scope), which checks the PROD typed name, ABORT = admin role + confirmation, planned downtime = manage.maintenance. The SID comes from the registry, never the browser; ATP is refused. Audit: ACTION / `database_start_stop` with the command, mode and planned minutes / reason.
+
+### 4.x Added in Batch 82 (no migration)
+- **The reach test page `/reach/<token>` is public** (no sign-in, so it can be opened from a Chat card or a mail on a phone). It shows nothing about DBOps and runs no script; headers: `Cache-Control: no-store`, `X-Robots-Tag: noindex`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, nosniff and a CSP of `default-src 'none'`. The token is 18 random bytes, never shown in the app or the API, and the test ends after 48 h or a hub restart. **No IP address is kept**: only the kind of device (phone / tablet / computer / link scanner) and network (private / internet / this server). Sending a test needs manage.settings and is audited (SETTINGS / `notify_reach_test_sent`).
+
+### 4.x Added in Batch 83 (no migration)
+- **The right-click menu adds no new power:** every item calls the same function and API as the page's own button, with the same permission (greyed with the reason when the role lacks it — run.actions, manage.maintenance, ack.alerts). "Copy connect address" copies `host:port/service` only; anything with a user, a password, `@` or a full descriptor is never offered. Nothing the menu does is kept in the browser beyond a one-shot hand-off in sessionStorage (which form or panel to open).
+
 ## 5. Rotation
 `CFG_CREDENTIAL_POLICY`: expiry **180** days, rotate after **150**, warn **14** days before; **RND / DEV / TEST rotate automatically**; **PROD only after an approval click** (and a notification). Rotation = new random password in a temp file → `ALTER USER` → test login → atomic swap of the file → audit row. ATP's account is not rotated by DBOps yet (to change with the dedicated account).
 

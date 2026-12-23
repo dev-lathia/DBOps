@@ -3,7 +3,8 @@
 //                     confirmed, and Confirm / End; "Plan downtime" form (one-off or repeating, tentative or confirmed).
 //   MaintenanceBar    on a database or server page: the banner while a window is active, "Start maintenance now", "End now".
 // GET / POST /api/maintenance… ; writes need manage.maintenance (canManage).
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useHandoff } from '../../hooks/useHandoff';   // Batch 83
 import { Wrench } from 'lucide-react';
 import { api } from '../../lib/api';
 import { hexToRgba } from '../../design/tokens';
@@ -32,6 +33,7 @@ export function MaintenancePage({ c, servers, canManage }) {
   const toast = useToast();
   const names = useTargetNames(servers);
   const [st, setSt] = useState({ loading: true, data: null, error: null }); const [form, setForm] = useState(false);
+  useHandoff('dbops.plan', (v) => { if (canManage) setForm(v && v.scope_type ? v : true); });   // Batch 83: "Planned downtime…" from a right-click menu
   const load = useCallback(() => { api('/api/maintenance?days_back=30&days_ahead=30').then((d) => setSt({ loading: false, data: d, error: null })).catch((e) => setSt({ loading: false, data: null, error: e.message })); }, []);
   useEffect(() => { load(); }, [load]);
   if (st.loading) return <LiveSpinner c={c} label="Reading maintenance…" />;
@@ -70,7 +72,7 @@ export function MaintenancePage({ c, servers, canManage }) {
         <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>Inside a confirmed window, alerts are still recorded but marked "in maintenance": no outside message and no "please review" record. A <b>tentative</b> window is only a proposal — it changes nothing until someone presses Confirm.</p>
         {upcoming.length === 0 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Nothing planned.</p> : upcoming.map((o, i) => row(o, i, false))}
       </SectionCard>
-      {form && <PlanForm c={c} servers={servers} onClose={() => setForm(false)} onSaved={() => { setForm(false); load(); }} />}
+      {form && <PlanForm key={form === true ? 'new' : form.scope_type + form.scope_id} c={c} servers={servers} preset={form === true ? null : form} onClose={() => setForm(false)} onSaved={() => { setForm(false); load(); }} />}
       <SectionCard c={c} title={`Past 30 days (${past.length})`}>
         {past.length === 0 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>None.</p> : past.map((o, i) => row(o, i, true))}
       </SectionCard>
@@ -78,10 +80,12 @@ export function MaintenancePage({ c, servers, canManage }) {
   );
 }
 
-function PlanForm({ c, servers, onClose, onSaved }) {
+function PlanForm({ c, servers, onClose, onSaved, preset }) {   // preset (Batch 83): { scope_type, scope_id } from a right-click menu
   const toast = useToast();
+  const here = useRef(null);
+  useEffect(() => { if (preset && here.current && here.current.scrollIntoView) here.current.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const start0 = new Date(Date.now() + 86400000); start0.setMinutes(0, 0, 0);
-  const [f, setF] = useState({ scope_type: 'DATABASE', scope_id: '', environment: 'PROD', reason: '', starts_at: localInput(start0), ends_at: localInput(new Date(start0.getTime() + 2 * 3600000)), recur: 'NONE', days: [], recur_until: '', status: 'CONFIRMED' });
+  const [f, setF] = useState({ scope_type: (preset && preset.scope_type) || 'DATABASE', scope_id: preset && preset.scope_id != null ? String(preset.scope_id) : '', environment: 'PROD', reason: '', starts_at: localInput(start0), ends_at: localInput(new Date(start0.getTime() + 2 * 3600000)), recur: 'NONE', days: [], recur_until: '', status: 'CONFIRMED' });
   const [busy, setBusy] = useState(false);
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const sel = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
@@ -97,7 +101,7 @@ function PlanForm({ c, servers, onClose, onSaved }) {
   }
   const lbl = (t) => <span className="text-[11px] w-28 shrink-0" style={{ color: c.textTertiary }}>{t}</span>;
   return (
-    <SectionCard c={c} title="Plan downtime" action={<div className="flex gap-2"><button onClick={onClose} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}>Cancel</button>
+    <div ref={here}><SectionCard c={c} title="Plan downtime" action={<div className="flex gap-2"><button onClick={onClose} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={sel}>Cancel</button>
       <button disabled={busy} onClick={save} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>{busy ? 'Saving…' : 'Save'}</button></div>}>
       <div className="p-5 flex flex-col gap-3 text-xs">
         <div className="flex items-center gap-2">{lbl('For')}
@@ -118,7 +122,7 @@ function PlanForm({ c, servers, onClose, onSaved }) {
           <span className="text-[11px]" style={{ color: c.textTertiary }}>{f.status === 'TENTATIVE' ? 'Only a proposal; confirm it later.' : 'Alerts inside it are "in maintenance".'}</span>
         </div>
       </div>
-    </SectionCard>
+    </SectionCard></div>
   );
 }
 

@@ -6,22 +6,23 @@ import { fmtDateTime } from './format';
 // Table export — works on ANY card that contains a <table>, read straight from the DOM,
 // so no table needed rewiring: Copy as Markdown / CSV, or Print (Save as PDF from the dialog).
 // ===========================================================================
-export function tableRows(tbl) {
-  // Read a cell's export text. Header cells (TH) carry their label inside a <button>
-  // (DataTable wraps every sortable header in a button + a filter button), so for TH we
-  // keep button text but drop icons; data cells (TD) strip action buttons entirely.
-  const cellText = (td) => {
-    const isHead = td.tagName === 'TH';
-    const cl = td.cloneNode(true);
-    // always drop nested tables + form controls + icon svgs
-    cl.querySelectorAll('table,svg,input,select').forEach((n) => n.remove());
-    if (isHead) {
-      // keep the button text (the column label); the filter button contributes no text
-      return cl.textContent.replace(/\s+/g, ' ').trim();
-    }
-    cl.querySelectorAll('button').forEach((n) => n.remove());
+// Read a cell's export text. Header cells (TH) carry their label inside a <button>
+// (DataTable wraps every sortable header in a button + a filter button), so for TH we
+// keep button text but drop icons; data cells (TD) strip action buttons entirely.
+// Batch 83: exported — the right-click menu's "Copy cell" / "Copy row" read a cell the same way.
+export function cellText(td) {
+  const isHead = td.tagName === 'TH';
+  const cl = td.cloneNode(true);
+  // always drop nested tables + form controls + icon svgs
+  cl.querySelectorAll('table,svg,input,select').forEach((n) => n.remove());
+  if (isHead) {
+    // keep the button text (the column label); the filter button contributes no text
     return cl.textContent.replace(/\s+/g, ' ').trim();
-  };
+  }
+  cl.querySelectorAll('button').forEach((n) => n.remove());
+  return cl.textContent.replace(/\s+/g, ' ').trim();
+}
+export function tableRows(tbl) {
   const rows = [];
   for (const tr of tbl.querySelectorAll(':scope > thead > tr, :scope > tbody > tr, :scope > tr')) {
     const cells = [...tr.children].filter((x) => x.tagName === 'TD' || x.tagName === 'TH');

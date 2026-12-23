@@ -50,7 +50,7 @@ export function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone
 export function PdbItem({ c, p, selectedId, onSelect }) {
   const sel = selectedId === p.id;
   return (
-    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} data-tip={p.label + ' · PDB' + (p.note ? ' · ' + p.note : '')} aria-current={sel ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2 h-7 pl-2.5 pr-2 rounded-md text-left row-hover" style={treeRow(c, sel)}>
+    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} data-cm={p.id} data-tip={p.label + ' · PDB' + (p.note ? ' · ' + p.note : '')} aria-current={sel ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2 h-7 pl-2.5 pr-2 rounded-md text-left row-hover" style={treeRow(c, sel)}>
       {sel && <SelMark c={c} />}
       <DbMark status={p.status} id={p.id} />
       <span className="text-[13px] flex-1 truncate mono" style={{ letterSpacing: 0 }}>{p.label}</span>
@@ -62,7 +62,7 @@ export function CdbContainer({ c, d, isOpen, toggle, selectedId, onSelect }) {
   const sel = selectedId === d.id; const has = d.children.length > 0; const childSel = d.children.some((p) => p.id === selectedId);
   return (
     <div className="rounded-lg" style={{ backgroundColor: isOpen && has ? hexToRgba(c.raised, c.mode === 'light' ? 0.7 : 0.45) : 'transparent' }}>
-      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} data-tip={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} aria-current={sel ? 'page' : undefined} aria-expanded={has ? isOpen : undefined}
+      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} data-cm={d.id} data-tip={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} aria-current={sel ? 'page' : undefined} aria-expanded={has ? isOpen : undefined}
         className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, sel)}>
         {sel && <SelMark c={c} />}
         {has ? <Chev c={c} open={isOpen} onClick={() => toggle(d.id)} label={isOpen ? 'Collapse CDB' : 'Expand CDB'} /> : <Spacer />}
@@ -85,7 +85,7 @@ export function ServerContainer({ c, s, isOpen, toggle, selectedId, onSelect }) 
   const has = s.dbs.length > 0 || s.utils.length > 0;
   return (
     <div>
-      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} data-tip={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} aria-current={sel ? 'page' : undefined} aria-expanded={open}
+      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} data-cm={s.id} data-tip={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} aria-current={sel ? 'page' : undefined} aria-expanded={open}
         className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, sel)}>
         {sel && <SelMark c={c} />}
         <Chev c={c} open={open} onClick={() => toggle(s.id)} label={open ? 'Collapse server' : 'Expand server'} />
@@ -98,7 +98,7 @@ export function ServerContainer({ c, s, isOpen, toggle, selectedId, onSelect }) 
         <div className="ml-[13px] pl-1.5 py-0.5 flex flex-col gap-px" style={{ borderLeft: `1px solid ${c.hairline}` }}>
           {s.dbs.map((d) => (d.isCdb
             ? <CdbContainer key={d.id} c={c} d={d} isOpen={isOpen(d.id)} toggle={toggle} selectedId={selectedId} onSelect={onSelect} />
-            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} data-tip={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} aria-current={selectedId === d.id ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, selectedId === d.id)}>
+            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} data-cm={d.id} data-tip={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} aria-current={selectedId === d.id ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, selectedId === d.id)}>
                 {selectedId === d.id && <SelMark c={c} />}
                 <Spacer />
                 <Database size={14} strokeWidth={1.75} style={{ color: selectedId === d.id ? c.textPrimary : c.textTertiary }} />

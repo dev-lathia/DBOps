@@ -2,7 +2,7 @@
 //   MessageText   the text with its @mentions marked          LevelTag   Important / Info
 //   ViewLink      "Sent from PRODCDB › Backups" (or "no access")  Progress  seen / replied of N (the sender's view)
 //   BroadcastCard one message: who, when, text, page, then Seen / the reply box (received) or who saw / answered (sent)
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Check, CheckCheck, ChevronDown, CornerDownRight, Lock, MessageSquare, Send } from 'lucide-react';
 import { hexToRgba } from '../../design/tokens';
 import { Avatar, TextArea } from '../../design/components/forms';
@@ -11,6 +11,8 @@ import { useToast } from '../../design/components/toast';
 import { api } from '../../lib/api';
 import { ago, fmtSince } from '../../lib/format';
 import { textParts } from '../../lib/broadcastText';
+import { useContextMenu } from '../../design/components/contextMenu';   // Batch 83
+import { broadcastItems } from '../../lib/menuModel';                    // Batch 83
 
 export function MessageText({ c, text, me, clamp }) {
   return (
@@ -74,8 +76,12 @@ export function BroadcastCard({ c, b, me, box = 'received', onSeen, onReply, onO
   const mine = box === 'sent'; const unread = !mine && !b.seen_at && !b.replied_at; const imp = b.level === 'IMPORTANT';
   const edge = imp && unread ? c.warn : unread ? c.signal : 'transparent';
   async function go(fn, okMsg) { setBusy(true); try { await fn(); if (okMsg) toast.ok(okMsg); return true; } catch (e) { toast.err(e.message); return false; } finally { setBusy(false); } }
+  // Batch 83: right-click = Seen / Reply / Open the page it was sent from / Copy text / Who saw it (the card's own buttons)
+  const cardRef = useRef(null);
+  const cm = useContextMenu((_e, x) => (compact ? null : broadcastItems(b, x.act, { seen: () => go(() => onSeen(b.id)), reply: () => { const t = cardRef.current && cardRef.current.querySelector('textarea'); if (t) t.focus(); },
+    openView: () => onOpenView && onOpenView(b.view), who: () => setWho(true) }, mine)));
   return (
-    <article className={compact ? 'px-4 py-3' : 'rounded-xl px-4 py-3.5'} aria-label={`Message from ${b.sender}`}
+    <article ref={cardRef} {...(compact ? {} : cm)} className={compact ? 'px-4 py-3' : 'rounded-xl px-4 py-3.5'} aria-label={`Message from ${b.sender}`}
       style={compact ? { borderTop: `1px solid ${c.hairline}`, boxShadow: `inset 3px 0 0 ${edge}`, backgroundColor: unread ? hexToRgba(edge, 0.05) : 'transparent' }
         : { backgroundColor: c.surface, border: `1px solid ${imp && unread ? hexToRgba(c.warn, 0.45) : c.hairline}`, boxShadow: `inset 3px 0 0 ${edge}` }}>
       <header className="flex items-center gap-2.5 mb-2 min-w-0">

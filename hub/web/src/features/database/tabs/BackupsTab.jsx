@@ -12,6 +12,7 @@ import { DataTable } from '../../../design/components/DataTable';
 import { FindingList, LogTableNote, toneCol } from '../shared';
 import { groupIntoSets } from '../../../lib/bucketParser';   // Batch 66: ATP bucket check
 import { Check, Select } from '../../../design/components/forms';
+import { chartData } from '../../../design/components/contextMenu';   // Batch 83: right-click a chart -> Copy the data as CSV
 
 // ---- Backups: recovery point meter (age of the last good DB backup vs the 36 h / 72 h alert thresholds) + 14-day run timeline ----
 export function BackupRpo({ c, sm, jobs }) {
@@ -57,7 +58,7 @@ export function BackupTrend({ c, dbId, refreshKey }) {
   const axis = { fontSize: 10, fill: c.textTertiary };
   const tip = { backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 11, color: c.textPrimary };
   const bars = (key, name, unit) => (
-    <div style={{ height: 160 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={jobs} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
+    <div style={{ height: 160 }} {...chartData(null, jobs)}><ResponsiveContainer width="100%" height="100%"><BarChart data={jobs} margin={{ top: 4, right: 8, left: -14, bottom: 0 }}>
       <XAxis dataKey="label" tick={axis} axisLine={false} tickLine={false} interval="preserveStartEnd" minTickGap={40} tickFormatter={(v) => fmtAxis(v, days <= 7)} /><YAxis tick={axis} axisLine={false} tickLine={false} />
       <Tooltip contentStyle={tip} cursor={{ fill: hexToRgba(c.signal, 0.08) }} formatter={(v, n, p) => [v + ' ' + unit, name + ' · ' + (p.payload.type || '') + ' · ' + (p.payload.status || '')]} />
       <Bar dataKey={key} radius={[3, 3, 0, 0]} isAnimationActive={false}>{jobs.map((j, k) => <Cell key={k} fill={bkTone(c, j.status)} />)}</Bar></BarChart></ResponsiveContainer></div>);
@@ -343,7 +344,7 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
           <div className="grid grid-cols-2 gap-4">
             <div>
               <p className="text-[11px] mb-1" style={{ color: c.textTertiary }}>Database size vs. backup size (GB) · area = total DB, lines = raw &amp; compressed dump · a drop to the floor = a failed/empty backup</p>
-              <div style={{ height: 220 }}><ResponsiveContainer width="100%" height="100%"><ComposedChart data={sizeChart} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+              <div style={{ height: 220 }} {...chartData(null, sizeChart)}><ResponsiveContainer width="100%" height="100%"><ComposedChart data={sizeChart} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                 <XAxis type="number" dataKey="t" domain={sizeDomain} ticks={sizeTicks} tickFormatter={(v) => fmtAxis(v)} tick={axis} axisLine={false} tickLine={false} />
                 <YAxis tick={axis} axisLine={false} tickLine={false} width={52} tickFormatter={(v) => (v / 1024).toFixed(0) + ' GB'} domain={sizeDom} />
                 <Tooltip contentStyle={tip} cursor={{ fill: hexToRgba(c.signal, 0.06) }} formatter={(v, n) => [v != null ? gb(v) : '—', n]} labelFormatter={(l) => (l != null ? fmtDateTime(l) : '')} />
@@ -355,7 +356,7 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
             </div>
             <div>
               <p className="text-[11px] mb-1" style={{ color: c.textTertiary }}>Stacked duration (minutes) · <span style={{ color: c.signal }}>■</span> export (DB I/O), <span style={{ color: c.warn }}>■</span> zip (CPU/disk), <span style={{ color: c.ok }}>■</span> copy (network) · <span style={{ color: c.warn }}>▨</span> warning / <span style={{ color: c.crit }}>▨</span> failed</p>
-              <div style={{ height: 220 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={durChart} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+              <div style={{ height: 220 }} {...chartData(null, durChart)}><ResponsiveContainer width="100%" height="100%"><BarChart data={durChart} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                 <XAxis type="number" dataKey="t" domain={durDomain} ticks={durTicks} tickFormatter={(v) => fmtAxis(v)} tick={axis} axisLine={false} tickLine={false} /><YAxis tick={axis} axisLine={false} tickLine={false} width={62} tickFormatter={(v) => fmtDur(v)} />
                 {statusBands.map((b, i) => (
                 <ReferenceArea key={'band'+i} x1={b.t - durHalf} x2={b.t + durHalf} yAxisId={0} 
