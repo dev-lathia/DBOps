@@ -152,13 +152,13 @@ const FLEET_DATABASES = [
 ];
 
 const DEMO_TABLESPACES = [
-  { db_id: 10, database_name: 'PRODDB1', db_name: 'PRODDB1', pdb_name: 'CORE_PDB', tablespace_name: 'APP_DATA', used_pct: 74, used_gb: 370, max_gb: 500, free_gb: 130, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.28, daily_growth_gb: 1.4, days_to_full: 92, predicted_full_at: isoAgo(-92 * 1440) },
-  { db_id: 10, database_name: 'PRODDB1', db_name: 'PRODDB1', pdb_name: 'REPORT_PDB', tablespace_name: 'USERS', used_pct: 61, used_gb: 122, max_gb: 200, free_gb: 78, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.30, daily_growth_gb: 0.6, days_to_full: 130, predicted_full_at: isoAgo(-130 * 1440) },
-  { db_id: 12, database_name: 'TESTDB26', db_name: 'TESTDB26', pdb_name: 'APP_PDB', tablespace_name: 'USERS', used_pct: 86, used_gb: 172, max_gb: 200, free_gb: 28, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 1.15, daily_growth_gb: 2.3, days_to_full: 12, predicted_full_at: isoAgo(-12 * 1440) },
-  { db_id: 12, database_name: 'TESTDB26', db_name: 'TESTDB26', pdb_name: 'QA_PDB', tablespace_name: 'QA_DATA', used_pct: 79, used_gb: 118, max_gb: 150, free_gb: 32, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.73, daily_growth_gb: 1.1, days_to_full: 29, predicted_full_at: isoAgo(-29 * 1440) },
-  { db_id: 13, database_name: 'DEVDB1', db_name: 'DEVDB1', pdb_name: 'DEV_PDB', tablespace_name: 'DEV_DATA', used_pct: 54, used_gb: 108, max_gb: 200, free_gb: 92, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.20, daily_growth_gb: 0.4, days_to_full: 230, predicted_full_at: isoAgo(-230 * 1440) },
-  { db_id: 15, database_name: 'RNDDB19', db_name: 'RNDDB19', pdb_name: null, tablespace_name: 'USERS', used_pct: 48, used_gb: 48, max_gb: 100, free_gb: 52, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.20, daily_growth_gb: 0.2, days_to_full: 260, predicted_full_at: isoAgo(-260 * 1440) },
-  { db_id: 20, database_name: 'ATP_ANALYTICS', db_name: 'ATP_ANALYTICS', pdb_name: null, tablespace_name: 'DATA', used_pct: 40, used_gb: 412.8, max_gb: 1024, free_gb: 611.2, autoextensible: 'YES', status: 'ONLINE', growth_pct_per_day: 0.27, daily_growth_gb: 2.8, days_to_full: 218, predicted_full_at: isoAgo(-218 * 1440) },
+  { db_id: 10, database_id: 10, database_name: 'PRODDB1', db_name: 'PRODDB1', pdb_name: 'CORE_PDB', ts_name: 'APP_DATA', tablespace_name: 'APP_DATA', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 74, pct_of_max: 74, used_gb: 370, allocated_gb: 420, max_gb: 500, free_gb: 130, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.28, daily_growth_gb: 1.4, days_to_full: 92, history_days: 14, predicted_full_date: isoAgo(-92 * 1440), predicted_full_at: isoAgo(-92 * 1440), datafiles: [{ file_name: '+DATA/PRODDB1/core_app_data01.dbf', bytes_gb: 420, used_gb: 370, max_gb: 500, autoextensible: 'YES' }] },
+  { db_id: 10, database_id: 10, database_name: 'PRODDB1', db_name: 'PRODDB1', pdb_name: 'REPORT_PDB', ts_name: 'USERS', tablespace_name: 'USERS', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 61, pct_of_max: 61, used_gb: 122, allocated_gb: 150, max_gb: 200, free_gb: 78, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.30, daily_growth_gb: 0.6, days_to_full: 130, history_days: 14, predicted_full_date: isoAgo(-130 * 1440), predicted_full_at: isoAgo(-130 * 1440), datafiles: [{ file_name: '+DATA/PRODDB1/report_users01.dbf', bytes_gb: 150, used_gb: 122, max_gb: 200, autoextensible: 'YES' }] },
+  { db_id: 12, database_id: 12, database_name: 'TESTDB26', db_name: 'TESTDB26', pdb_name: 'APP_PDB', ts_name: 'USERS', tablespace_name: 'USERS', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 86, pct_of_max: 86, used_gb: 172, allocated_gb: 190, max_gb: 200, free_gb: 28, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 1.15, daily_growth_gb: 2.3, days_to_full: 12, history_days: 14, predicted_full_date: isoAgo(-12 * 1440), predicted_full_at: isoAgo(-12 * 1440), datafiles: [{ file_name: '/u01/oradata/TESTDB26/users01.dbf', bytes_gb: 190, used_gb: 172, max_gb: 200, autoextensible: 'YES' }] },
+  { db_id: 12, database_id: 12, database_name: 'TESTDB26', db_name: 'TESTDB26', pdb_name: 'QA_PDB', ts_name: 'QA_DATA', tablespace_name: 'QA_DATA', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 79, pct_of_max: 79, used_gb: 118, allocated_gb: 140, max_gb: 150, free_gb: 32, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.73, daily_growth_gb: 1.1, days_to_full: 29, history_days: 14, predicted_full_date: isoAgo(-29 * 1440), predicted_full_at: isoAgo(-29 * 1440), datafiles: [{ file_name: '/u01/oradata/TESTDB26/qa_data01.dbf', bytes_gb: 140, used_gb: 118, max_gb: 150, autoextensible: 'YES' }] },
+  { db_id: 13, database_id: 13, database_name: 'DEVDB1', db_name: 'DEVDB1', pdb_name: 'DEV_PDB', ts_name: 'DEV_DATA', tablespace_name: 'DEV_DATA', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 54, pct_of_max: 54, used_gb: 108, allocated_gb: 160, max_gb: 200, free_gb: 92, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.20, daily_growth_gb: 0.4, days_to_full: 230, history_days: 14, predicted_full_date: isoAgo(-230 * 1440), predicted_full_at: isoAgo(-230 * 1440), datafiles: [{ file_name: '/u01/oradata/DEVDB1/dev_data01.dbf', bytes_gb: 160, used_gb: 108, max_gb: 200, autoextensible: 'YES' }] },
+  { db_id: 15, database_id: 15, database_name: 'RNDDB19', db_name: 'RNDDB19', pdb_name: null, ts_name: 'USERS', tablespace_name: 'USERS', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 48, pct_of_max: 48, used_gb: 48, allocated_gb: 80, max_gb: 100, free_gb: 52, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.20, daily_growth_gb: 0.2, days_to_full: 260, history_days: 14, predicted_full_date: isoAgo(-260 * 1440), predicted_full_at: isoAgo(-260 * 1440), datafiles: [{ file_name: '/u01/oradata/RNDDB19/users01.dbf', bytes_gb: 80, used_gb: 48, max_gb: 100, autoextensible: 'YES' }] },
+  { db_id: 20, database_id: 20, database_name: 'ATP_ANALYTICS', db_name: 'ATP_ANALYTICS', pdb_name: null, ts_name: 'DATA', tablespace_name: 'DATA', kind: 'PERMANENT', contents: 'PERMANENT', used_pct: 40, pct_of_max: 40, used_gb: 412.8, allocated_gb: 512, max_gb: 1024, free_gb: 611.2, autoextensible: 'YES', autoextensible_status: 'YES', status: 'ONLINE', growth_pct_per_day: 0.27, daily_growth_gb: 2.8, days_to_full: 218, history_days: 14, predicted_full_date: isoAgo(-218 * 1440), predicted_full_at: isoAgo(-218 * 1440), datafiles: [{ file_name: '+DATA/ATP_ANALYTICS/data01.dbf', bytes_gb: 512, used_gb: 412.8, max_gb: 1024, autoextensible: 'YES' }] },
 ];
 
 const DEMO_ALERTS = [
@@ -280,20 +280,30 @@ function handleDemoApi(url, opts = {}) {
   if (p === '/api/cur/server') {
     const id = Number(q.get('id') || q.get('server_id') || 1);
     const s = FLEET_SERVERS.find((x) => x.id === id) || FLEET_SERVERS[0];
+    const parts = [
+      { mount: '/', total_gb: 80, used_gb: 34, avail_gb: 46, used_pct: 42 },
+      { mount: '/u01', total_gb: 500, used_gb: Math.round(500 * (s.disk_max || 68) / 100), avail_gb: Math.round(500 * (100 - (s.disk_max || 68)) / 100), used_pct: s.disk_max || 68 },
+      { mount: '/backup', total_gb: 1000, used_gb: 410, avail_gb: 590, used_pct: 41 },
+    ];
     return jsonRes({
-      server: { ...s, agent_version: '1.32.0', uptime: '45d 00h', mem_total_gb: 64, mem_used_gb: Math.round(64 * (s.mem_pct / 100)) },
-      filesystems: [
-        { mount: '/', size_gb: 80, used_gb: 34, used_pct: 42 },
-        { mount: '/u01', size_gb: 500, used_gb: 340, used_pct: s.disk_max || 68 },
-        { mount: '/backup', size_gb: 1000, used_gb: 410, used_pct: 41 },
-      ],
+      server: { ...s, mem: s.mem_pct, collected_at: isoAgo(1), agent_status: 'VERIFIED', agent_version: '1.32.0', install_path: '/opt/dbops/agent', persistence: 'systemd (dbops-agent.service)', reported_hostname: s.hostname, uptime: '45d 00h', mem_total_gb: 64, mem_used_gb: Math.round(64 * (s.mem_pct / 100)), filesystems: parts },
+      filesystems: parts,
     });
   }
 
   // Live DB tabs (useDbDetail reads d[kind])
   if (p === '/api/cur/live/health') {
     const d = dbById(q.get('database_id'));
-    const h = { available: true, status: d.status, instance_status: d.instance_status, open_mode: d.open_mode, version: d.version, uptime: d.uptime, sessions_active: d.sessions_active, sessions_total: d.sessions_total, fra_pct: d.fra_pct, sga_gb: 32, pga_gb: 8 };
+    const h = {
+      available: true, status: d.status, instance_status: d.instance_status, open_mode: d.open_mode, version: d.version, uptime: d.uptime,
+      checks: {
+        invalid_objects: { count: d.id === 10 ? 1 : 0, details: d.id === 10 ? [{ owner: 'APP_CORE', object_name: 'PKG_BILLING', object_type: 'PACKAGE BODY' }] : [] },
+        unusable_indexes: { count: 0, details: [] },
+        disabled_constraints: { count: 0, details: [] },
+        stale_stats: { count: 0, details: [] },
+      },
+      warnings: [],
+    };
     return jsonRes({ health: h, ...h });
   }
   if (p === '/api/cur/live/sessions') {
@@ -319,6 +329,9 @@ function handleDemoApi(url, opts = {}) {
       transport_lag_sec: 0,
       mrp_status: 'APPLYING_ON_STANDBY',
       switchover_ready: true,
+      primary: { id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'ok', current_seq: 4821, host: 'ora-prod-01.example.com' },
+      standbys: [{ id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: 'ok', transport_lag_s: 0, apply_lag_s: 2, mrp_status: 'APPLYING_ON_STANDBY', host: 'ora-prod-02.example.com' }],
+      history: { daily: [{ day: isoAgo(1440), max_apply_lag_s: 4, episodes: 0 }, { day: isoAgo(0), max_apply_lag_s: 2, episodes: 0 }] },
       members: [
         { id: 10, name: 'PRODDB1', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 0 },
         { id: 11, name: 'PRODDB1_DR', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 2 },
@@ -421,7 +434,9 @@ function handleDemoApi(url, opts = {}) {
   if (p.startsWith('/api/broadcasts')) return jsonRes({ received: [], sent: [], broadcasts: [], items: [], unread: 0, templates: [], directory: { users: [DEMO_USER], groups: [] } });
   if (p.startsWith('/api/maintenance')) return jsonRes({ windows: [], items: [], active: [] });
   if (p === '/api/audit/facets') return jsonRes({ actors: ['demo.dba', 'scheduler'], actions: ['read_tablespaces', 'ack_alert'], ips: ['10.0.10.11'] });
-  if (p === '/api/audit/summary') return jsonRes({ total: 2, failed: 0, people: 2 });
+  if (p === '/api/audit/summary') return jsonRes({ total: 24, failed: 0, changes: 5, loginOk: 12, loginFailed: 0, denied: 0, people: 2 });
+  if (p === '/api/audit/signins') return jsonRes({ byIp: [{ ip: '10.0.10.11', ok: 12, failed: 0, accounts: 0, lastAt: isoAgo(1) }], byUser: [{ username: 'demo.dba', ok: 12, failed: 0, lastAt: isoAgo(1) }], ready: true });
+  if (p === '/api/audit/people') return jsonRes({ people: [{ actor: 'demo.dba', count: 14, failed: 0 }, { actor: 'scheduler', count: 10, failed: 0 }] });
   if (p === '/api/audit/sessions') return jsonRes({ sessions: [{ id: 1, username: 'demo.dba', role: 'DBA_ADMIN', scope: 'PROD, TEST, DEV, RND', ip: '10.0.10.11', created_at: isoAgo(30), last_seen: isoAgo(1), expires_at: isoAgo(-450) }] });
   if (p.startsWith('/api/audit')) {
     const entries = [
