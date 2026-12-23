@@ -58,3 +58,20 @@ export async function upsertCollector(conn, { key, interval, enabled, by }) {
   await conn.execute(SQL.SET_COLLECTOR_MERGE_COLLECTOR_SCHEDULE,
     { k: key, iv: interval, en: enabled, byu: by, k2: key, iv2: interval, en2: enabled, byu2: by });
 }
+
+// ---- alert thresholds (Batch 54): the stored admin overrides
+// { <setting_key>: { value, updated_at (ISO or null), updated_by } }
+export async function readAlertThresholds(conn) {
+  const r = await conn.execute(SQL.SELECT_ALERT_THRESHOLDS);
+  const out = {};
+  for (const [k, v, at, by] of r.rows) out[k] = { value: Number(v), updated_at: at ? new Date(at).toISOString() : null, updated_by: by || null };
+  return out;
+}
+// Store one override.
+export async function upsertAlertThreshold(conn, key, value, by) {
+  await conn.execute(SQL.MERGE_ALERT_THRESHOLD, { k: key, v: value, byu: by, k2: key, v2: value, byu2: by });
+}
+// Remove one override (back to the default).
+export async function deleteAlertThreshold(conn, key) {
+  await conn.execute(SQL.DELETE_ALERT_THRESHOLD, { k: key });
+}

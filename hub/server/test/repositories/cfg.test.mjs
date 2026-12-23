@@ -54,6 +54,15 @@ test('readCollectorSchedule keys by collector, enabled is 1/0, time as ISO', asy
     os: { interval: 30, enabled: true, updated_at: '2026-11-01T10:00:00.000Z', updated_by: 'admin' },
     db: { interval: 60, enabled: false, updated_at: null, updated_by: null } });
 });
+test('alert thresholds (Batch 54): read maps overrides; upsert binds twice; delete', async () => {
+  const at = new Date('2026-11-26T10:00:00Z');
+  const c = fakeConn(rowsFor(new Map([[SQL.SELECT_ALERT_THRESHOLDS, [['ts_warn_pct', '80', at, 'ann'], ['cpu_warn_pct', 95, null, null]]]])));
+  assert.deepEqual(await repo.readAlertThresholds(c), { ts_warn_pct: { value: 80, updated_at: '2026-11-26T10:00:00.000Z', updated_by: 'ann' }, cpu_warn_pct: { value: 95, updated_at: null, updated_by: null } });
+  await repo.upsertAlertThreshold(c, 'ts_warn_pct', 82, 'bob');
+  await repo.deleteAlertThreshold(c, 'cpu_warn_pct');
+  assert.deepEqual(c.calls.slice(1).map((x) => [x.sql, x.binds]), [
+    [SQL.MERGE_ALERT_THRESHOLD, { k: 'ts_warn_pct', v: 82, byu: 'bob', k2: 'ts_warn_pct', v2: 82, byu2: 'bob' }], [SQL.DELETE_ALERT_THRESHOLD, { k: 'cpu_warn_pct' }]]);
+});
 test('upsertCollector sends each value twice (MATCHED and NOT MATCHED branches)', async () => {
   const c = fakeConn();
   await repo.upsertCollector(c, { key: 'os', interval: 45, enabled: 0, by: 'ann' });

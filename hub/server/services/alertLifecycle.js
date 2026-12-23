@@ -1,0 +1,128 @@
+// services/alertLifecycle.js — alerts that are remembered (Batch 54, migration 047).
+// Alerts are still evaluated live from the latest telemetry (services/alerts.js). This module keeps their history:
+//   * a new problem opens a row (first seen); while it lasts the row follows it (severity, peak severity, message, last seen);
+//   * when the evaluator no longer sees it, the row starts CLEARING; it becomes RESOLVED once it has stayed clear for
+//     `resolve_after_min` minutes (a short blip does not close and re-open an alert);
+//   * a problem that comes back within `reopen_window_min` minutes of being resolved RE-OPENS its row (flapping counter)
+//     instead of becoming a new alert;
+//   * nothing is resolved on missing information: when the check that produces an alert could not run (its table missing,
+//     a query failed), or the target is blind (server offline, database down / no data / stale telemetry), the alert is HELD
+//     — shown as "unconfirmed", never as resolved;
+//   * an alert whose database or server is no longer registered is resolved as `target_removed`.
+// The decision is a pure function (lib/alertPlan.js plan), unit-tested without a database (test/alerts/lifecycle.test.mjs).
+// The evaluator runs on the hub's 30 s sweep, every second tick (≈ 60 s). Only it writes ALR_ALERTS.
+import { getPool } from '../db/pool.js';
+import * as alrRepo from '../db/repositories/alr.js';
+import * as cfgRepo from '../db/repositories/cfg.js';
+import { ALERT_THRESHOLDS, THRESHOLD_PAIRS, effectiveThresholds, validateThresholdPatch } from '../config/alertThresholds.js';
+
+export { SEV_RANK, worseSev, KIND_FAMILY, BLIND_KINDS, identify, plan } from '../lib/alertPlan.js';
+import { worseSev, plan } from '../lib/alertPlan.js';
+
+// ---- thresholds (admin overrides, cached for a minute)
+let thrCache = { at: 0, stored: null, ready: false };
+export function invalidateAlertThresholds() { thrCache = { at: 0, stored: null, ready: false }; }
+async function storedThresholds() {
+  if (thrCache.stored && Date.now() - thrCache.at < 60000) return thrCache;
+  const conn = await (await getPool()).getConnection();
+  try { thrCache = { at: Date.now(), stored: await cfgRepo.readAlertThresholds(conn), ready: true }; }
+  catch (e) { if (!/ORA-00942/.test(String(e.message))) console.error('[alerts] thresholds:', e.message); thrCache = { at: Date.now(), stored: {}, ready: false }; }
+  finally { conn.release(); }
+  return thrCache;
+}
+// The effective values { key: number } used by the alert checks.
+export async function getAlertThresholds() {
+  const s = await storedThresholds();
+  return effectiveThresholds(Object.fromEntries(Object.entries(s.stored).map(([k, x]) => [k, x.value])));
+}
+// For Admin > Settings: every setting with its definition, effective value and who changed it.
+export async function describeAlertThresholds() {
+  const s = await storedThresholds();
+  const eff = effectiveThresholds(Object.fromEntries(Object.entries(s.stored).map(([k, x]) => [k, x.value])));
+  return { ready: s.ready, pairs: THRESHOLD_PAIRS,
+    settings: ALERT_THRESHOLDS.map((d) => ({ key: d.key, group: d.group, label: d.label, unit: d.unit, default: d.def, min: d.min, max: d.max, value: eff[d.key],
+      overridden: !!s.stored[d.key] && eff[d.key] !== d.def, updated_at: s.stored[d.key] ? s.stored[d.key].updated_at : null, updated_by: s.stored[d.key] ? s.stored[d.key].updated_by : null })) };
+}
+// Apply an admin change { key: number | null }. Throws { status 400 } with the reasons, or 409 before migration 047.
+export async function setAlertThresholds(patch, user) {
+  const cur = await getAlertThresholds();
+  const v = validateThresholdPatch(patch, cur);
+  if (!v.ok) throw Object.assign(new Error(v.errors.join('; ')), { status: 400, errors: v.errors });
+  const by = String((user && (user.username || user.userId)) || 'unknown').slice(0, 100);
+  const conn = await (await getPool()).getConnection();
+  try {
+    for (const [k, val] of Object.entries(v.set)) await cfgRepo.upsertAlertThreshold(conn, k, val, by);
+    for (const k of v.reset) await cfgRepo.deleteAlertThreshold(conn, k);
+    await conn.commit();
+  } catch (e) {
+    try { await conn.rollback(); } catch (_) { /* ignore */ }
+    if (/ORA-00942/.test(String(e.message))) throw Object.assign(new Error('apply migration 047 first (alert thresholds)'), { status: 409 });
+    throw e;
+  } finally { conn.release(); }
+  invalidateAlertThresholds();
+  return describeAlertThresholds();
+}
+
+// ---- the evaluator (sweep)
+let evaluating = false;
+export const lastEvaluation = { at: null, ok: null, counts: null, error: null };
+// evaluateLive(conn, thresholds) -> { alerts, meta: { evaluated, known } } is passed in by services/alerts.js (no import cycle).
+export async function evaluateAlertLifecycle(evaluateLive) {
+  if (evaluating) return null;
+  evaluating = true;
+  const conn = await (await getPool()).getConnection();
+  try {
+    const t = await getAlertThresholds();
+    const { alerts, meta } = await evaluateLive(conn, t);
+    let open;
+    try { open = await alrRepo.listOpen(conn); }
+    catch (e) { if (/ORA-00942/.test(String(e.message))) { Object.assign(lastEvaluation, { at: new Date().toISOString(), ok: false, error: 'migration 047 not applied' }); return null; } throw e; }
+    const recent = t.reopen_window_min > 0 ? await alrRepo.listRecentlyResolved(conn, t.reopen_window_min) : [];
+    const p = plan({ open, recent, live: alerts, evaluated: meta.evaluated, known: meta.known });
+    const dup = (e) => /ORA-00001/.test(String(e && e.message));
+    for (const x of p.touch) await alrRepo.touch(conn, x.id, x.a, x.peak);
+    for (const x of p.reopen) { try { await alrRepo.reopen(conn, x.id, x.a, x.peak); } catch (e) { if (!dup(e)) throw e; } }
+    for (const a of p.insert) { try { await alrRepo.insertOpen(conn, a); } catch (e) { if (!dup(e)) throw e; } }
+    for (const id of p.clearing) await alrRepo.markClearing(conn, id);
+    let resolved = 0;
+    for (const id of p.resolve) resolved += await alrRepo.resolveIfClear(conn, id, t.resolve_after_min);
+    for (const id of p.removed) resolved += await alrRepo.resolveNow(conn, id, 'target_removed');
+    await conn.commit();
+    const counts = { live: alerts.length, opened: p.insert.length, reopened: p.reopen.length, still: p.touch.length, clearing: p.clearing.length, resolved, held: p.held.length };
+    Object.assign(lastEvaluation, { at: new Date().toISOString(), ok: true, counts, error: null });
+    return counts;
+  } catch (e) {
+    try { await conn.rollback(); } catch (_) { /* ignore */ }
+    Object.assign(lastEvaluation, { at: new Date().toISOString(), ok: false, error: String(e.message).slice(0, 300) });
+    throw e;
+  } finally { conn.release(); evaluating = false; }
+}
+
+// ---- reading (the Alerts page, the Overview): live alerts + what the store knows about them
+// Adds to each live alert: first_seen, since (kept when the check gave one), peak_sev, reopened.
+// Also returns the open rows the live evaluation no longer shows: HELD ones (unconfirmed) and CLEARING ones.
+export async function withLifecycle(conn, alerts, meta) {
+  let open;
+  try { open = await alrRepo.listOpen(conn); } catch (e) { if (/ORA-00942/.test(String(e.message))) return { alerts, extra: [], ready: false }; throw e; }
+  const byKey = new Map(open.map((r) => [r.key, r]));
+  const out = alerts.map((a) => {
+    const r = byKey.get(a.key); if (!r) return { ...a, first_seen: null, peak_sev: a.sev, reopened: 0 };
+    return { ...a, since: a.since || r.first_seen, first_seen: r.first_seen, peak_sev: worseSev(r.peak_sev, a.sev), reopened: r.reopen_count };
+  });
+  const extra = [];
+  if (meta) {
+    const p = plan({ open, recent: [], live: alerts, evaluated: meta.evaluated, known: meta.known });
+    const held = new Set(p.held), clearing = new Set([...p.clearing, ...p.resolve]);
+    for (const r of open) {
+      if (!held.has(r.id) && !clearing.has(r.id)) continue;
+      extra.push({ key: r.key, kind: r.kind, sev: r.sev, peak_sev: r.peak_sev, source: r.source, host: r.host, env: r.env, msg: r.msg,
+        db_id: r.entity_type === 'DATABASE' ? r.entity_id : undefined, server_id: r.entity_type === 'SERVER' ? r.entity_id : undefined,
+        since: r.first_seen, first_seen: r.first_seen, last_seen: r.last_seen, reopened: r.reopen_count,
+        state: held.has(r.id) ? 'unconfirmed' : 'clearing', clear_since: r.clear_since });
+    }
+  }
+  return { alerts: out, extra, ready: true };
+}
+export async function resolvedAlerts(conn, days) {
+  try { return await alrRepo.listResolved(conn, days); } catch (e) { if (/ORA-00942/.test(String(e.message))) return []; throw e; }
+}

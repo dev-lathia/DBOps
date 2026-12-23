@@ -38,6 +38,7 @@ export { getPool, generateInstall, enroll, ingestTelemetry, ingestDbTelemetry, c
          listCapacityTablespaces, listAuditLog, close, notifyEvent, listNotifications, markNotificationsRead, purgeNotifications,
          readLive, resolveLogTables, listLogTables, updatePackage, readCron, readCronScript, syncPdbs, listOratab, detectDatabase, testConnection, provisionDatabase, verifyDatabase, removeDatabase, removeServer, archHistory, backupHistory, ingestOneDb, listCollectors, setCollector, invalidateAgentConfig, getJob, streamAgentPackage, checkBootstrapToken, dbIdsForServer, agentStatuses, latestAgentVersion, fleetOverview, listAlerts, registerAtpDatabase, setAtpWalletName, listAtpDatabases, listAtpBuckets, readAtpBucket, readAtpBucketsAll, readAtpPack, startAtpCollector, atpPollOnce, sweepAbandonedSetups,
          envScoped, emitNotification,
+         evaluateAlerts, describeAlertThresholds, setAlertThresholds,   // Batch 54: alert lifecycle + admin thresholds
          renderInstaller, installerErrorScript, quickAddServer, regenerateInstall, revokeCredential, serverSetupState, completeServerSetup, DEFAULT_AGENT_HOME
 };
 
@@ -48,7 +49,8 @@ import { emitNotification, listNotifications, markNotificationsRead, notifyEvent
 import { invalidateAgentConfig, listCollectors, setCollector } from './services/collectorsConfig.js';
 import { activeCatalog, authenticateAgent, catalogStats, envScoped, getJob, listRecentJobs, pollJobs, reportJobResult, sweepExpiredPending, sweepOffline, sweepTimedOut, triggerAction } from './services/agentBus.js';
 import { AGENT_SRC_DIR, agentStatuses, checkBootstrapToken, completeServerSetup, enroll, generateInstall, installerErrorScript, latestAgentVersion, quickAddServer, regenerateInstall, renderInstaller, revokeCredential, serverSetupState, streamAgentPackage, updatePackage } from './services/install.js';
-import { fleetOverview, listAlerts } from './services/alerts.js';
+import { evaluateAlerts, fleetOverview, listAlerts } from './services/alerts.js';
+import { describeAlertThresholds, setAlertThresholds } from './services/alertLifecycle.js';
 import { listCapacityTablespaces } from './services/capacity.js';
 import { listAuditLog } from './services/auditLog.js';
 import { currentServer, ingestDbTelemetry, ingestOneDb, ingestTelemetry } from './services/ingest.js';

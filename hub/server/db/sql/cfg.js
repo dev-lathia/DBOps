@@ -30,3 +30,10 @@ export const SET_COLLECTOR_MERGE_COLLECTOR_SCHEDULE = `MERGE INTO dbops_admin.cf
 
 // services/ingest.js saveDbAccounts
 export const SAVE_DB_ACCOUNTS_SELECT_CREDENTIAL_POLICY = `SELECT expiry_days, rotate_after_days FROM dbops_admin.cfg_credential_policy WHERE id = 1`;
+
+// ---- alert thresholds (CFG_ALERT_THRESHOLDS, migration 047; Batch 54): admin overrides only, defaults live in the hub
+export const SELECT_ALERT_THRESHOLDS = `SELECT setting_key, setting_value, updated_at, updated_by FROM dbops_admin.cfg_alert_thresholds`;
+export const MERGE_ALERT_THRESHOLD = `MERGE INTO dbops_admin.cfg_alert_thresholds t USING (SELECT :k k FROM dual) s ON (t.setting_key = s.k)
+       WHEN MATCHED THEN UPDATE SET setting_value = :v, updated_at = SYSTIMESTAMP, updated_by = :byu
+       WHEN NOT MATCHED THEN INSERT (setting_key, setting_value, updated_by) VALUES (:k2, :v2, :byu2)`;
+export const DELETE_ALERT_THRESHOLD = `DELETE FROM dbops_admin.cfg_alert_thresholds WHERE setting_key = :k`;

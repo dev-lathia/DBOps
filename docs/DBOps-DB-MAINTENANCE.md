@@ -40,6 +40,7 @@ The hourly job `DBOPS_MAINT_HOURLY` calls `DBOPS_MAINT.hourly`. Each run does th
 | `ACT_RUN_LOG` | 400 days | **Finished** rows only. The job queue (PENDING / DISPATCHED / RUNNING) is never touched. |
 | `ACT_RUN_LOG` → `TRIM_READ_OUTPUT` | 30 days | Clears only the OUTPUT payload of finished READ actions. Who, what, when and the outcome stay. |
 | `DBOPS_MAINT_LOG` | 90 days | The job's own log. |
+| `ALR_ALERTS` | 180 days | Migration 047 (Batch 54). **Resolved** alerts only (`RESOLVED_AT`); open alerts are never purged. Written by the hub's alert evaluator, about every 60 s. |
 | *(hub)* `MET_ARCH_RAW` 90 d, `MET_RMAN_JOBS` 365 d, `NOTIFICATIONS` 30 d | | Still trimmed by the hub, as before. |
 
 **Change a rule** (as DBOPS_ADMIN, or as SYS with the owner prefix):
@@ -104,3 +105,16 @@ No licensed option is used. With the Partitioning option, the `MET_*_RAW` tables
 - **Legacy accounts:** **Move to new names** runs `migrate_db_accounts`, then **Lock legacy** runs `retire_legacy_accounts`. It only locks, which is reversible, and only accounts with no session, no login in 24 h and no credential file on the server using them. Dropping stays with removing the database.
 - **History:** `SEC_CRED_ROTATIONS` (kept 2 years). Each job is also in `ACT_RUN_LOG`, and each decision in the audit log.
 - **ATP:** its accounts are created by ADMIN on the ATP side and are not rotated by DBOps yet.
+
+## 7. Alerts: history and thresholds (since Batch 54, migration 047)
+- **`ALR_ALERTS`:** one row per alert occurrence, written only by the hub's evaluator (about every 60 s): first seen, last seen, current and worst severity, resolved time and reason (`cleared` / `target_removed`), and how often it came back (`REOPEN_COUNT`). A unique index keeps at most one open row per alert key.
+- **`CFG_ALERT_THRESHOLDS`:** admin overrides of the thresholds (Admin › Settings). A key with no row uses the hub default. Clearing an override from SQL is safe:
+```sql
+DELETE FROM dbops_admin.cfg_alert_thresholds WHERE setting_key = 'ts_warn_pct'; COMMIT;   -- the hub uses the default within a minute
+```
+- **Check on it:**
+```sql
+SELECT kind, sev, peak_sev, source, first_seen, last_seen, clear_since FROM dbops_admin.alr_alerts WHERE resolved_at IS NULL ORDER BY first_seen;
+SELECT source, kind, peak_sev, first_seen, resolved_at, resolve_note, reopen_count FROM dbops_admin.alr_alerts WHERE resolved_at > SYSTIMESTAMP - 7 ORDER BY resolved_at DESC;
+```
+- If `last_seen` stops moving, look for `[alerts] lifecycle error` in the hub log.

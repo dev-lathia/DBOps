@@ -41,7 +41,8 @@ import { auditRoutes } from './routes/audit.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { jobRoutes } from './routes/jobs.js';
 import { currentDetailRoutes } from './routes/currentDetail.js';
-const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes];   // the original order of the route blocks
+import { alertRoutes } from './routes/alerts.js';   // Batch 54: alert thresholds (Admin > Settings)
+const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -174,6 +175,7 @@ setInterval(() => {
   agent.sweepOffline().catch((e) => console.error('[agent] offline sweep error:', e.message));
   agent.sweepAbandonedSetups().catch((e) => console.error('[sweep] abandoned-setup error:', e.message));   // remove abandoned Add-Server trails
   if (++_sweepTick % 120 === 1) agent.purgeNotifications().catch((e) => console.error('[notify] purge error:', e.message));   // ~hourly
+  if (_sweepTick % 2 === 0) agent.evaluateAlerts().catch((e) => console.error('[alerts] lifecycle error:', e.message));   // Batch 54: about every 60 s
   auth.sweepExpiredInvites().then((n) => { if (n) console.log('[auth] removed ' + n + ' expired, unanswered invitation(s)'); }).catch((e) => console.error('[auth] invite sweep error:', e.message));
 }, 30000).unref();
 

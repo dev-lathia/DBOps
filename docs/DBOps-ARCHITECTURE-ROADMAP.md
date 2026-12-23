@@ -347,7 +347,7 @@ agent/
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |
-| **H: Alerts** | F-1 lifecycle + Alerts inbox + `CFG_THRESHOLDS` + maintenance windows | Needs `ALT_` tables (phase B foundation). |
+| **H: Alerts** — *H1 built in Batch 54 (migration 047): lifecycle (auto-resolve, re-open/flapping, held on missing information) + admin thresholds* | F-1 lifecycle + Alerts inbox + `CFG_THRESHOLDS` + maintenance windows. **Still open:** acknowledge / assign, maintenance windows, per-environment thresholds, notifications on raise / resolve, MTTR report | Needs `ALT_` tables (phase B foundation). Built as `ALR_ALERTS` + `CFG_ALERT_THRESHOLDS`. |
 | **I: New insight** | stale stats, block corruption, long-ops ETA, AAS sampling + load chart, top SQL, patch level, failed logins | Highest DBA value once the base is clean. |
 
 Phases A and B can start immediately. D is the largest and is split into many small zero-behaviour-change batches.
@@ -367,6 +367,13 @@ Phases A and B can start immediately. D is the largest and is split into many sm
    - **Rotation:** writes a temporary file, verifies the login, then swaps atomically.
    - **Why:** a wallet would force python-oracledb Thick mode on every agent, and rotating it needs a stored wallet password. An auto-login wallet adds little over a 0600 file on hosts where `oracle` already has `/ as sysdba`.
    - Expiry (180 d), rotation (150 d) and PROD approval are unchanged.
+8. **Alert thresholds (26-11-2026): editable in Admin › Settings, with guard rails.**
+   - **Scope:** one global set for now; per environment later if needed.
+   - **Guard rails:** a fixed list of settings with defaults equal to the old constants, allowed ranges, warning < critical, editing needs manage.settings, and every change is audited.
+   - **Lifecycle:** alerts are remembered (Batch 54):
+     - auto-resolve after 2 min clear;
+     - re-open within 10 min counts as flapping;
+     - never resolved on missing information.
 5. **Retention (26-11-2026):** the Batch 40 defaults are accepted, including clearing the OUTPUT payload of finished READ actions after **30 days** (who, what, when and the outcome are kept). All values stay editable in `CFG_RETENTION`.
 
 **Still open:**

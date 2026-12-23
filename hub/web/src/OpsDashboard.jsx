@@ -289,7 +289,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   else if (selectedId === 'admin-registry') content = <RegistryPage c={c} servers={servers} reload={reload} canAdmin={(user && user.perms || []).includes('manage.settings')} onOpenSetup={setSetupFor} />;
   else if (selectedId === 'admin-collectors') content = <AdminCollectorsPage c={c} />;
   else if (selectedId === 'admin-credentials') content = <AdminCredentialsPage c={c} perms={(user && user.perms) || []} />;
-  else if (selectedId === 'admin-settings') content = <AdminSettingsPage c={c} theme={theme} setTheme={setTheme} refreshInterval={refreshInterval} setRefreshInterval={setRefreshInterval} />;
+  else if (selectedId === 'admin-settings') content = <AdminSettingsPage c={c} theme={theme} setTheme={setTheme} refreshInterval={refreshInterval} setRefreshInterval={setRefreshInterval} canEdit={(user && user.perms || []).includes('manage.settings')} />;
   else if (selectedId === 'capacity') content = <CapacityPage c={c} servers={servers} onNavigate={navigateTo} />;
   else if (selectedId === 'audit') content = <AuditLogPage c={c} />;
   else if (selectedId.startsWith('bucket-')) content = <BucketView c={c} />;

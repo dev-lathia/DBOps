@@ -74,6 +74,7 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/registry\/servers\/(\d+)\/(regenerate|revoke|setup)$/, cat: 'AGENT', action: (o, m) => 'agent_' + m[2], tt: 'SERVER', id: 1 },
   { m: 'POST', re: /^\/api\/registry\/servers\/(\d+)\/generate-install$/, cat: 'AGENT', action: 'install_command_generated', tt: 'SERVER', id: 1 },
   // ---- settings
+  { m: 'PUT', re: /^\/api\/admin\/alert-thresholds$/, cat: 'SETTINGS', action: 'alert_thresholds_changed', fields: ['values'] },   // Batch 54
   { m: 'PUT', re: /^\/api\/admin\/collectors\/([a-z]+)$/, cat: 'SETTINGS', action: 'collector_changed', label: (b, o, m) => m && m[1], fields: ['key', 'enabled', 'interval', 'interval_sec', 'preset'] },
   // ---- actions: ACT_RUN_LOG already records every queued job; here we record only the ones refused BEFORE a job existed
   { m: 'POST', re: /^\/api\/actions\/trigger$/, cat: 'ACTION', action: 'action_refused', tt: 'ACTION', label: (b) => b && b.action_name, failOnly: true, fields: ['action_name', 'server_id', 'database_id'] },
