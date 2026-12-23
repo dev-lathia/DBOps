@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { EntryLockup } from './EntryLogo';
 import { useReducedMotion } from './useReducedMotion';
+import { isDemoEnabled } from '../../demo/mockFetch';
 
 // t0 = when the show starts (s): the cinematic background is already on screen after the login page, so only a short breath
 const T0 = { cine: 0.3, plain: 0 };
@@ -21,7 +22,7 @@ export function PowerOn({ username, ready, summary, plain = false, onLeave, onDo
   const doneRef = useRef(onDone); doneRef.current = onDone;
   const leaveRef = useRef(onLeave); leaveRef.current = onLeave;
   useEffect(() => { const t = setTimeout(() => setTimeUp(true), (t0 + (reduced ? END.reduced : END.full)) * 1000); return () => clearTimeout(t); }, [t0, reduced]);
-  useEffect(() => { if (timeUp && ready) setOut(true); }, [timeUp, ready]);
+  useEffect(() => { if (timeUp && (ready || isDemoEnabled())) setOut(true); }, [timeUp, ready]);
   useEffect(() => {
     if (out) { if (leaveRef.current) leaveRef.current(); const t = setTimeout(() => doneRef.current && doneRef.current(), 620); return () => clearTimeout(t); }
     const skip = (e) => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) return; setOut(true); };
@@ -35,7 +36,7 @@ export function PowerOn({ username, ready, summary, plain = false, onLeave, onDo
       <div className="dx-pw"><EntryLockup variant="power" /></div>
       <div className="dx-sheen" aria-hidden="true" />
       <div className="dx-welcome">Welcome back, <b>{username}</b>{summary ? <> · {summary}</> : null}</div>
-      <div className="dx-skip">Press any key to skip</div>
+      {!isDemoEnabled() && <div className="dx-skip">Press any key to skip</div>}
     </div>
   );
 }
