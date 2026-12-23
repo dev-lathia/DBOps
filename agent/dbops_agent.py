@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.23.0"   # 60: D4a shared SQL folder scripts/sql/ — the tablespace facts have ONE definition (B5)
+__version__ = "1.24.0"   # 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
 
 _LAST_CATALOG_SIG = None
 
@@ -129,6 +129,19 @@ CATALOG_FILE = os.environ.get("DBOPS_CATALOG_FILE", os.path.join(os.path.dirname
 # locally; the agent only ever runs scripts in this dir by the exact name it has
 # locally synced — never an arbitrary path).
 SCRIPTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts")
+
+
+def _q(name):
+    """A fixed statement from scripts/sql/<name>.sql (code reform D4b, 1.24.0: the collector's SQL lives there,
+    verbatim). A missing file raises a clear error; collect_db reports it on the database ("connected, but the
+    monitoring queries failed: agent package incomplete …") and the SYSDBA probes return None, as for any failure."""
+    if SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, SCRIPTS_DIR)
+    import _sql
+    try:
+        return _sql.load(name)
+    except OSError:
+        raise RuntimeError("agent package incomplete: scripts/sql/%s.sql missing — update the agent" % name)
 POLL_TIMEOUT = 35        # HTTP read timeout for a long-poll (hub holds up to 25s; +margin)
 JOB_RUN_TIMEOUT = 60     # per-job execution timeout (subprocess)
 # Onboarding actions legitimately take longer (sqlplus / CREATE USER / CONTAINER=ALL grants across PDBs).
@@ -607,14 +620,12 @@ def sysdba_pdb_inventory(sid, force=False):
             sys.path.insert(0, SCRIPTS_DIR)
         import _orasys
         env, _src = _orasys.load_env(sid)
-        base = ("SELECT '@@P|'||name||'|'||con_id||'|'||open_mode||'|'||restricted||'|'||"
-                "NVL(TO_CHAR(open_time,'YYYY-MM-DD HH24:MI:SS'),'')||'|'||ROUND(total_size/1073741824,2)||'|'||%s FROM v$pdbs ORDER BY con_id;\n")
         # R10: guard the bequeath — read v$instance.name in the same call and reject if the connection
         # resolved to a DIFFERENT instance (oratab miss / ORACLE_SID fallback / wrong env). Without this,
         # the box's primary SID's PDBs were silently stamped onto the requested db_id.
-        out = _orasys.run_sqlplus(env, _orasys.PRELUDE + "SELECT '@@I|'||name FROM v$instance;\n" + base % "NVL(recovery_status,'')" + "EXIT\n", timeout=40)
+        out = _orasys.run_sqlplus(env, _orasys.PRELUDE + _q("sysdba_pdb_inventory") + "\nEXIT\n", timeout=40)
         if "ORA-00904" in out:       # release without RECOVERY_STATUS
-            out = _orasys.run_sqlplus(env, _orasys.PRELUDE + "SELECT '@@I|'||name FROM v$instance;\n" + base % "''" + "EXIT\n", timeout=40)
+            out = _orasys.run_sqlplus(env, _orasys.PRELUDE + _q("sysdba_pdb_inventory_no_recovery") + "\nEXIT\n", timeout=40)
         inst_name = None
         for _ln in out.splitlines():
             if _ln.startswith("@@I|"):
@@ -663,10 +674,7 @@ def sysdba_standby_probe(sid):
             sys.path.insert(0, SCRIPTS_DIR)
         import _orasys
         env, _src = _orasys.load_env(sid)
-        out = _orasys.run_sqlplus(env, _orasys.PRELUDE + (
-            "SELECT '@@S|'||i.instance_name||'|'||i.status||'|'||d.database_role||'|'||d.open_mode||'|'||"
-            "NVL(TO_CHAR(i.startup_time,'YYYY-MM-DD HH24:MI:SS'),'')||'|'||TRUNC((SYSDATE-i.startup_time)*24)||'|'||"
-            "d.db_unique_name||'|'||i.host_name||'|'||d.log_mode||'|'||i.version FROM v$instance i, v$database d;\nEXIT\n"), timeout=30)
+        out = _orasys.run_sqlplus(env, _orasys.PRELUDE + _q("sysdba_standby_probe") + "\nEXIT\n", timeout=30)
         for ln in out.splitlines():
             if ln.startswith("@@S|"):
                 f = (ln.split("|") + [""] * 11)[1:11]
@@ -767,24 +775,23 @@ def _collect_one(conn, did):
         # 26c: is Data Guard configured here? (standby role, or an active STANDBY destination). None = cannot tell (no grant) -> the UI keeps the tab.
         dg_configured = None
         try:
-            _r = cur.execute("select (select count(*) from v$archive_dest where target = 'STANDBY' and status <> 'INACTIVE'), database_role from v$database").fetchone()
+            _r = cur.execute(_q("db_dataguard_probe")).fetchone()
             dg_configured = bool(_r and (int(_r[0] or 0) > 0 or "STANDBY" in str(_r[1] or "").upper()))
         except Exception:
             dg_configured = None
 
         # --- identity / state (V$DATABASE + V$INSTANCE are always granted) ---
-        vdb = cur.execute("select name, open_mode, log_mode, database_role, cdb, dbid, db_unique_name from v$database").fetchone()
-        inst = cur.execute("select status, database_status, instance_name, version, startup_time, "
-                           "trunc((sysdate-startup_time)*24), host_name from v$instance").fetchone()
+        vdb = cur.execute(_q("db_identity")).fetchone()
+        inst = cur.execute(_q("db_instance")).fetchone()
         try:
-            ver = cur.execute("select version_full from v$instance").fetchone()
+            ver = cur.execute(_q("db_version_full")).fetchone()
             version = (ver[0] if ver and ver[0] else inst[3])
         except Exception:
             version = inst[3]
         instance_status = inst[0] if inst else "UNKNOWN"
         open_mode = vdb[1] if vdb else "UNKNOWN"
         cdb_arch = bool(vdb and str(vdb[4]).upper() == "YES")
-        cr = one("select sys_context('USERENV','CON_ID') from dual")
+        cr = one(_q("db_container_id"))
         try:
             con_id = int(cr[0]) if cr and cr[0] is not None else 0
         except (TypeError, ValueError):
@@ -795,8 +802,7 @@ def _collect_one(conn, did):
 
         # --- total size: datafiles + tempfiles + online redo (CDB-wide when V$ views are visible) ---
         size_gb = None
-        r = one("select (select nvl(sum(bytes),0) from v$datafile) + (select nvl(sum(bytes),0) from v$tempfile) + "
-                "(select nvl(sum(bytes*members),0) from v$log) from dual")
+        r = one(_q("db_total_size"))
         if r and r[0] is not None:
             size_gb = round(float(r[0]) / 1024 / 1024 / 1024, 2)
 
