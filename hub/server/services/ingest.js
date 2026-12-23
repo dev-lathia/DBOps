@@ -6,7 +6,7 @@ import { ACCT_TS_RE, DBOPS_ACCT_RE, DOWNISH } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { recordAgentHost } from './install.js';
 import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
-import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
 import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
@@ -417,7 +417,7 @@ export async function saveDbAccounts(conn, did, list) {
   const seen = [];
   // Phase C2: the policy turns "password set at" into the next rotation date (rotate at 150 of 180 days by default)
   let expd = 180, rot = 150;
-  try { const p = (await conn.execute(CFG_SQL.SAVE_DB_ACCOUNTS_SELECT_CREDENTIAL_POLICY)).rows; if (p.length) { expd = Number(p[0][0]); rot = Number(p[0][1]); } } catch (_) {}
+  try { const p = await cfgRepo.readRotationDays(conn); if (p) { expd = p.expiry_days; rot = p.rotate_after_days; } } catch (_) {}   // D3c3
   const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
   for (const a of list.slice(0, 20)) {
     const u = String((a && a.username) || '').toUpperCase();

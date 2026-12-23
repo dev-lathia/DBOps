@@ -9,7 +9,7 @@ import { loadSchedule } from './collectorsConfig.js';
 import { envScoped, ipParts } from './agentBus.js';
 import { ingestOneDb } from './ingest.js';
 import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
-import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 export async function registerAtpDatabase({ name, environment, alias, user, identity, createdBy }) {
@@ -131,8 +131,7 @@ export async function listAtpBuckets(user) {
   try {
     let buckets;
     try {
-      buckets = (await conn.execute(CFG_SQL.LIST_ATP_BUCKETS_SELECT_ATP_BUCKETS)).rows
-        .map((r) => ({ id: Number(r[0]), bucket: r[1], label: r[2] || r[1] }));
+      buckets = await cfgRepo.listActiveBuckets(conn);   // D3c3
     } catch (e) {
       if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500);
       throw e;
@@ -156,11 +155,9 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
     dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
-    let b;
-    try { b = await conn.execute(CFG_SQL.READ_ATP_BUCKET_SELECT_ATP_BUCKETS, { id: bucketId }); }
+    try { bucket = await cfgRepo.getActiveBucket(conn, bucketId); }   // D3c3
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
-    if (!b.rows.length) throw httpErr('unknown bucket', 404);
-    bucket = { id: Number(b.rows[0][0]), name: b.rows[0][1], label: b.rows[0][2] || b.rows[0][1], location_uri: b.rows[0][3], credential_name: b.rows[0][4] };
+    if (!bucket) throw httpErr('unknown bucket', 404);
     const ac = await conn.execute(
       ACT_SQL.READ_ATP_BUCKET_SELECT_CATALOG);
     if (!ac.rows.length) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
@@ -198,10 +195,9 @@ export async function readAtpBucketsAll(dbId, user) {
     const dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
-    let bl;
-    try { bl = await conn.execute(CFG_SQL.READ_ATP_BUCKETS_ALL_SELECT_ATP_BUCKETS); }
+    let buckets;
+    try { buckets = await cfgRepo.listActiveBucketsFull(conn); }   // D3c3
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
-    const buckets = bl.rows.map((r) => ({ id: Number(r[0]), name: r[1], label: r[2] || r[1], location_uri: r[3], credential_name: r[4] }));
     const ac = await conn.execute(
       ACT_SQL.READ_ATP_BUCKET_SELECT_CATALOG);
     if (!ac.rows.length) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);

@@ -5,7 +5,7 @@ import { hoursAgo } from '../lib/util.js';
 import { BK_ARCH_CRIT_H, BK_ARCH_WARN_H, BK_DB_CRIT_H, BK_DB_WARN_H, BK_FAIL_H, DOWNISH, STALE_FACTOR, TS_CRIT, TS_WARN } from '../config/constants.js';
 import { loadSchedule } from './collectorsConfig.js';
 import { listRecentJobs } from './agentBus.js';
-import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
 import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
@@ -91,7 +91,7 @@ export async function buildAlerts(conn) {
   const rank = { crit: 0, warn: 1, info: 2 };
   try {   // Phase C1 (migration 045, agent 1.21.0): DBOps database accounts expiring, expired or locked
     let warnDays = 14;
-    try { const p = (await conn.execute(CFG_SQL.BUILD_ALERTS_SELECT_CREDENTIAL_POLICY)).rows; if (p.length && p[0][0] != null) warnDays = Number(p[0][0]); } catch (_) {}
+    try { const w = await cfgRepo.readWarnDays(conn); if (w != null) warnDays = w; } catch (_) {}   // D3c3
     const ac = (await conn.execute(
       REG_SQL.BUILD_ALERTS_SELECT_DB_CREDENTIAL_META, { w: warnDays })).rows;
     for (const [id, name, env, host, user, st, inUse, legacy, days] of ac) {

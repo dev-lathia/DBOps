@@ -1,24 +1,18 @@
 // services/notifications.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 // In-app notifications: emit (with de-duplication), list, mark read, purge.
+// D3c3 (Batch 52): the reads and writes go through db/repositories/ntf.js; this file keeps the rules (severity
+// default, de-duplication window, missing-table behaviour, limits) and the connection handling.
 import { getPool } from '../db/pool.js';
 import { NOTIF_SEV } from '../config/constants.js';
-import * as NTF_SQL from '../db/sql/ntf.js';   // D3c: SQL catalogue
+import * as ntfRepo from '../db/repositories/ntf.js';
 
 export async function emitNotification(conn, ev) {
   try {
     const sev = NOTIF_SEV.includes(ev.severity) ? ev.severity : 'info';
     if (ev.dedupeKey) {
-      const d = await conn.execute(
-        NTF_SQL.EMIT_NOTIFICATION_SELECT_NOTIFICATIONS,
-        { k: String(ev.dedupeKey).slice(0, 200), s: ev.dedupeSecs || 300 });
-      if (d.rows.length) return false;
+      if (await ntfRepo.hasRecent(conn, ev.dedupeKey, ev.dedupeSecs || 300)) return false;
     }
-    await conn.execute(
-      NTF_SQL.EMIT_NOTIFICATION_INSERT_NOTIFICATIONS,
-      { sev, cat: String(ev.category || 'system').slice(0, 32), t: String(ev.title || '').slice(0, 200),
-        m: ev.message ? String(ev.message).slice(0, 1000) : null, env: ev.env || null,
-        sid: ev.serverId != null ? Number(ev.serverId) : null, did: ev.databaseId != null ? Number(ev.databaseId) : null,
-        auid: ev.actorUserId != null ? Number(ev.actorUserId) : null, dk: ev.dedupeKey ? String(ev.dedupeKey).slice(0, 200) : null });
+    await ntfRepo.insert(conn, ev, sev);
     return true;
   } catch (e) {
     if (!/ORA-00942/.test(String(e.message))) console.error('[notify]', e.message);
@@ -35,7 +29,7 @@ export async function notifyEvent(ev) {
 // Who may see an event: environment-scoped like everything else. Events with no environment (admin/system
 // events such as "invite sent") are for users who hold manage.users.
 export function notifVisibility(user) {
-  return NTF_SQL.notificationVisibility(user && user.envs, user && user.perms);   // D3c2: built in the catalogue
+  return ntfRepo.visibility(user);
 }
 export async function listNotifications(user, opts = {}) {
   const uid = Number(user.userId != null ? user.userId : user.id);
@@ -44,25 +38,19 @@ export async function listNotifications(user, opts = {}) {
   const conn = await (await getPool()).getConnection();
   try {
     let seen = 0;
-    try { const st = await conn.execute(NTF_SQL.LIST_NOTIFICATIONS_SELECT_STATE, { u: uid }); seen = st.rows.length ? Number(st.rows[0][0]) : 0; }
+    try { seen = await ntfRepo.lastSeenId(conn, uid); }
     catch (e) { if (/ORA-00942/.test(String(e.message))) return { items: [], unread: 0, lastSeen: 0, ready: false }; throw e; }
     const bySev = !!(opts.severity && NOTIF_SEV.includes(opts.severity));
-    const b = { ...vis.binds, n: lim }; if (bySev) b.sv = opts.severity;
-    const r = await conn.execute(NTF_SQL.selectNotifications(vis, bySev), b);   // D3c2
-    const uc = await conn.execute(NTF_SQL.countUnreadNotifications(vis), { ...vis.binds, seen });
-    return {
-      ready: true, lastSeen: seen, unread: Number(uc.rows[0][0]),
-      items: r.rows.map((x) => ({ id: Number(x[0]), at: x[1] ? new Date(x[1]).toISOString() : null, severity: x[2], category: x[3],
-        title: x[4], message: x[5], env: x[6], serverId: x[7] != null ? Number(x[7]) : null, databaseId: x[8] != null ? Number(x[8]) : null })),
-    };
+    const items = await ntfRepo.listVisible(conn, vis, { limit: lim, severity: bySev ? opts.severity : null });
+    const unread = await ntfRepo.countUnread(conn, vis, seen);
+    return { ready: true, lastSeen: seen, unread, items };
   } finally { conn.release(); }
 }
 export async function markNotificationsRead(user) {
   const uid = Number(user.userId != null ? user.userId : user.id);
   const conn = await (await getPool()).getConnection();
   try {
-    await conn.execute(
-      NTF_SQL.MARK_NOTIFICATIONS_READ_MERGE_STATE, { u: uid });
+    await ntfRepo.markAllRead(conn, uid);
     await conn.commit();
     return { ok: true };
   } finally { conn.release(); }
@@ -71,8 +59,8 @@ export async function markNotificationsRead(user) {
 export async function purgeNotifications() {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(NTF_SQL.PURGE_NOTIFICATIONS_DELETE_NOTIFICATIONS);
-    await conn.commit(); return r.rowsAffected || 0;
+    const n = await ntfRepo.purgeExpired(conn);
+    await conn.commit(); return n;
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; return 0; }
   finally { conn.release(); }
 }

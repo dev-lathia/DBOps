@@ -3,7 +3,7 @@
 import { getPool } from '../db/pool.js';
 import { httpErr } from '../lib/util.js';
 import { COLLECTOR_DEFS, DSN_RE, SCHED_CACHE_MS, SID_RE } from '../config/constants.js';
-import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
 
@@ -13,9 +13,7 @@ export async function loadSchedule() {
   if (schedCache.rows && Date.now() - schedCache.at < SCHED_CACHE_MS) return schedCache.rows;
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(CFG_SQL.LOAD_SCHEDULE_SELECT_COLLECTOR_SCHEDULE);
-    const rows = {};
-    for (const [k, iv, en, at, by] of r.rows) rows[k] = { interval: Number(iv), enabled: Number(en) === 1, updated_at: at ? new Date(at).toISOString() : null, updated_by: by };
+    const rows = await cfgRepo.readCollectorSchedule(conn);   // D3c3
     schedCache = { at: Date.now(), rows };
     return rows;
   } catch (e) {
@@ -73,9 +71,7 @@ export async function setCollector(key, { interval_seconds, enabled }, user) {
   const en = def.lockedOn ? 1 : (enabled === false || enabled === 0 ? 0 : 1);
   const conn = await (await getPool()).getConnection();
   try {
-    await conn.execute(
-      CFG_SQL.SET_COLLECTOR_MERGE_COLLECTOR_SCHEDULE,
-      { k: key, iv, en, byu: user.username || String(user.userId), k2: key, iv2: iv, en2: en, byu2: user.username || String(user.userId) });
+    await cfgRepo.upsertCollector(conn, { key, interval: iv, enabled: en, by: user.username || String(user.userId) });   // D3c3
     await conn.commit();
   } finally { conn.release(); }
   invalidateAgentConfig();

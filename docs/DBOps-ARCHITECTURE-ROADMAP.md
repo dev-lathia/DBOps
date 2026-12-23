@@ -181,8 +181,16 @@ web/src/
       - *Coverage:* V8 coverage shows all 31 builders ran.
       - *Negative checks:* both kinds of slip (one space in a builder, one wrong argument at a call site) are caught.
       - *Earlier tests:* the recorded-SQL and HTTP tests still give identical results.
+  - **D3c3 slice 1 (Batch 52): repositories for cfg and ntf.**
+    - **The pattern:** `server/db/repositories/<area>.js`. A repository function takes an open `conn`, runs its catalogue statement(s), makes the binds (cut to the column sizes) and maps rows to plain objects. It never opens, commits or releases a connection, and never decides what a missing table means. Those rules stay in the services.
+    - **Unit tests:** `server/test/repositories/*.test.mjs` (`node --test`, with `test/fakeConn.mjs`): 17/17 pass.
+    - **This slice:** cfg has 8 functions (credential policy ×3, ATP buckets ×3, collector schedule ×2); ntf has 8 (visibility, de-dup check, insert, last seen, list, unread count, mark read, purge).
+    - **Proof:**
+      - *Function-level differential:* 41 more scenarios, 512 in all, are identical.
+      - *Coverage:* the coverage gate now also requires every repository function to run (16/16).
+      - *Earlier tests:* the recorded-SQL and HTTP tests are identical.
   - **Next:**
-    - D3c3: repository functions per area (`reg.listServers(conn)` …), each owning statements, binds and row mapping, with `node:test` tests against a fake connection;
+    - D3c3, following slices (smallest first): audit + misc (12 uses), met (15), agt (17), cur (39), act (47), sec (62), reg (106). Each slice follows the same method and adds its unit tests;
     - D4: agent package + shared `sql/`.
 
 ### 4.2 Hub (Node)
@@ -327,7 +335,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50, D3c2 in 51* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50, D3c2 in 51, D3c3 slice 1 (cfg, ntf) in 52* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |
