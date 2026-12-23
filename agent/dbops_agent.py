@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.20.0"   # 39: Phase A correctness (sessions ON CPU, fragmentation estimate, UNDO split, recycle bin, DG lag age)
+__version__ = "1.21.0"   # 41: Phase C1 hardened credential files, MON/OPS account names + 180-day profile, account expiry reporting
 
 _LAST_CATALOG_SIG = None
 
@@ -134,7 +134,16 @@ JOB_RUN_TIMEOUT = 60     # per-job execution timeout (subprocess)
 # Onboarding actions legitimately take longer (sqlplus / CREATE USER / CONTAINER=ALL grants across PDBs).
 # The hub's own TIMED_OUT sweep (JOB_TIMEOUT_S) is larger than every value here.
 ACTION_TIMEOUTS = {"detect_database": 90, "provision_database": 170, "deprovision_database": 170, "startup_database": 200,
+                   "migrate_db_accounts": 230,
                    "purge_archivelogs": 230, "add_redo_group": 150, "add_redo_member": 150, "drop_redo_group": 150}
+
+
+def _sec():
+    """scripts/_secfile.py (1.21.0): the one reader/writer of secret files (owner + 0600/0700 enforced, atomic writes)."""
+    if SCRIPTS_DIR not in sys.path:
+        sys.path.insert(0, SCRIPTS_DIR)
+    import _secfile
+    return _secfile
 
 
 def log(msg):
@@ -341,24 +350,24 @@ def enroll(hub, server_id, token):
     if not cred:
         raise SystemExit("enrollment returned no credential")
     # write the raw credential to disk (0600), and remember the server_id
-    fd = os.open(CRED_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(cred)
+    _sec().write_atomic(CRED_FILE, cred)                 # 0600, temp file + rename
     with open(SERVER_ID_FILE, "w") as f:
         f.write(str(server_id))
-    try:
-        os.chmod(CRED_FILE, 0o600)
-    except Exception:
-        pass
     log("enrolled: credential stored in %s (mode 600)" % CRED_FILE)
     return cred
 
 
 def load_credential():
-    if os.path.exists(CRED_FILE):
+    """The agent's own hub credential. Loose permissions are tightened. Unlike the DATABASE credentials it is not
+    refused when it cannot be made safe (that would silence the whole server); it is used with a loud warning."""
+    if not os.path.exists(CRED_FILE):
+        return None
+    try:
+        return _sec().read_text(CRED_FILE).strip()
+    except Exception as e:
+        log("WARNING: hub credential %s is not private (%s) - fix ownership/permissions (oracle, 0600)" % (CRED_FILE, e))
         with open(CRED_FILE) as f:
             return f.read().strip()
-    return None
 
 
 def load_server_id():
@@ -466,13 +475,12 @@ def load_db_credential():
     if not os.path.exists(DB_CRED_FILE):
         return None
     try:
-        with open(DB_CRED_FILE) as f:
-            cfg = json.load(f)
+        cfg = _sec().read_json(DB_CRED_FILE)            # 1.21.0: refused (None) when it cannot be made private
         if not cfg.get("user") or not cfg.get("password"):
             return None
         return cfg
     except Exception as e:
-        log("db credential file unreadable: %s" % e)
+        log("db credential file not used: %s" % e)
         return None
 
 
@@ -501,8 +509,7 @@ def _per_db_ro(sid):
     if not sid:
         return None
     try:
-        with open(os.path.join(DB_CREDS_DIR, sid + ".json")) as f:
-            d = json.load(f)
+        d = _sec().read_json(os.path.join(DB_CREDS_DIR, sid + ".json"))   # 1.21.0: owner + 0600 (and db_creds/ 0700)
         ro = d.get("ro")
         if ro and ro.get("user") and ro.get("password"):
             return ro["user"], ro["password"], d.get("connect_string")
@@ -688,6 +695,37 @@ def _fmt_uptime(hours):
     return "%dd %dh" % (h // 24, h % 24)
 
 
+_ACCT_LAST = {}          # database id -> time the DBOps accounts were last reported (hourly is enough: expiry moves in days)
+
+
+def _dbops_accounts(cur, did, me):
+    """1.21.0: state of every DBOps account in this database (new MON/OPS and legacy RO/WR names, fixed list from
+    _accounts.py): status, profile, created, password expiry, lock date. No secrets. Reported at most hourly per
+    database; None = not due this cycle (the hub then keeps the last report). A failed read returns None too."""
+    now = time.time()
+    if now - _ACCT_LAST.get(did, 0) < 3600:
+        return None
+    try:
+        if SCRIPTS_DIR not in sys.path:
+            sys.path.insert(0, SCRIPTS_DIR)
+        import _accounts
+        names = ",".join("'%s'" % n for n in _accounts.ALL_USERS)        # fixed constants, never input
+        rows = cur.execute(
+            "SELECT username, account_status, profile, TO_CHAR(created, 'YYYY-MM-DD HH24:MI:SS'), "
+            "TO_CHAR(expiry_date, 'YYYY-MM-DD HH24:MI:SS'), TO_CHAR(lock_date, 'YYYY-MM-DD HH24:MI:SS') "
+            "FROM dba_users WHERE username IN (%s) ORDER BY username" % names).fetchall()
+    except Exception as e:
+        log("database id %s: DBOps account check skipped: %s" % (did, (str(e).splitlines() or [""])[0][:160]))
+        return None
+    _ACCT_LAST[did] = now
+    out = []
+    for r in rows:
+        kind, legacy = _accounts.kind_of(r[0])
+        out.append({"username": r[0], "account_status": r[1], "profile": r[2], "created": r[3], "expiry_date": r[4],
+                    "lock_date": r[5], "kind": kind, "legacy": legacy, "in_use": (me or "").upper() == r[0]})
+    return out
+
+
 def _collect_one(conn, did):
     """Collect identity + instance status + CDB/PDB inventory + per-tablespace metrics from ONE open
     connection for REG_DATABASES id `did`. Read-only (monitoring account). Closes the connection.
@@ -839,8 +877,10 @@ def _collect_one(conn, did):
             except Exception:
                 pass
 
+        accounts = _dbops_accounts(cur, did, getattr(conn, "username", None))
         return {
             "database_id": did, "status": db_status, "archive": archive, "backup": backup,
+            "dbops_accounts": accounts,
             "instance_status": instance_status, "open_mode": open_mode,
             "listener_status": "OK",                       # we just connected through it
             "uptime": _fmt_uptime(inst[5]) if inst else None,
@@ -1289,6 +1329,11 @@ def main():
         name="job-poll", daemon=True)
     job_thread.start()
 
+    try:                                              # 1.21.0: every secret file private (tighten or refuse), reported once
+        for finding in _sec().audit([CRED_FILE, DB_CRED_FILE, DB_WRITE_CRED_FILE], dirs=[DB_CREDS_DIR]):
+            log("secret files: %s" % finding)
+    except Exception as e:
+        log("secret-file audit skipped: %s" % e)
     log("agent v%s starting: server_id=%s, hub=%s (os every %ds, buffer %d%s, jobs=on; schedule is hub-driven)"
         % (__version__, server_id, hub, SCHED["os"]["interval"], BUFFER_SIZE,
            ", db every %ds" % SCHED["db"]["interval"] if do_db else ""))

@@ -237,7 +237,13 @@ agent/
 - **Alerts:** "rotation overdue" and "rotation failed".
 - **Data Guard:** rotate on the **primary only**; the standby receives the change through redo. The UI shows "standby follows primary".
 
-**Credentials at rest:** today, plain JSON on each server (mode 0600). Move to an **Oracle Secure External Password Store (SEPS) wallet** per server (`mkstore`, auto-login, oracle-owned). The agent connects as `/@alias`, so **no password exists in any file the agent reads**, and rotation updates the wallet entry.
+**Credentials at rest (decided 26-11-2026: hardened files, no wallet; see §7.7):**
+- **Where:** JSON files on each server only (`db_creds/<SID>.json`, per-box `db_credential.json`).
+- **Rules:**
+  - every read goes through `scripts/_secfile.py`: the file must be owned by the agent user, mode 0600, in a 0700 folder, and not a symlink;
+  - looser permissions are tightened; files that can't be fixed are refused;
+  - every write is atomic (temp file + rename).
+- **Built in Batch 41 (agent 1.21.0).**
 
 ### 5.6 What a production DBOps also needs (progressively)
 | Item | Table / mechanism |
@@ -258,7 +264,7 @@ agent/
 |---|---|---|
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
-| **C: Security** | New profile, user naming, `rotate_db_credential` + policy + tracking, SEPS wallet | Removes plaintext and non-expiring passwords. |
+| **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 next* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
 | **D: Code reform** | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
@@ -276,6 +282,14 @@ Phases A and B can start immediately. D is the largest and is split into many sm
 2. **Licences: stay licence-free.** No Partitioning option, no Diagnostics/Tuning Pack features on on-premises databases. Retention uses batched deletes plus roll-ups, and load charts use our own session sampling. Everything a licence *would* add is logged separately for a proposal in `DBOps-LICENSED-FEATURES-PROPOSAL.md`.
 3. **Credentials:** an **SEPS wallet** per server; RND/DEV/TEST rotate automatically, **PROD rotates only after an approval click**. Expiry is 180 days, rotation at 150.
 4. **First phase: A (Correctness).**
+6. **User naming (26-11-2026):** §5.5 approved as written.
+7. **Credential storage (26-11-2026): hardened files, no SEPS wallet.** This replaces decision 3's wallet part and §5.5's wallet mention. The credentials stay in the agent's JSON files (`db_credential.json`, `db_creds/<SID>.json`), with these rules:
+   - **Permissions:** `oracle`-owned, 0600 files in a 0700 folder; the agent refuses looser permissions.
+   - **Exposure:** never in logs, on command lines, in the hub or in bundles.
+   - **Rotation:** writes a temporary file, verifies the login, then swaps atomically.
+   - **Why:** a wallet would force python-oracledb Thick mode on every agent, and rotating it needs a stored wallet password. An auto-login wallet adds little over a 0600 file on hosts where `oracle` already has `/ as sysdba`.
+   - Expiry (180 d), rotation (150 d) and PROD approval are unchanged.
+5. **Retention (26-11-2026):** the Batch 40 defaults are accepted, including clearing the OUTPUT payload of finished READ actions after **30 days** (who, what, when and the outcome are kept). All values stay editable in `CFG_RETENTION`.
 
 **Still open:**
 - **User naming** in §5.5: approve, or adjust.

@@ -480,6 +480,13 @@ async function ingestOneDb(conn, db) {
     `INSERT INTO dbops_admin.met_db_raw (database_id, metric_time, status, open_mode) VALUES (:dbid, SYSTIMESTAMP, :st, :om)`,
     { dbid: did, st: dbStatus, om: db.open_mode || null });
 
+  // Phase C1 (agent 1.21.0, migration 045): state of the DBOps accounts in this database, reported at most hourly.
+  // No secrets: name, status, profile, dates. Best effort: a missing table or a bad row never breaks telemetry.
+  if (Array.isArray(db.dbops_accounts)) {
+    try { await saveDbAccounts(conn, did, db.dbops_accounts); }
+    catch (e) { if (!/ORA-00942/.test(String(e.message))) console.warn('[agent] dbops account state not saved for db ' + did + ': ' + String(e.message).split(/\r?\n/)[0]); }
+  }
+
   // PDB inventory (CDB): upsert current state, auto-register PDBs created since last push, drop vanished ones from CUR
   if (Array.isArray(db.pdbs)) {
     try {
@@ -2478,6 +2485,38 @@ async function dbIdsForServer(serverId) {
 // ===========================================================================
 const TS_WARN = 85, TS_CRIT = 95;
 const STALE_FACTOR = 4;      // telemetry older than 4x its interval = "stale"
+// Phase C1: REG_DB_CREDENTIAL_META upsert from the agent's hourly report. Only DBOps account names are accepted.
+const DBOPS_ACCT_RE = /^(C##)?DBOPS_[A-Z_]{2,20}$/;
+const ACCT_TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+async function saveDbAccounts(conn, did, list) {
+  const seen = [];
+  for (const a of list.slice(0, 20)) {
+    const u = String((a && a.username) || '').toUpperCase();
+    if (!DBOPS_ACCT_RE.test(u)) continue;
+    const ts = (v) => (ACCT_TS_RE.test(String(v || '')) ? String(v) : null);
+    seen.push(u);
+    await conn.execute(
+      `MERGE INTO dbops_admin.reg_db_credential_meta m
+       USING (SELECT :d AS database_id, :u AS username FROM dual) s ON (m.database_id = s.database_id AND m.username = s.username)
+       WHEN MATCHED THEN UPDATE SET m.kind = :k, m.is_legacy = :lg, m.in_use = :iu, m.account_status = :st, m.profile = :pf,
+         m.created_at = TO_DATE(:cr, 'YYYY-MM-DD HH24:MI:SS'), m.expiry_date = TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS'),
+         m.lock_date = TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), m.reported_at = SYSTIMESTAMP
+       WHEN NOT MATCHED THEN INSERT (database_id, username, kind, is_legacy, in_use, account_status, profile, created_at, expiry_date, lock_date, reported_at)
+         VALUES (:d, :u, :k, :lg, :iu, :st, :pf, TO_DATE(:cr, 'YYYY-MM-DD HH24:MI:SS'), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS'),
+                 TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), SYSTIMESTAMP)`,
+      { d: did, u, k: a.kind === 'mon' || a.kind === 'ops' ? a.kind : null, lg: a.legacy ? 1 : 0, iu: a.in_use ? 1 : 0,
+        st: String(a.account_status || '').slice(0, 32) || null, pf: String(a.profile || '').slice(0, 128) || null,
+        cr: ts(a.created), ex: ts(a.expiry_date), lk: ts(a.lock_date) });
+  }
+  // accounts no longer present in that database (dropped) leave the table
+  if (seen.length) {
+    const b = { d: did }; seen.forEach((u, i) => { b['n' + i] = u; });
+    await conn.execute(`DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d AND username NOT IN (${seen.map((_, i) => ':n' + i).join(', ')})`, b);
+  } else {
+    await conn.execute(`DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d`, { d: did });
+  }
+}
+
 async function buildAlerts(conn) {
   const sch = await loadSchedule();
   const dbIv = (sch.db && sch.db.interval) || 20;
@@ -2574,6 +2613,27 @@ async function buildAlerts(conn) {
     }
   }
   const rank = { crit: 0, warn: 1, info: 2 };
+  try {   // Phase C1 (migration 045, agent 1.21.0): DBOps database accounts expiring, expired or locked
+    let warnDays = 14;
+    try { const p = (await conn.execute(`SELECT warn_days FROM dbops_admin.cfg_credential_policy WHERE id = 1`)).rows; if (p.length && p[0][0] != null) warnDays = Number(p[0][0]); } catch (_) {}
+    const ac = (await conn.execute(
+      `SELECT m.database_id, d.db_name, d.environment, s.hostname, m.username, m.account_status, m.in_use, m.is_legacy,
+              CASE WHEN m.expiry_date IS NULL THEN NULL ELSE TRUNC(m.expiry_date) - TRUNC(SYSDATE) END
+         FROM dbops_admin.reg_db_credential_meta m JOIN dbops_admin.reg_databases d ON d.id = m.database_id
+         JOIN dbops_admin.reg_servers s ON s.id = d.server_id
+        WHERE m.account_status <> 'OPEN' OR (m.expiry_date IS NOT NULL AND m.expiry_date < SYSDATE + :w)`, { w: warnDays })).rows;
+    for (const [id, name, env, host, user, st, inUse, legacy, days] of ac) {
+      if (Number(legacy) === 1 && Number(inUse) !== 1) continue;          // an unused legacy account is retired in C2, not an alarm
+      const base = { source: name, host, env, db_id: Number(id), kind: 'db_account' };
+      const used = Number(inUse) === 1 ? ' (used by the agent)' : '';
+      if (/EXPIRED|LOCKED/.test(String(st))) {
+        const hard = /LOCKED|^EXPIRED$|EXPIRED &/.test(String(st));
+        alerts.push({ ...base, sev: hard && Number(inUse) === 1 ? 'crit' : 'warn', msg: `DBOps account ${user} is ${String(st).toLowerCase()}${used}`, since: null });
+      } else if (days != null) {
+        alerts.push({ ...base, sev: Number(days) <= 3 ? 'crit' : 'warn', msg: `Password of DBOps account ${user} expires in ${Math.max(0, Number(days))} day${Number(days) === 1 ? '' : 's'}${used}`, since: null });
+      }
+    }
+  } catch (_) { /* migration 045 not applied yet */ }
   alerts.sort((a, b) => rank[a.sev] - rank[b.sev]);
   return alerts;
 }

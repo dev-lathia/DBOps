@@ -54,7 +54,7 @@ def dsn_arg():
     except Exception:
         pass
     try:                                    # the per-box credential's connect string always points at THIS machine
-        local.add(re.match(r"^([^:/]+)", json.load(open(DB_CRED_FILE)).get("connect_string", "")).group(1).lower())
+        local.add(re.match(r"^([^:/]+)", _box_cred().get("connect_string", "")).group(1).lower())
     except Exception:
         pass
     if host not in local:
@@ -254,6 +254,16 @@ class Unavailable(Exception):
 NOT_OPEN_ORA = ("ORA-01033", "ORA-01219", "ORA-12528", "ORA-01109")      # mounted / still opening / listener blocks non-sysdba on a mounted DB
 
 
+def _box_cred():
+    """The per-box db_credential.json through _secfile (1.21.0): owner + mode 0600 enforced. A file that cannot be
+    made safe raises OSError, which _connect reports as 'no credential' (never used with loose permissions)."""
+    import _secfile
+    try:
+        return _secfile.read_json(DB_CRED_FILE)
+    except _secfile.Unsafe as e:
+        raise OSError("credential refused: %s" % e)
+
+
 def _connect(tag):
     if atp_mode():           # the hub passes the connection spec on STDIN (never on argv, never logged)
         try:
@@ -272,13 +282,11 @@ def _connect(tag):
             user, pw = per["ro"]["user"], per["ro"]["password"]
             dsn = dsn_arg() or per.get("connect_string") or None
         else:
-            with open(DB_CRED_FILE) as f:
-                cred = json.load(f)
+            cred = _box_cred()
             user, pw = cred["user"], cred["password"]
             dsn = None
         if not dsn:
-            with open(DB_CRED_FILE) as f:
-                dsn = dsn_arg() or json.load(f).get("connect_string", "localhost:1521/dbops")
+            dsn = dsn_arg() or _box_cred().get("connect_string", "localhost:1521/dbops")
     except SystemExit:
         raise
     except Exception as e:

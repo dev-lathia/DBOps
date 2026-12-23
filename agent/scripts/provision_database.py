@@ -5,8 +5,12 @@ Creates the platform's two database accounts (principle #1: read and write are A
 each exactly the fixed view/privilege set the agent's read_* scripts / kill_session use. Runs as `oracle`
 via local `sqlplus / as sysdba`, so it works with no existing credential.
 
-  Non-CDB : DBOPS_RO / DBOPS_WR (local users), profile DBOPS_SVC
-  CDB     : C##DBOPS_RO / C##DBOPS_WR (COMMON users, CONTAINER=ALL, incl. SET CONTAINER), profile C##DBOPS_SVC
+  Names come from _accounts.py (1.21.0, approved naming):
+  CDB     : C##DBOPS_MON / C##DBOPS_OPS (COMMON users, CONTAINER=ALL, incl. SET CONTAINER), profile C##DBOPS_SVC
+  CDB without common users : DBOPS_PDB_MON / DBOPS_PDB_OPS, profile DBOPS_PDB_SVC
+  Non-CDB : DBOPS_DB_MON / DBOPS_DB_OPS, profile DBOPS_DB_SVC
+  Profile: passwords expire after 180 days (14-day grace), 10 failed logins lock for 1 hour (rotation = Phase C2).
+  Legacy accounts (C##DBOPS_RO/WR, DBOPS_RO/WR) on the shared profile are first moved to *_LEGACY (no expiry).
   Standby / not PRIMARY-READ WRITE: CANNOT create users -> registered-only, clear note, nothing attempted.
 
 Passwords are generated HERE, written to db_creds/<SID>.json (0600) on this server, and never printed,
@@ -24,6 +28,7 @@ import string
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _accounts  # noqa: E402
 import _cred  # noqa: E402
 import _orasys  # noqa: E402
 
@@ -97,61 +102,89 @@ def parse_results(out):
     return res
 
 
-def main():
+def _now():
+    import datetime
+    return datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def provision(sid, with_write=True, save=True, keep_connect_string=None):
+    """Create / reuse the DBOps accounts for one database. Returns (rc, result, new_cred).
+    save=False: the caller (migrate_db_accounts) verifies a login before it stores the credential itself."""
     steps = []
     result = {"ok": False, "managed": False, "steps": steps}
-    emit = lambda: (sys.stdout.write(json.dumps(result) + "\n"), None)
-
-    sid = arg("--dbsid")
-    with_write = (arg("--with_write", "true") or "true").lower() != "false"
     try:
         env, src = _orasys.load_env(sid)
         facts = _orasys.read_facts(env, sid)
     except ValueError as e:
         steps.append({"name": "connect", "status": "error", "detail": str(e)})
-        emit()
-        return 3
+        return 3, result, None
     except Exception as e:
         steps.append({"name": "connect", "status": "error", "detail": "sysdba connect failed: " + (str(e).splitlines() or [""])[0]})
-        emit()
-        return 3
+        return 3, result, None
     cdb = facts["cdb"]
     if cdb:
         common_ok, probe_detail = common_objects_ok(env)
     else:
         common_ok, probe_detail = False, "non-CDB (local accounts)"
     use_common = cdb and common_ok                        # only common users when the CDB actually accepts them
+    mode = _accounts.mode_for(cdb, common_ok)
+    M = _accounts.MODES[mode]
     steps.append({"name": "connect", "status": "ok", "detail": "%s, %s, %s, %s (environment from %s)%s" % (
         facts["cdb_mode"], facts["role"], facts["open_mode"], facts["version"], src,
-        "" if common_ok else " — common objects rejected (%s): using local accounts" % probe_detail)})
+        "" if common_ok or not cdb else " — common objects rejected (%s): using local accounts" % probe_detail)})
     result.update({"cdb": cdb, "role": facts["role"], "open_mode": facts["open_mode"],
-                   "common_user_dict": common_ok, "probe": probe_detail})
+                   "common_user_dict": common_ok, "probe": probe_detail, "mode": mode})
 
     if facts["role_raw"] != "PRIMARY" or facts["open_mode"] != "READ WRITE":
         why = "%s / %s is read-only" % (facts["role"], facts["open_mode"])
         steps.append({"name": "read_user", "status": "skipped", "detail": why + " — cannot create users here; the account is created on the primary"})
         steps.append({"name": "write_user", "status": "skipped", "detail": why})
         result.update({"ok": True, "managed": False, "note": "standby/read-only: registered without provisioning"})
-        emit()
-        return 0
+        return 0, result, None
 
-    pre = "C##" if use_common else ""
-    ro, wr, prof = pre + "DBOPS_RO", pre + "DBOPS_WR", pre + "DBOPS_SVC"
+    ro, wr, prof = M["mon"], M["ops"], M["profile"]
+    lprof = M["legacy_profile"]
     ca = " CONTAINER=ALL" if use_common else ""
-    result.update({"ro_user": ro, "wr_user": wr if with_write else None})
+    result.update({"ro_user": ro, "wr_user": wr if with_write else None, "profile": prof})
 
-    # who exists already, and is it ours (profile marker)?
-    names = [ro] + ([wr] if with_write else [])
+    # who exists already (new AND legacy names), with which profile; do the profiles exist?
+    names = [ro, wr, M["legacy"]["mon"], M["legacy"]["ops"]]
     q = _orasys.PRELUDE + "".join("SELECT '@@E|%s|'||profile FROM dba_users WHERE username = '%s';\n" % (n, n) for n in names) + \
-        "SELECT '@@F|'||profile FROM dba_profiles WHERE profile = '%s' AND ROWNUM = 1;\nEXIT\n" % prof
+        "".join("SELECT '@@F|%s' FROM dba_profiles WHERE profile = '%s' AND ROWNUM = 1;\n" % (p, p) for p in (prof, lprof)) + "EXIT\n"
     out = _orasys.run_sqlplus(env, q, timeout=60)
     exists = {ln.split("|")[1]: ln.split("|")[2] for ln in out.splitlines() if ln.startswith("@@E|")}
-    have_profile = any(ln.startswith("@@F|") for ln in out.splitlines())
+    profiles = {ln.split("|")[1] for ln in out.splitlines() if ln.startswith("@@F|")}
     creds = _cred.load(sid) or {}
 
+    # 1) Legacy users still on the shared profile name (C##DBOPS_SVC) move to the *_LEGACY profile FIRST, with the same
+    #    unlimited limits they have today, so step 2 can never make a legacy password expire. Run on its own: if any of
+    #    it fails, nothing else runs.
+    pre = []
+    legacy_on_shared = [u for u in (M["legacy"]["mon"], M["legacy"]["ops"]) if exists.get(u) == prof]
+    if legacy_on_shared:
+        if lprof not in profiles:
+            pre.append(("legacy_profile", "CREATE PROFILE %s LIMIT %s%s" % (lprof, _accounts.LEGACY_LIMITS, ca)))
+        for u in legacy_on_shared:
+            pre.append(("legacy_move:%s" % u, "ALTER USER %s PROFILE %s%s" % (u, lprof, ca)))
+    if pre:
+        res = parse_results(_orasys.run_sqlplus(env, _orasys.PRELUDE + plsql_block(pre) + "EXIT\n", timeout=120))
+        got = {label: (st, msg) for label, st, msg in res}
+        bad = [(l, got.get(l, ("ERR", "no result"))[1]) for l, _ in pre if got.get(l, ("ERR",))[0] != "OK"]
+        if bad:
+            steps.append({"name": "profile", "status": "error", "detail": "could not move legacy accounts to %s first (%s) — nothing else was changed"
+                          % (lprof, "; ".join("%s: %s" % b for b in bad))})
+            return 4, result, None
+        steps.append({"name": "legacy_profile", "status": "ok", "detail": "%s moved to %s (unchanged limits: no expiry) before %s got the new limits"
+                      % (", ".join(legacy_on_shared), lprof, prof)})
+        for u in legacy_on_shared:
+            exists[u] = lprof
+
+    # 2) The profile for the new accounts: 180-day passwords, 10 failed logins.
     plan, stmts, new_cred, foreign, local_grants = {}, [], {"sid": sid}, [], []
-    if not have_profile:
-        stmts.append(("profile", "CREATE PROFILE %s LIMIT PASSWORD_LIFE_TIME UNLIMITED FAILED_LOGIN_ATTEMPTS UNLIMITED%s" % (prof, ca)))
+    if prof not in profiles:
+        stmts.append(("profile", "CREATE PROFILE %s LIMIT %s%s" % (prof, _accounts.PROFILE_LIMITS, ca)))
+    else:
+        stmts.append(("profile", "ALTER PROFILE %s LIMIT %s%s" % (prof, _accounts.PROFILE_LIMITS, ca)))
 
     def account(kind, user, views, extra_grants):
         slot = creds.get(kind) or {}
@@ -165,8 +198,8 @@ def main():
         else:
             pw = new_password()
             plan[kind] = "rotated" if user in exists else "created"
-            new_cred[kind] = {"user": user, "password": pw}
-            verb = ("ALTER USER %s IDENTIFIED BY \"%s\"" % (user, pw)) if user in exists else \
+            new_cred[kind] = {"user": user, "password": pw, "set_at": _now()}
+            verb = ("ALTER USER %s IDENTIFIED BY \"%s\"%s" % (user, pw, ca)) if user in exists else \
                    ("CREATE USER %s IDENTIFIED BY \"%s\" PROFILE %s%s" % (user, pw, prof, ca))
             stmts.append(("create_" + kind, verb))
         for g in ["CREATE SESSION"] + (["SET CONTAINER"] if use_common else []) + extra_grants:
@@ -191,9 +224,7 @@ def main():
                 applied += 1
             elif label.startswith("create_") or label == "profile":
                 steps.append({"name": "read_user" if label == "create_ro" else "write_user" if label == "create_wr" else "profile", "status": "error", "detail": msg})
-                result["steps"] = steps
-                emit()
-                return 4
+                return 4, result, None
             else:
                 failed.append("%s (%s)" % (label.split(":", 2)[-1], msg.split(":")[0]))
 
@@ -217,38 +248,49 @@ def main():
         if checked:
             steps.append({"name": "pdb_grants", "status": "ok", "detail": "verified in %d open PDB(s)%s" % (checked, "; re-granted locally in " + ", ".join(fixed) if fixed else " — common grants present everywhere")})
 
-    def say(kind, name, label):
+    def say(kind, name):
         user = ro if kind == "ro" else wr
         p = plan.get(kind)
         if p == "foreign":
             steps.append({"name": name, "status": "warn", "detail": "%s already exists and was not created by DBOps — left untouched. DBOps will use the per-server credential for this database instead." % user})
         else:
             steps.append({"name": name, "status": "ok", "detail": "%s %s%s" % (user, {"created": "created", "reused": "already provisioned (kept)", "rotated": "existed — password reset (no local credential found)"}[p],
-                                                                               ", common user in every container" if cdb else "")})
+                                                                               ", common user in every container" if use_common else "")})
     if cdb and not common_ok:
         steps.append({"name": "pdb_grants", "status": "warn",
-                      "detail": "CDB does not allow common users (common_user_data_dictionary=FALSE) — local RO/WR created in the root only. PDB telemetry needs per-PDB accounts; PDBs were not auto-provisioned."})
-    say("ro", "read_user", "read")
+                      "detail": "CDB does not allow common users (common_user_data_dictionary=FALSE) — local accounts created in the root only. PDB telemetry needs per-PDB accounts; PDBs were not auto-provisioned."})
+    say("ro", "read_user")
     if with_write:
-        say("wr", "write_user", "write")
+        say("wr", "write_user")
     else:
         steps.append({"name": "write_user", "status": "skipped", "detail": "monitoring-only database: no write account requested"})
     if failed:
         steps.append({"name": "grants", "status": "warn", "detail": "%d grant(s) not applied (view absent in this version?): %s" % (len(failed), ", ".join(failed[:6]))})
+    steps.append({"name": "profile", "status": "ok", "detail": "%s: passwords expire after 180 days (14-day grace), 10 failed logins lock for 1 hour" % prof})
 
+    cred_doc = None
     if "ro" in new_cred or "wr" in new_cred:
-        try:
-            _cred.save(sid, {"sid": sid, "ro": new_cred.get("ro"), "wr": new_cred.get("wr"), "connect_string": creds.get("connect_string")})
-            steps.append({"name": "credentials", "status": "ok", "detail": "stored on this server only (db_creds/%s.json, mode 600); never sent to the hub" % sid})
-        except Exception as e:
-            steps.append({"name": "credentials", "status": "error", "detail": "accounts exist but the local credential file could not be written: %s" % e})
-            emit()
-            return 4
+        cred_doc = {"sid": sid, "mode": mode, "profile": prof, "ro": new_cred.get("ro"), "wr": new_cred.get("wr"),
+                    "connect_string": keep_connect_string if keep_connect_string is not None else creds.get("connect_string")}
+        if save:
+            try:
+                _cred.save(sid, cred_doc)
+                steps.append({"name": "credentials", "status": "ok", "detail": "stored on this server only (db_creds/%s.json, mode 600); never sent to the hub" % sid})
+            except Exception as e:
+                steps.append({"name": "credentials", "status": "error", "detail": "accounts exist but the local credential file could not be written: %s" % e})
+                return 4, result, None
     result.update({"ok": True, "managed": any(v != "foreign" for v in plan.values()),     # true if DBOps owns at least one account (so removal knows to drop it)
-                    "grants_applied": applied, "grants_failed": len(failed), "ro_user": ro if plan.get("ro") != "foreign" else None,
-                   "wr_user": (wr if plan.get("wr") not in (None, "foreign") else None)})
-    emit()
-    return 0
+                   "grants_applied": applied, "grants_failed": len(failed), "ro_user": ro if plan.get("ro") != "foreign" else None,
+                   "wr_user": (wr if plan.get("wr") not in (None, "foreign") else None), "plan": plan})
+    return 0, result, cred_doc
+
+
+def main():
+    sid = arg("--dbsid")
+    with_write = (arg("--with_write", "true") or "true").lower() != "false"
+    rc, result, _ = provision(sid, with_write, save=True)
+    sys.stdout.write(json.dumps(result) + "\n")
+    return rc
 
 
 if __name__ == "__main__":

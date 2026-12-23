@@ -11,6 +11,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _accounts  # noqa: E402
 import _cred  # noqa: E402
 import _orasys  # noqa: E402
 from provision_database import plsql_block, parse_results  # noqa: E402
@@ -48,8 +49,9 @@ def main():
         return 0
     # DBOps created either common (C##) or local accounts depending on the CDB's common_user_data_dictionary.
     # Check BOTH spellings and drop whichever exists with the DBOps profile marker — fixed names, nothing from input.
-    profs = ["C##DBOPS_SVC", "DBOPS_SVC"]
-    candidates = ["C##DBOPS_RO", "DBOPS_RO", "C##DBOPS_WR", "DBOPS_WR"]
+    # 1.21.0: every DBOps name, new (MON/OPS) and legacy (RO/WR), and every DBOps profile — from _accounts.py.
+    profs = list(_accounts.OUR_PROFILES)
+    candidates = list(_accounts.ALL_USERS)
     q = _orasys.PRELUDE + "".join("SELECT '@@E|%s|'||profile FROM dba_users WHERE username = '%s';\n" % (n, n) for n in candidates) + "EXIT\n"
     exists = {ln.split("|")[1]: ln.split("|")[2] for ln in _orasys.run_sqlplus(env, q, timeout=60).splitlines() if ln.startswith("@@E|")}
     def is_ours(n):

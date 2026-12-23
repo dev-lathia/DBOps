@@ -29,8 +29,8 @@ def main():
     args = ap.parse_args()
 
     try:
-        with open(DB_CRED_FILE) as f:
-            cred = json.load(f)
+        import _secfile                                      # 1.21.0: owner + 0600 enforced
+        cred = _secfile.read_json(DB_CRED_FILE)
         user, pw = cred["user"], cred["password"]
         dsn = cred.get("connect_string", "localhost:1523/dbops")
     except Exception as e:

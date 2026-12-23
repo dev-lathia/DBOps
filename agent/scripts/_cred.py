@@ -5,10 +5,17 @@ db_creds/<SID>.json (dir 0700, files 0600, owned by oracle):
 Written by provision_database, removed by deprovision_database, read by the read_* scripts / kill_session /
 the agent's telemetry loop. When no per-database file exists everything falls back to the per-box
 db_credential.json / db_write_credential.json exactly as before.
+
+1.21.0: reads go through _secfile (owner + 0600/0700 enforced, looser modes tightened, unfixable ones refused =
+treated as missing, with the reason on stderr); writes are atomic (temp file + rename), so a rotation can never
+leave a half-written credential.
 """
-import json
 import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _secfile  # noqa: E402  (1.21.0: permission checks + atomic writes)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CREDS_DIR = os.environ.get("DBOPS_DB_CREDS_DIR", os.path.join(HERE, "..", "db_creds"))
@@ -26,8 +33,10 @@ def load(sid):
     if not p or not os.path.isfile(p):
         return None
     try:
-        with open(p) as f:
-            return json.load(f)
+        return _secfile.read_json(p)
+    except _secfile.Unsafe as e:
+        sys.stderr.write("credential refused: %s\n" % e)
+        return None
     except Exception:
         return None
 
@@ -41,10 +50,7 @@ def save(sid, data):
         os.chmod(CREDS_DIR, 0o700)
     except Exception:
         pass
-    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(data, f)
-    os.chmod(p, 0o600)
+    _secfile.write_atomic(p, data)
 
 
 def remove(sid):

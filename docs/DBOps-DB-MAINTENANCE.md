@@ -73,3 +73,19 @@ Used % is "of what the tablespace can grow to" (autoextend-aware), the same figu
 
 ## 5. Licence note
 No licensed option is used. With the Partitioning option, the `MET_*_RAW` tables could be interval-partitioned by day, and the purge would become a partition drop (see `DBOps-LICENSED-FEATURES-PROPOSAL.md` §3).
+
+## 6. Database accounts and credentials (since Batch 41, Phase C1)
+| Where | Monitoring | Actions | Profile |
+|---|---|---|---|
+| CDB, common users | `C##DBOPS_MON` | `C##DBOPS_OPS` | `C##DBOPS_SVC` |
+| CDB without common users | `DBOPS_PDB_MON` | `DBOPS_PDB_OPS` | `DBOPS_PDB_SVC` |
+| Non-CDB | `DBOPS_DB_MON` | `DBOPS_DB_OPS` | `DBOPS_DB_SVC` |
+
+- **The profile:**
+  - passwords expire after **180 days**, with a 14-day grace period;
+  - **10 failed logins** lock the account for 1 hour;
+  - a password can't be reused within 365 days.
+- **Rotation is due before day 150 (Phase C2).** Until C2 is applied, the hub alerts 14 days before an account in use expires.
+- **Legacy accounts** (`C##DBOPS_RO/WR`, `DBOPS_RO/WR`) keep working, with no expiry, on a `*_LEGACY` profile. Phase C2 retires them.
+- **Moving a database to the new names:** run `scripts/migrate_db_accounts.py --dbsid SID` on its server as `oracle`, adding `--dry_run true` first. It creates the new accounts, logs in with them, and only then switches `db_creds/<SID>.json`.
+- **Where the passwords are:** only on the database's own server (`db_creds/<SID>.json`). The file is mode 0600 in a 0700 folder, owned by `oracle`. The agent tightens looser permissions and refuses files owned by anyone else, or symlinks. The hub stores no passwords, only the account state (`REG_DB_CREDENTIAL_META`).
