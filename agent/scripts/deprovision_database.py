@@ -17,6 +17,10 @@ import _orasys  # noqa: E402
 from provision_database import plsql_block, parse_results  # noqa: E402
 
 
+# Batch 69: the "kill every session of this user" block, shared by the root and the per-PDB drop
+KILL_TMPL = "BEGIN FOR s IN (SELECT sid, serial# FROM v$session WHERE username = '%s') LOOP BEGIN EXECUTE IMMEDIATE 'ALTER SYSTEM KILL SESSION ''' || s.sid || ',' || s.serial# || ''' IMMEDIATE'; EXCEPTION WHEN OTHERS THEN NULL; END; END LOOP; END;"
+
+
 def arg(name):
     a = sys.argv[1:]
     return a[a.index(name) + 1] if name in a and a.index(name) + 1 < len(a) else None
@@ -63,7 +67,7 @@ def main():
         if not is_ours(n):
             foreign.append(n)
         else:
-            kill = "BEGIN FOR s IN (SELECT sid, serial# FROM v$session WHERE username = '%s') LOOP BEGIN EXECUTE IMMEDIATE 'ALTER SYSTEM KILL SESSION ''' || s.sid || ',' || s.serial# || ''' IMMEDIATE'; EXCEPTION WHEN OTHERS THEN NULL; END; END LOOP; END;" % n
+            kill = KILL_TMPL % n
             stmts.append(("kill:" + n, kill))
             # common (C##) users: plain DROP USER ... CASCADE removes them from all containers; no CONTAINER=ALL clause (invalid after CASCADE)
             stmts.append(("drop:" + n, "DROP USER %s CASCADE" % n))
@@ -78,6 +82,42 @@ def main():
         # the profile(s) go away once nothing uses them (errors ignored: other users may share it)
         for pf in profs:
             _orasys.run_sqlplus(env, _orasys.PRELUDE + plsql_block([("profile", "DROP PROFILE %s" % pf)]) + "EXIT\n", timeout=60)
+    # Batch 69 (agent 1.28.0): a CDB that refuses common users has its DBOps accounts INSIDE each PDB (provision_local_pdbs).
+    # Drop them there too — only users carrying a DBOps profile, in PDBs that are open READ WRITE.
+    if facts.get("cdb"):
+        import re as _re
+        local_names = sorted({_accounts.MODES["local"]["mon"], _accounts.MODES["local"]["ops"],
+                              _accounts.MODES["local"]["legacy"]["mon"], _accounts.MODES["local"]["legacy"]["ops"]})
+        pq = _orasys.PRELUDE + "SELECT '@@Q|'||name FROM v$pdbs WHERE name <> 'PDB$SEED' AND open_mode = 'READ WRITE' ORDER BY con_id;\nEXIT\n"
+        pdbs = [ln[4:].strip() for ln in _orasys.run_sqlplus(env, pq, timeout=60).splitlines() if ln.startswith("@@Q|")]
+        pdbs = [x for x in pdbs if _re.fullmatch(r"[A-Za-z][A-Za-z0-9_$#]{0,127}", x)]
+        for pdb in pdbs:
+            sw = _orasys.PRELUDE + "ALTER SESSION SET CONTAINER = %s;\n" % pdb
+            q2 = sw + "".join("SELECT '@@E|%s|'||profile FROM dba_users WHERE username = '%s';\n" % (n, n) for n in local_names) + "EXIT\n"
+            ex = {ln.split("|")[1]: ln.split("|")[2] for ln in _orasys.run_sqlplus(env, q2, timeout=60).splitlines() if ln.startswith("@@E|")}
+            st2 = []
+            for n in local_names:
+                if n not in ex:
+                    continue
+                if ex[n] not in profs:
+                    foreign.append("%s in %s" % (n, pdb))
+                    continue
+                st2.append(("kill:" + n, KILL_TMPL % n))
+                st2.append(("drop:" + n, "DROP USER %s CASCADE" % n))
+            if not st2:
+                continue
+            res2 = {l: (st, m) for l, st, m in parse_results(_orasys.run_sqlplus(env, sw + plsql_block(st2) + "EXIT\n", timeout=240))}
+            for l, _sql in st2:
+                if not l.startswith("drop:"):
+                    continue
+                if res2.get(l, ("ERR",))[0] == "OK":
+                    dropped.append("%s in %s" % (l[5:], pdb))
+                else:
+                    steps.append({"name": "drop_users", "status": "error", "detail": "%s in %s: %s" % (l[5:], pdb, res2.get(l, ("ERR", "no result"))[1])})
+                    emit()
+                    return 4
+            for pf in profs:
+                _orasys.run_sqlplus(env, sw + plsql_block([("profile", "DROP PROFILE %s" % pf)]) + "EXIT\n", timeout=60)
     detail = []
     if dropped:
         detail.append("dropped " + ", ".join(dropped))

@@ -107,6 +107,109 @@ def _now():
     return datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Batch 69 (agent 1.28.0): a CDB that REFUSES common users. Oracle allows no local user in the CDB root, so the local
+# accounts (DBOPS_PDB_MON / DBOPS_PDB_OPS, profile DBOPS_PDB_SVC) are created INSIDE EACH OPEN READ WRITE PDB, with the
+# SAME password in every PDB: the agent's one credential then logs in to each PDB's own service directly (_dbread).
+# The root keeps no DBOps account (its instance-level views are read by the agent's local SYSDBA reads).
+# A PDB opened or created later gets its accounts the next time Provision runs (the same password is reused).
+# ---------------------------------------------------------------------------------------------------------------------
+_IDENT = re.compile(r"[A-Za-z][A-Za-z0-9_$#]{0,127}")
+
+
+def _pdbs_by_mode(env):
+    q = _orasys.PRELUDE + "SELECT '@@Q|'||name||'|'||open_mode FROM v$pdbs WHERE name <> 'PDB$SEED' ORDER BY con_id;\nEXIT\n"
+    rw, other = [], []
+    for ln in _orasys.run_sqlplus(env, q, timeout=60).splitlines():
+        if not ln.startswith("@@Q|"):
+            continue
+        parts = ln[4:].split("|", 1)
+        name, mode = parts[0].strip(), (parts[1].strip() if len(parts) > 1 else "")
+        if not _IDENT.fullmatch(name):
+            continue
+        (rw if mode == "READ WRITE" else other).append(name)
+    return rw, other
+
+
+def provision_local_pdbs(sid, env, M, with_write, creds, steps, result, save=True, keep_connect_string=None):
+    ro, wr, prof = M["mon"], M["ops"], M["profile"]
+    rw, other = _pdbs_by_mode(env)
+    if not rw:
+        steps.append({"name": "pdb_accounts", "status": "error",
+                      "detail": "this CDB refuses common users, so DBOps accounts must live in the PDBs, but no PDB is open READ WRITE%s"
+                      % ((" (not read-write: " + ", ".join(other) + ")") if other else "")})
+        return 4, result, None
+    kinds = [("ro", ro, RO_VIEWS, [])] + ([("wr", wr, WR_VIEWS, ["ALTER SYSTEM"])] if with_write else [])
+    new_cred, plan = {}, {}
+    for kind, user, _v, _e in kinds:                    # one password per account, the same in every PDB
+        slot = creds.get(kind) or {}
+        if creds.get("mode") == "local" and slot.get("user") == user and slot.get("password"):
+            new_cred[kind], plan[kind] = slot, "reused"
+        else:
+            new_cred[kind], plan[kind] = {"user": user, "password": new_password(), "set_at": _now()}, "created"
+    done, broken, foreign, applied, failed = [], [], [], 0, []
+    for pdb in rw:
+        q = _orasys.PRELUDE + "ALTER SESSION SET CONTAINER = %s;\n" % pdb + \
+            "".join("SELECT '@@E|%s|'||profile FROM dba_users WHERE username = '%s';\n" % (u, u) for _k, u, _v, _e in kinds) + \
+            "SELECT '@@F|%s' FROM dba_profiles WHERE profile = '%s' AND ROWNUM = 1;\nEXIT\n" % (prof, prof)
+        out = _orasys.run_sqlplus(env, q, timeout=60)
+        exists = {ln.split("|")[1]: ln.split("|")[2] for ln in out.splitlines() if ln.startswith("@@E|")}
+        has_prof = any(ln.startswith("@@F|") for ln in out.splitlines())
+        stmts = [("profile", ("ALTER PROFILE %s LIMIT %s" if has_prof else "CREATE PROFILE %s LIMIT %s") % (prof, _accounts.PROFILE_LIMITS))]
+        for kind, user, views, extra in kinds:
+            if user in exists and exists[user] != prof:
+                foreign.append("%s in %s" % (user, pdb))   # someone else's same-named user: never touched
+                continue
+            pw = new_cred[kind]["password"]
+            stmts.append(("create_" + kind, ("ALTER USER %s IDENTIFIED BY \"%s\" ACCOUNT UNLOCK" % (user, pw)) if user in exists
+                          else ("CREATE USER %s IDENTIFIED BY \"%s\" PROFILE %s" % (user, pw, prof))))
+            for g in ["CREATE SESSION"] + extra:
+                stmts.append(("grant:%s:%s" % (kind, g), "GRANT %s TO %s" % (g, user)))
+            for v in views:
+                stmts.append(("grant:%s:%s" % (kind, v), "GRANT SELECT ON SYS.%s TO %s" % (v, user)))
+        res = parse_results(_orasys.run_sqlplus(env, _orasys.PRELUDE + "ALTER SESSION SET CONTAINER = %s;\n" % pdb + plsql_block(stmts) + "EXIT\n", timeout=240))
+        got = {label: (st, msg) for label, st, msg in res}
+        hard = [(l, got.get(l, ("ERR", "no result"))[1]) for l, _ in stmts
+                if (l == "profile" or l.startswith("create_")) and got.get(l, ("ERR",))[0] != "OK"]
+        if hard:
+            broken.append("%s (%s)" % (pdb, "; ".join("%s: %s" % h for h in hard)[:200]))
+            continue
+        for l, _ in stmts:
+            if got.get(l, ("ERR",))[0] == "OK":
+                applied += 1
+            elif l.startswith("grant:"):
+                failed.append("%s/%s" % (pdb, l.split(":", 2)[-1]))
+        done.append(pdb)
+    if not done:
+        steps.append({"name": "pdb_accounts", "status": "error", "detail": "no PDB could get the DBOps accounts: " + "; ".join(broken)})
+        return 4, result, None
+    detail = "%s%s created/updated in %d PDB(s): %s" % (ro, (" and " + wr) if with_write else "", len(done), ", ".join(done))
+    if other:
+        detail += "; not open read-write (run Provision again once open): " + ", ".join(other)
+    if broken:
+        detail += "; FAILED in: " + "; ".join(broken)
+    steps.append({"name": "pdb_accounts", "status": "warn" if (broken or other) else "ok", "detail": detail})
+    steps.append({"name": "root", "status": "warn", "detail": "this CDB refuses common users, so the CDB root has no DBOps account (Oracle allows no "
+                  "local user in the root); its instance-level views are read by the agent's local SYSDBA reads"})
+    if foreign:
+        steps.append({"name": "foreign", "status": "warn", "detail": "left untouched (not created by DBOps): " + ", ".join(foreign)})
+    if failed:
+        steps.append({"name": "grants", "status": "warn", "detail": "%d grant(s) not applied (view absent in this version?): %s" % (len(failed), ", ".join(failed[:6]))})
+    steps.append({"name": "profile", "status": "ok", "detail": "%s in each PDB: passwords expire after 180 days (14-day grace), 10 failed logins lock for 1 hour" % prof})
+    cred_doc = {"sid": sid, "mode": "local", "profile": prof, "ro": new_cred.get("ro"), "wr": new_cred.get("wr"), "pdbs": done,
+                "connect_string": keep_connect_string if keep_connect_string is not None else creds.get("connect_string")}
+    if save:
+        try:
+            _cred.save(sid, cred_doc)
+            steps.append({"name": "credentials", "status": "ok", "detail": "stored on this server only (db_creds/%s.json, mode 600); never sent to the hub" % sid})
+        except Exception as e:
+            steps.append({"name": "credentials", "status": "error", "detail": "accounts exist but the local credential file could not be written: %s" % e})
+            return 4, result, None
+    result.update({"ok": True, "managed": True, "grants_applied": applied, "grants_failed": len(failed), "ro_user": ro,
+                   "wr_user": wr if with_write else None, "plan": plan, "pdbs": done})
+    return 0, result, cred_doc
+
+
 def provision(sid, with_write=True, save=True, keep_connect_string=None):
     """Create / reuse the DBOps accounts for one database. Returns (rc, result, new_cred).
     save=False: the caller (migrate_db_accounts) verifies a login before it stores the credential itself."""
@@ -146,6 +249,8 @@ def provision(sid, with_write=True, save=True, keep_connect_string=None):
     lprof = M["legacy_profile"]
     ca = " CONTAINER=ALL" if use_common else ""
     result.update({"ro_user": ro, "wr_user": wr if with_write else None, "profile": prof})
+    if cdb and not common_ok:                             # Batch 69: local accounts go into each PDB, never the root
+        return provision_local_pdbs(sid, env, M, with_write, _cred.load(sid) or {}, steps, result, save, keep_connect_string)
 
     # who exists already (new AND legacy names), with which profile; do the profiles exist?
     names = [ro, wr, M["legacy"]["mon"], M["legacy"]["ops"]]
@@ -256,9 +361,6 @@ def provision(sid, with_write=True, save=True, keep_connect_string=None):
         else:
             steps.append({"name": name, "status": "ok", "detail": "%s %s%s" % (user, {"created": "created", "reused": "already provisioned (kept)", "rotated": "existed — password reset (no local credential found)"}[p],
                                                                                ", common user in every container" if use_common else "")})
-    if cdb and not common_ok:
-        steps.append({"name": "pdb_grants", "status": "warn",
-                      "detail": "CDB does not allow common users (common_user_data_dictionary=FALSE) — local accounts created in the root only. PDB telemetry needs per-PDB accounts; PDBs were not auto-provisioned."})
     say("ro", "read_user")
     if with_write:
         say("wr", "write_user")
