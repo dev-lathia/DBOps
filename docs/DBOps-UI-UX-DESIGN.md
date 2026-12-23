@@ -1,0 +1,244 @@
+# DBOps — UI/UX Design Language: **Quiet Signal**
+
+> The single reference for how DBOps looks, moves, and speaks. Every new view, batch, or patch should follow it.
+> First implemented in **Batch 34**, which covers the foundation, the shell, the sidebar, the Overview and the login page. Views not yet restyled pick up the tokens automatically; see §12 for the rest of the roadmap.
+> Owner: product/UI. Version 1.0, 21-11-2026. The logo is **temporary** until the final brand files arrive (§10).
+
+---
+
+## 1. The idea in one line
+**A database console that is quiet when everything is healthy and impossible to miss when something isn't.**
+
+An operator's attention is the scarcest resource in the room. Most dashboards spend it on decoration: gradients on every card, colour on every label, and charts that only look like data. DBOps does the opposite. The interface is calm graphite (or paper in the light theme). Colour is a **budget**, spent only on things that need a human: a failing database, a filling tablespace, a stale backup. The one exception is the brand accent, *Signal Lime*, which marks **you**: where you are, what you selected, and what you can act on.
+
+### Why this replaces the Batch 32/33 look
+Batches 32 and 33 added tinted environment boxes, indigo CDB containers, six differently coloured KPI cards and decorative waves. Each piece was nice on its own, but together they competed:
+- green meant both "PRODUCTION" and "healthy";
+- amber meant both "R&D" and "warning";
+- cyan meant both "TESTING" and "selected".
+
+The eye can't tell structure from status. Quiet Signal keeps the *ideas* from those batches (the environment → server → CDB → PDB hierarchy, an environment filter, a richer Overview) and expresses them through **type, spacing, rails and one accent** instead of colour fills.
+
+---
+
+## 2. Principles
+1. **Status owns colour.** Teal (healthy), amber (warning), rose (critical) and blue (info) are only ever used for state. Nothing structural uses them.
+2. **Lime is "you".** Selection, focus, primary actions, live/auto-refresh, and the brand. Never status.
+3. **Healthy is quiet.** A healthy item is a small, low-saturation teal dot with no animation. A problem is saturated, pulses gently, and floats to the top.
+4. **Structure from rails, not boxes.** Hierarchy comes from indentation guides (1 px rails), type weight and spacing. Avoid nested tinted containers.
+5. **Data is the hero.** Numbers, names and times are monospace with tabular figures. Labels are small, quiet sans-serif.
+6. **Never fake data.** No decorative chart lines, no invented trends. A mini-visual must be computed from real numbers (e.g. "online vs down" as a split bar). Deltas say what they compare to.
+7. **Honest unknowns.** "No data" is a hollow ring and grey text, never green. "Pending grants" is calm blue, never red.
+8. **Fast to use.** Keyboard first (⌘K / Ctrl+K everywhere). Every page is at most two clicks from any other. Skeletons instead of spinners, and no layout shift.
+9. **Motion explains.** Animate only to show where something came from or that something changed, in 120–240 ms. Respect reduced motion.
+10. **One file, one system.** Every colour comes from the theme tokens (`c.*`). Hard-coded hex values are allowed only for identity hues (environments, logo) and live in one place.
+
+---
+
+## 3. Colour
+
+### 3.1 Theme tokens (the `palettes` object, `c.*`)
+| Token | Role | Dark "Graphite" | Light "Paper" |
+|---|---|---|---|
+| `void` | app background | `#0B0D10` | `#F4F5F2` |
+| `surface` | cards, sidebar, header | `#121519` | `#FFFFFF` |
+| `raised` | hover, selected rows, inputs | `#1A1E24` | `#EDEFEA` |
+| `hairline` | borders, dividers, rails | `#252A31` | `#DFE2DB` |
+| `textPrimary` | content | `#ECEFF2` | `#15181B` |
+| `textSecondary` | supporting text | `#9BA3AE` | `#535C66` |
+| `textTertiary` | labels, meta, placeholders | `#646D78` | `#8A929B` |
+| `signal` | **Signal Lime**: selection, focus, primary action, brand | `#B8F24A` | `#4C8A0E` |
+| `onSignal` | text/icon on a lime fill | `#0B0D10` | `#FFFFFF` |
+| `ok` | healthy (teal) | `#2DD4BF` | `#0E9384` |
+| `onOk` | text on a teal fill | `#04211C` | `#FFFFFF` |
+| `warn` | warning (amber) | `#F5B53D` | `#B7700A` |
+| `crit` | critical (rose) | `#FF5C6C` | `#D93445` |
+| `info` | informational / pending grants | `#6AA8FF` | `#2F6FDB` |
+
+Rules:
+- **Primary button** = `signal` background + `onSignal` text. Never white text on lime.
+- **Tints** come from `hexToRgba(token, α)`: 0.08–0.12 for backgrounds and 0.3–0.45 for borders of status chips. Tokens must stay 6-digit hex.
+- **Light theme:** cards get a soft shadow (`0 1px 2px rgba(20,24,20,.06), 0 1px 1px rgba(20,24,20,.04)`) because hairlines alone are too faint on paper. The dark theme uses hairlines only.
+
+### 3.2 Identity hues (not status, not interactive)
+Environments are *identity*, so they use hues the status palette never uses. They appear only as a **6 px dot, a 2 px rail, or a dot plus label chip on a neutral background**. They are never a filled container.
+
+| Env | Label | Dark | Light |
+|---|---|---|---|
+| PROD | PRODUCTION | `#B794F6` violet | `#7C3AED` |
+| TEST | TESTING | `#7CC4FA` sky | `#0369A1` |
+| DEV | DEVELOPMENT | `#F28FC6` orchid | `#BE185D` |
+| RND | R&D | `#CDB892` sand | `#7C6A48` |
+| other | UNASSIGNED | `#94A3B8` slate | `#64748B` |
+
+### 3.3 Colour budget per screen
+At rest, a healthy screen shows only neutrals, lime (one selected item and the primary button) and small teal dots. If more colour is visible, something is wrong, and it is the problem that should be colourful.
+
+---
+
+## 4. Typography
+- **UI:** *Geist* (400/500/600), with Inter then system-ui as fallbacks. **Data:** *Geist Mono* (400/500), with JetBrains Mono as fallback. Both load from Google Fonts. If the network blocks them, the fallbacks look nearly identical.
+- **Tabular figures** (`font-variant-numeric: tabular-nums`) on all `.mono`, so numbers don't jitter when they refresh.
+
+| Use | Size / weight | Notes |
+|---|---|---|
+| Page title | 18 / 600, −0.01em | in the header |
+| Hero statement | 22 / 600 | Overview status line |
+| KPI value | 28 / 500 mono | count-up animation |
+| Card title | 13 / 600 | |
+| Body / table | 13–14 / 400 | |
+| Label / table header | 11 / 500, uppercase, +0.06em | `textTertiary` |
+| Meta / chip | 11–12 | **minimum 11 px.** Legacy `text-[10px]` is bumped to 11 px and `text-[11px]` to 12 px globally. |
+
+The text-size preference (Small / Default / Large) scales the whole app through the root font size.
+
+---
+
+## 5. Space, shape, depth
+- **Spacing scale:** 4 · 8 · 12 · 16 · 20 · 24 · 32. Card padding is 16–20. Page gutter is 24.
+- **Radius:** controls 8 · cards 12 · modals and palette 16 · chips 6 · pills 999.
+- **Depth (back → front):** `void` → `surface` (cards) → `raised` (hover/selected) → overlays (modal, palette, toasts: `surface` + shadow `0 24px 48px -12px rgba(0,0,0,.45)` + a 1 px hairline).
+- **Backdrop:** overlays dim the page (`rgba(5,7,9,.55)`) and blur it 4 px.
+
+---
+
+## 6. Motion
+| Token | Value | Use |
+|---|---|---|
+| `--ease-out` | `cubic-bezier(.2,.8,.2,1)` | almost everything |
+| `--dur-1` | 120 ms | hover, press, colour |
+| `--dur-2` | 180 ms | expand/collapse, chevrons, tabs |
+| `--dur-3` | 240 ms | page enter, modal, palette |
+
+The motion catalogue:
+- **Page enter:** content fades in and rises 4 px when the page changes.
+- **Collapse:** sidebar sections animate height using the grid-rows trick (`0fr` → `1fr`), and chevrons rotate.
+- **Count-up:** KPI numbers count up from their last value (400 ms), only when the value changes.
+- **Overlays:** modals and the palette scale from 0.98 and fade in. Toasts slide in from the right with a draining timer bar.
+- **Status:** a critical or warning dot gets a soft pulse ring. A healthy dot never animates.
+- **Theme switch:** colours cross-fade over 200 ms.
+- **Live:** the "Live" indicator breathes (opacity 0.5 ↔ 1, 2 s) while auto-refresh is on.
+
+**Reduced motion:** both `prefers-reduced-motion` and the in-app "Reduce motion" toggle turn every animation and transition off. Nothing depends on animation to be understood.
+
+---
+
+## 7. Layout & the shell
+```
+┌─────────────┬──────────────────────────────────────────────────────────────┐
+│  SIDEBAR    │  HEADER  breadcrumb / title · Live 12s · [⌘K search] · ↻ · 🔔 · ◐ · avatar │
+│  logo       ├──────────────────────────────────────────────────────────────┤
+│  filter  /  │  FLEET STRIP ▮▮▮▮▮▮▮▮▮  (one segment per DB, health-coloured)  │
+│  Overview   ├──────────────────────────────────────────────────────────────┤
+│  Servers    │                                                              │
+│  ─ PROD ●   │   PAGE (enters with a fade-rise)                             │
+│    server   │                                                              │
+│    │ CDB    │                                                              │
+│    │ │ PDB  │                                                              │
+│  ─ TEST     │                                                              │
+│  …          │                                                              │
+│  footer nav │                                                              │
+└─────────────┴──────────────────────────────────────────────────────────────┘
+```
+
+### 7.1 Header
+- **Breadcrumb** (clickable ancestors) above the **page title**.
+- **Live chip:** a lime breathing dot with "Live · refreshed 12s ago" when auto-refresh is on, or "Paused" (grey) when it's off. Clicking it opens the interval menu.
+- **Search button:** "Search or jump to…" with ⌘K / Ctrl+K. It opens the **command palette** (§8.1).
+- Refresh, notifications, theme toggle (sun/moon with a rotate-fade), and the avatar (profile).
+
+### 7.2 Fleet strip *(signature element)*
+A 4 px bar under the header with **one segment per database**, coloured by health (healthy is dim teal, warning amber, critical rose, unknown grey). It is visible on every page.
+- On hover it grows to 10 px and shows the DB name and state. Clicking a segment opens that database.
+- It works like a hospital monitor's heartbeat line: you notice a red segment from the corner of your eye, from any page. When everything is healthy it is almost invisible.
+
+### 7.3 Sidebar
+- **Top:** the logo mark and wordmark; the collapse control (`[`); the filter field (`/` focuses it).
+- **Primary:** Overview, All servers.
+- **Infrastructure tree** (data from Batch 32's `buildInfra`):
+  - **Environment** is a *section header*, not a box. It shows a 6 px identity dot, the label (11 px uppercase, tracked), and a health summary on the right: "✓ 3" in quiet teal, or rose/amber counts of servers that need attention. A 2 px identity-coloured rail runs down the left of the section.
+  - **Server** is a row: icon, hostname, issue count, status dot.
+  - **CDB** is a row with a chevron. Its **PDBs hang off a 1 px rail** and are indented. While expanded, the CDB and its PDBs share a faint `raised` group background, so they read as one unit without a coloured box.
+  - **Non-CDB / ATP DB** is a row directly under its server. ATP carries a small "ATP" tag.
+  - **Utility rows** (Cron jobs / Bucket) are smaller tertiary text.
+  - **Selected** = `raised` background, primary text, and a **2 px lime indicator** on the left edge. It's the same for every level, so "where am I" is always one consistent mark.
+- **Footer:** Capacity, Alerts (badge), Audit log, Admin (expands).
+- Expand/collapse is animated and remembered. Search keeps the hierarchy. Width is resizable (232–480 px). A collapsed icon rail is available.
+
+---
+
+## 8. Interaction patterns
+
+### 8.1 Command palette (⌘K / Ctrl+K)
+A centred overlay (640 px) for jumping anywhere and doing common things without the mouse.
+- **Sections:** Pages · Servers · Databases & PDBs (with environment and health) · Actions (toggle theme, collapse sidebar, refresh now, sign out).
+- Fuzzy-ish matching on name, host and environment. **↑ ↓** moves, **Enter** opens, **Esc** closes. Results show a kind icon and a right-aligned hint.
+
+### 8.2 Keyboard
+| Key | Does |
+|---|---|
+| ⌘K / Ctrl+K | command palette |
+| `/` | focus the sidebar filter |
+| `[` | collapse / expand the sidebar |
+| Esc | close overlay / clear filter |
+
+Shortcuts are ignored while typing in an input.
+
+### 8.3 Tables
+- Header labels are uppercase 11 px tertiary. Every column sorts (click) and filters (funnel). A `#` column is included.
+- Row hover uses `raised`; a clickable row has a pointer cursor and opens its object.
+- Status lives in a **chip** (soft tint + 1 px tinted border + label) or a **dot**, never in coloured text alone.
+- Empty means a calm message that says *why* it's empty.
+
+### 8.4 Chips
+| Chip | Look |
+|---|---|
+| Severity | soft rose or amber fill, tinted border, uppercase label (CRITICAL / WARNING) |
+| State (OPEN, MOUNTED, DOWN…) | same recipe, coloured by health |
+| Environment | neutral `raised` fill + identity dot + label. Never a coloured fill. |
+| Count/badge | pill, mono |
+
+### 8.5 Feedback
+- **Toasts:** top right, with a draining timer bar that pauses on hover. Kinds: Done (teal), Error (rose), Notice (lime).
+- **Inline errors:** a soft rose strip with a plain-language message, and the raw error underneath in mono tertiary.
+- **Loading:** skeletons in the shape of the content. A spinner appears only on the button that started the action.
+
+---
+
+## 9. Voice & tone
+- **Plain and specific:** "LEGACY11 is down — not responding since 09:14", not "Error state detected".
+- **Say what happens next:** "This view fills in by itself once EXECUTE on DBMS_CLOUD is granted."
+- **Calm, never alarming in wording.** Colour carries urgency, so words stay factual.
+- **Sentence case** everywhere, except section labels and chips, which are uppercase.
+- **Dates:** `DD-MM-YYYY HH:MI:SS AM`, shown through the shared `fmt*` helpers. Relative times ("12s ago") appear only next to an absolute time or in Live.
+- **Identity:** a database is always written `NAME (host)`.
+
+---
+
+## 10. Brand (temporary)
+- **Mark:** the ideation logo is a lime → green "D" whose right side is an arrow/play chevron, with three "server" stripes on the left. It is drawn as an inline SVG component (`LogoMark`) plus `web/public/favicon.svg`.
+- **Wordmark:** "DBOPS", Geist 600, tracked +0.08em, with the **O drawn as a power symbol** (a nod to the ideation file).
+- **Replacement plan:** when the final logo files arrive, swap `LogoMark`'s SVG and `favicon.svg`. Nothing else references the artwork.
+- **Login page:** the brand moment. A graphite canvas with two soft diagonal lime light-streaks (echoing the ideation artwork), the mark, the tagline *"Every database. One quiet console."*, and a single focused form. The seed password is no longer printed on the login screen; that was a security leak.
+
+---
+
+## 11. Accessibility
+- Text contrast is at least 4.5:1 (body) and 3:1 (large text and icons) in both themes. Lime is used as text only where it passes (`#4C8A0E` on paper, `#B8F24A` on graphite).
+- **Never colour alone:** status always pairs colour with a label, icon or shape (a hollow ring for unknown).
+- A visible lime focus ring (2 px, offset 2) on every interactive element. Keyboard reaches everything.
+- Hit targets are at least 28 px tall in dense lists and 36 px for primary actions.
+- Reduced motion is honoured (§6).
+
+---
+
+## 12. Roadmap
+| Phase | Scope | Status |
+|---|---|---|
+| **1. Foundation + shell (Batch 34)** | tokens (dark/light/**system**), fonts, global CSS (focus, scrollbars, selection, motion, min type size), shared components (card, KPI, table header, chips, modal, toast, tabs, toggle), header (Live chip, ⌘K, fleet strip), command palette, keyboard shortcuts, sidebar restyle, Overview (hero status line, 4 real-data KPI cards, attention table, inventory), login, logo + favicon | **this batch** |
+| 2. Database page | Health tab hero (state, role, uptime, version as a single summary row); tab bar as an underline segmented control with an overflow menu; per-tab empty/pending states unified | next |
+| 3. Data views | Tablespaces/Sessions/Objects/Backups: consistent toolbars (search · filters · export), sticky headers, row detail drawers instead of inline cards where the content is long | later |
+| 4. Admin & settings | forms on a single 2-column pattern, inline validation, destructive actions with typed confirmation (pattern already used by kill session) | later |
+| 5. Alert lifecycle UI (with F-1) | acknowledge, recovered chips that fade, timeline | with F-1 |
+
+**Definition of done for any new UI:** it uses only `c.*` tokens; status uses a chip or dot (§8.4); it has keyboard access and a focus ring; it has an empty state that explains itself; it works in light and dark; it passes reduced motion.

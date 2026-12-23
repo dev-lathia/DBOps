@@ -4,39 +4,96 @@ import {
   Bell, ShieldCheck, Settings, ChevronRight, ChevronDown, ChevronLeft, Search, RefreshCw,
   Sun, Moon, XCircle, Plus, TrendingUp, TrendingDown, Minus, LogOut, Clock, Trash2,
   X, Copy, Share2, List, Maximize2, CheckCircle2, AlertTriangle, MinusCircle, Loader2, Circle,
- CloudUpload, Cloud, ArrowUp, ArrowDown, Filter, Power, PowerOff, FileText, Download, BellRing, Info, Calendar,} from 'lucide-react';
+ CloudUpload, Cloud, ArrowUp, CornerDownLeft, Sparkles, ArrowDown, Filter, Power, PowerOff, FileText, Download, BellRing, Info, Calendar,} from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { LogoMark, Wordmark } from './brand.jsx';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LineChart, Line, ReferenceLine, ReferenceArea, ComposedChart, Area, Legend } from 'recharts';
 
+// Quiet Signal design tokens (references/DBOps-UI-UX-DESIGN.md §3). Every colour in the app comes from here.
+// signal = Signal Lime (you / selection / primary action / brand) — never status. ok/warn/crit/info = status only.
 const palettes = {
-  dark: { void: '#0B0E13', surface: '#12161D', raised: '#171C24', hairline: '#232833', textPrimary: '#E8EAEE', textSecondary: '#8992A3', textTertiary: '#5B6472', ok: '#34D399', warn: '#F5A524', crit: '#F1515F', signal: '#5B8CFF' },
-  light: { void: '#F6F7F9', surface: '#FFFFFF', raised: '#F0F2F5', hairline: '#E3E6EB', textPrimary: '#181C23', textSecondary: '#5B6472', textTertiary: '#8992A3', ok: '#0E9F6E', warn: '#C0740A', crit: '#D5394A', signal: '#3D63DD' },
+  dark: { void: '#0B0D10', surface: '#121519', raised: '#1A1E24', hairline: '#252A31', textPrimary: '#ECEFF2', textSecondary: '#9BA3AE', textTertiary: '#646D78',
+    ok: '#2DD4BF', warn: '#F5B53D', crit: '#FF5C6C', info: '#6AA8FF', signal: '#B8F24A', onSignal: '#0B0D10', onOk: '#04211C',
+    shadow: 'none', shadowPop: '0 24px 48px -12px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.03)', shadowHover: '0 10px 24px -12px rgba(0,0,0,0.6)', mode: 'dark' },
+  light: { void: '#F4F5F2', surface: '#FFFFFF', raised: '#EDEFEA', hairline: '#DFE2DB', textPrimary: '#15181B', textSecondary: '#535C66', textTertiary: '#8A929B',
+    ok: '#0E9384', warn: '#B7700A', crit: '#D93445', info: '#2F6FDB', signal: '#4C8A0E', onSignal: '#FFFFFF', onOk: '#FFFFFF',
+    shadow: '0 1px 2px rgba(20,24,20,0.06), 0 1px 1px rgba(20,24,20,0.04)', shadowPop: '0 24px 48px -12px rgba(20,24,20,0.22), 0 0 0 1px rgba(20,24,20,0.04)', shadowHover: '0 10px 24px -12px rgba(20,24,20,0.25)', mode: 'light' },
 };
+// identity hues (environments) — never status, never a filled container (design doc §3.2)
+const ENV_HUE = {
+  dark: { PROD: '#B794F6', TEST: '#7CC4FA', DEV: '#F28FC6', RND: '#CDB892', OTHER: '#94A3B8' },
+  light: { PROD: '#7C3AED', TEST: '#0369A1', DEV: '#BE185D', RND: '#7C6A48', OTHER: '#64748B' },
+};
+const envHue = (c, e) => { const t = ENV_HUE[c.mode === 'light' ? 'light' : 'dark']; return t[String(e || '').toUpperCase()] || t.OTHER; };
+function useSystemDark() {
+  const q = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const [dark, setDark] = useState(q ? q.matches : true);
+  useEffect(() => { if (!q) return undefined; const on = (e) => setDark(e.matches); q.addEventListener ? q.addEventListener('change', on) : q.addListener(on); return () => { q.removeEventListener ? q.removeEventListener('change', on) : q.removeListener(on); }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return dark;
+}
 
 const GLOBAL_STYLE = `
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
-  @keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(2.4); opacity: 0; } }
+  @import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+  :root { --ease-out: cubic-bezier(.2,.8,.2,1); --dur-1: 120ms; --dur-2: 180ms; --dur-3: 240ms; }
+  .app-root { font-family: 'Geist', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; font-feature-settings: 'ss01', 'cv11'; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+    transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out); }
+  .mono { font-family: 'Geist Mono', 'JetBrains Mono', ui-monospace, 'SF Mono', monospace; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .text-\[10px\] { font-size: 11px !important; }   /* design doc §4: minimum 11px */
+  .text-\[11px\] { font-size: 12px !important; }
+  .eyebrow { font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+  ::selection { background: var(--c-signal-a); }
+  * { scrollbar-width: thin; scrollbar-color: var(--c-hairline) transparent; }
+  *::-webkit-scrollbar { width: 10px; height: 10px; }
+  *::-webkit-scrollbar-track { background: transparent; }
+  *::-webkit-scrollbar-thumb { background-color: var(--c-hairline); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+  *::-webkit-scrollbar-thumb:hover { background-color: var(--c-text-tertiary); }
+  button { transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out); }
+  button:disabled { cursor: not-allowed; }
+  .focusable:focus-visible, button:focus-visible, a:focus-visible, [role=button]:focus-visible { outline: 2px solid var(--c-signal); outline-offset: 2px; }
+  select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.bare) { transition: border-color var(--dur-1) var(--ease-out), box-shadow var(--dur-1) var(--ease-out); }
+  select:focus, textarea:focus, input:not([type=checkbox]):not([type=radio]):not([type=range]):not(.bare):focus { outline: none; border-color: var(--c-signal) !important; box-shadow: 0 0 0 3px var(--c-signal-a); }
+  input.bare:focus { outline: none; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--c-signal); }
+  input::placeholder, textarea::placeholder { color: var(--c-text-tertiary); }
+  @keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(2.6); opacity: 0; } }
   @keyframes skel-shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
   .skel { background: linear-gradient(90deg, var(--c-raised) 25%, var(--c-hairline) 50%, var(--c-raised) 75%); background-size: 800px 100%; animation: skel-shimmer 1.4s ease-in-out infinite; border-radius: 6px; }
-  @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
   @keyframes spin-loop { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   @keyframes spin-once { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-  .mono { font-family: 'JetBrains Mono', monospace; }
-  .row-hover:hover { background-color: var(--c-raised); transition: background-color 150ms ease; }
-  .focusable:focus-visible { outline: 2px solid var(--c-signal); outline-offset: 2px; }
-  .spin-once { animation: spin-once 0.6s ease; }
+  .spin-once { animation: spin-once 0.6s var(--ease-out); }
+  .row-hover:hover { background-color: var(--c-raised); }
   @keyframes sidebar-in { from { transform: translateX(-14px); opacity: 0.3; } to { transform: translateX(0); opacity: 1; } }
   @keyframes toast-in { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
   @keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
   @keyframes fade-up { from { transform: translateY(6px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-  .fade-up { animation: fade-up 220ms ease-out backwards; }   /* fill 'backwards': no persistent transform after the anim ends, so cards don't trap popovers (date picker) in a stacking context */
-  @keyframes crit-glow { 0%,100% { box-shadow: 0 0 0 0 rgba(241,81,95,0.0); } 50% { box-shadow: 0 0 0 4px rgba(241,81,95,0.18); } }
+  .fade-up { animation: fade-up 220ms var(--ease-out) backwards; }   /* fill 'backwards': no persistent transform, so cards don't trap popovers */
+  @keyframes page-in { from { transform: translateY(4px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  .page-in { animation: page-in var(--dur-3) var(--ease-out) backwards; }
+  @keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop-in { from { transform: translateY(6px) scale(0.98); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }
+  .overlay { animation: overlay-in var(--dur-2) var(--ease-out); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+  .pop-in { animation: pop-in var(--dur-3) var(--ease-out); }
+  @keyframes breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .breathe { animation: breathe 2s ease-in-out infinite; }
+  @keyframes crit-glow { 0%,100% { box-shadow: 0 0 0 0 rgba(255,92,108,0.0); } 50% { box-shadow: 0 0 0 4px rgba(255,92,108,0.18); } }
+  .fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-2) var(--ease-out); }
+  .fold.open { grid-template-rows: 1fr; }
+  .fold > .fold-inner { overflow: hidden; min-height: 0; }
+  .chev { transition: transform var(--dur-2) var(--ease-out); }
+  .chev.open { transform: rotate(90deg); }
+  .lift { transition: transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out), border-color var(--dur-1) var(--ease-out); }
+  .lift:not(:disabled):hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+  .fleet-strip { height: 4px; transition: height var(--dur-2) var(--ease-out); }
+  .fleet-strip:hover { height: 10px; }
+  .fleet-strip > button { transition: filter var(--dur-1) var(--ease-out), opacity var(--dur-1); }
+  .fleet-strip > button:hover { filter: brightness(1.25); }
+  kbd.k { font-family: 'Geist Mono', 'JetBrains Mono', monospace; font-size: 11px; line-height: 1; padding: 3px 5px; border-radius: 5px; border: 1px solid var(--c-hairline); background: var(--c-raised); color: var(--c-text-tertiary); }
   .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; } }
   .tbl-scroll { max-height: 460px; overflow: auto; }
   .tbl-scroll thead th { position: sticky; top: 0; background: var(--c-surface); z-index: 1; }
-  .card-export { opacity: 0; transition: opacity 120ms ease; }
+  .card-export { opacity: 0; transition: opacity var(--dur-1) var(--ease-out); }
   .has-export:hover .card-export, .card-export:focus-within, .card-export.open { opacity: 1; }
-  input::placeholder { color: var(--c-text-tertiary); }
 `;
 
 function hexToRgba(hex, alpha) {
@@ -196,7 +253,7 @@ function ToastItem({ c, t, dismiss }) {
   }, [paused]);   // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div role="status" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} className="relative overflow-hidden rounded-xl"
-      style={{ width: 360, backgroundColor: c.surface, border: `1px solid ${hexToRgba(col, 0.35)}`, boxShadow: '0 12px 32px rgba(0,0,0,0.38)', animation: 'toast-in 220ms cubic-bezier(.2,.8,.2,1)', wordBreak: 'break-word' }}>
+      style={{ width: 360, backgroundColor: c.surface, border: `1px solid ${hexToRgba(col, 0.35)}`, boxShadow: c.shadowPop, animation: 'toast-in 240ms cubic-bezier(.2,.8,.2,1)', wordBreak: 'break-word' }}>
       <div className="flex items-start gap-3 px-3.5 py-3">
         <span className="mt-0.5 shrink-0" style={{ color: col }}><Icon size={16} /></span>
         <div className="flex-1 min-w-0"><p className="text-[11px] font-semibold tracking-wide uppercase" style={{ color: col }}>{t.kind === 'err' ? 'Error' : t.kind === 'ok' ? 'Done' : 'Notice'}</p><p className="text-xs mt-0.5" style={{ color: c.textPrimary, lineHeight: 1.45 }}>{t.msg}</p></div>
@@ -311,8 +368,8 @@ function SectionCard({ c, title, action, children, className = '' }) {
   const hasHeader = !!(title || action);
   const exp = hasTable ? <ExportMenu c={c} cardRef={ref} title={typeof title === 'string' ? title : ''} /> : null;
   return (
-    <div ref={ref} className={`relative has-export rounded-lg transition-colors duration-150 ${className}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
-      {hasHeader && (<div className="flex items-center justify-between px-5 py-3 transition-colors duration-150" style={{ borderBottom: `1px solid ${c.hairline}` }}><h2 className="text-sm font-medium">{title}</h2><div className="flex items-center gap-2">{exp}{action}</div></div>)}
+    <div ref={ref} className={`relative has-export rounded-xl ${className}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
+      {hasHeader && (<div className="flex items-center justify-between gap-3 px-5 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}><h2 className="text-[13px] font-semibold tracking-tight">{title}</h2><div className="flex items-center gap-2">{exp}{action}</div></div>)}
       {!hasHeader && exp && <div className="absolute z-10" style={{ right: 8, top: 6 }}>{exp}</div>}
       {children}
     </div>
@@ -325,9 +382,9 @@ function Modal({ open, onClose, title, children, width = 560, c }) {
   useEffect(() => { function onKey(e) { if (e.key === 'Escape') onClose(); } if (open) window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }} onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full rounded-lg overflow-hidden max-h-[85vh] overflow-y-auto transition-colors duration-150" style={{ maxWidth: width, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
-        <div className="flex items-center justify-between px-5 py-4 sticky top-0 transition-colors duration-150" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-sm font-medium">{title}</h2><button onClick={onClose} className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
+    <div className="overlay fixed inset-0 z-50 flex items-center justify-center px-4" style={{ backgroundColor: 'rgba(5,7,9,0.55)' }} onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined} onClick={(e) => e.stopPropagation()} className="pop-in w-full rounded-2xl overflow-hidden max-h-[85vh] overflow-y-auto" style={{ maxWidth: width, backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>
+        <div className="flex items-center justify-between px-5 py-4 sticky top-0 z-[1]" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.surface }}><h2 className="text-[15px] font-semibold tracking-tight">{title}</h2><button onClick={onClose} className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }}><X size={16} /></button></div>
         {children}
       </div>
     </div>
@@ -391,7 +448,7 @@ function SqlCell({ sql, c }) {
 // hostname verbatim from the registry.
 function dbLabel(db) { if (!db) return ''; const h = db.host || db.hostname; const n = db.name || db.source || ''; if (!h) return n; if (!n) return h; return n + ' (' + h + ')'; }
 function Breadcrumb({ path, onNavigate, c }) {
-  return (<nav className="flex items-center gap-1.5 text-xs">{path.map((seg, i) => (<span key={i} className="flex items-center gap-1.5">{i > 0 && <ChevronRight size={11} style={{ color: c.textTertiary }} />}<button disabled={seg.clickable === false} onClick={() => onNavigate(seg)} className="focusable transition-colors duration-150 disabled:cursor-default" style={{ color: i === path.length - 1 ? c.textPrimary : c.textSecondary, backgroundColor: 'transparent' }}>{seg.label}</button></span>))}</nav>);
+  return (<nav className="flex items-center gap-1.5 text-xs">{path.map((seg, i) => (<span key={i} className="flex items-center gap-1.5">{i > 0 && <ChevronRight size={11} style={{ color: c.textTertiary }} />}<button disabled={seg.clickable === false} onClick={() => onNavigate(seg)} className="focusable rounded px-0.5 disabled:cursor-default hover:underline underline-offset-4" style={{ color: i === path.length - 1 ? c.textSecondary : c.textTertiary, backgroundColor: 'transparent' }}>{seg.label}</button></span>))}</nav>);
 }
 
 function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
@@ -427,12 +484,10 @@ function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
 // Expansion is stored as the set of COLLAPSED ids (localStorage), so new servers/DBs appear open; selecting anything opens its parents.
 // ===========================================================================
 const ENV_ORDER = ['PROD', 'TEST', 'DEV', 'RND'];
-const ENV_META = {
-  PROD: { label: 'PRODUCTION', color: '#10B981' }, TEST: { label: 'TESTING', color: '#06B6D4' },
-  DEV: { label: 'DEVELOPMENT', color: '#8B5CF6' }, RND: { label: 'R&D', color: '#F59E0B' }, OTHER: { label: 'UNASSIGNED', color: '#64748B' },
+const ENV_META = {   // labels; colours come from envHue(c, env) (theme-aware identity hues, design doc §3.2)
+  PROD: { label: 'PRODUCTION', color: '#B794F6' }, TEST: { label: 'TESTING', color: '#7CC4FA' },
+  DEV: { label: 'DEVELOPMENT', color: '#F28FC6' }, RND: { label: 'R&D', color: '#CDB892' }, OTHER: { label: 'UNASSIGNED', color: '#94A3B8' },
 };
-const CDB_TINT = { a: '#6366F1', b: '#3B82F6', icon: '#818CF8' };
-const PDB_SEL = { a: '#22D3EE', b: '#14B8A6' };
 const isCdbMode = (m) => /^(cdb|yes|y|true|1)$/i.test(String(m == null ? '' : m).trim());
 
 // ---- infra-tree:start — pure helpers (no React). Unit-tested by slicing this block out of the file. ----
@@ -509,30 +564,36 @@ const SIDEBAR_MIN = 232, SIDEBAR_MAX = 480, SIDEBAR_DEFAULT = 288;
 const clampSidebarW = (w) => { const n = Number(w); return Number.isFinite(n) ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(n))) : SIDEBAR_DEFAULT; };
 function loadCollapsed() { try { const v = JSON.parse(localStorage.getItem('dbops_tree_closed') || 'null'); if (Array.isArray(v)) return new Set(v.map(String)); } catch (_e) {} return new Set(['admin']); }
 
+// ---- Sidebar rendering (Batch 34 / Quiet Signal §7.3): structure from rails + type, not tinted boxes.
+// Environment = section header with an identity dot + a 2px identity rail; server / CDB / PDB = rows on 1px rails;
+// selection = the same lime marker at every level. Expand/collapse animates (grid rows) and is remembered (Batch 32).
 function Chev({ open, c, onClick, label }) {
-  return (<span role="button" tabIndex={-1} aria-label={label} onClick={(e) => { e.stopPropagation(); onClick(); }} className="inline-flex shrink-0 rounded" style={{ color: c.textTertiary, cursor: 'pointer' }}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>);
+  return (<span role="button" tabIndex={-1} aria-label={label} onClick={(e) => { e.stopPropagation(); onClick(); }} className="inline-flex shrink-0 items-center justify-center rounded" style={{ width: 16, height: 16, color: c.textTertiary, cursor: 'pointer' }}><ChevronRight size={13} className={'chev' + (open ? ' open' : '')} /></span>);
 }
+const Spacer = () => <span className="shrink-0" style={{ width: 16 }} />;
+function Collapse({ open, children }) { return <div className={'fold' + (open ? ' open' : '')} aria-hidden={!open}><div className="fold-inner">{children}</div></div>; }
+function SelMark({ c }) { return <span className="absolute left-0 top-1.5 bottom-1.5 rounded-full" style={{ width: 2, backgroundColor: c.signal }} />; }
+function treeRow(c, sel, extra) { return { backgroundColor: sel ? c.raised : 'transparent', color: sel ? c.textPrimary : c.textSecondary, ...(extra || {}) }; }
 function EnvBadge({ c, env: shown }) {
   const env = shown.base || shown;
-  if (!env.servers.length) return <span className="text-[10px] mono" style={{ color: c.textTertiary }}>0</span>;
-  const tone = env.status === 'crit' ? c.crit : env.status === 'warn' ? c.warn : env.status === 'ok' ? c.ok : c.textTertiary;
-  const bad = env.status === 'crit' || env.status === 'warn';
-  const text = env.status === 'ok' ? 'Healthy' : bad ? 'Issues' : 'No data';
-  const num = bad ? env.issues : env.servers.length;
-  const tip = `${env.servers.length} server${env.servers.length === 1 ? '' : 's'}` + (bad ? ` · ${env.issues} need${env.issues === 1 ? 's' : ''} attention` : ` · ${text.toLowerCase()}`);
+  if (!env.servers.length) return <span className="text-[11px] mono" style={{ color: c.textTertiary }}>—</span>;
+  const crit = env.servers.filter((s) => s.status === 'crit').length, warn = env.servers.filter((s) => s.status === 'warn').length;
+  const tip = `${env.servers.length} server${env.servers.length === 1 ? '' : 's'}` + (crit + warn ? ` · ${crit + warn} need${crit + warn === 1 ? 's' : ''} attention` : env.status === 'ok' ? ' · healthy' : ' · no data yet');
   return (
-    <span className="inline-flex items-center gap-1 text-[10px] pl-1.5 pr-0.5 py-0.5 rounded-full whitespace-nowrap" title={tip} style={{ backgroundColor: hexToRgba(tone, 0.14), border: `1px solid ${hexToRgba(tone, 0.4)}`, color: tone }}>
-      <span className="inline-block rounded-full" style={{ width: 5, height: 5, backgroundColor: tone }} />{text}
-      <span className="mono rounded-full px-1.5" style={{ backgroundColor: hexToRgba(tone, 0.22) }}>{num}</span>
+    <span className="inline-flex items-center gap-2 text-[11px] mono" title={tip}>
+      {crit > 0 && <span className="inline-flex items-center gap-1" style={{ color: c.crit }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.crit }} />{crit}</span>}
+      {warn > 0 && <span className="inline-flex items-center gap-1" style={{ color: c.warn }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.warn }} />{warn}</span>}
+      {crit + warn === 0 && <span className="inline-flex items-center gap-1" style={{ color: env.status === 'ok' ? hexToRgba(c.ok, 0.9) : c.textTertiary }}>{env.status === 'ok' ? <CheckCircle2 size={11} /> : null}{env.servers.length}</span>}
     </span>
   );
 }
 function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone, right, title, indent = 0 }) {
   return (
-    <button onClick={onClick} title={title || label} className="focusable w-full flex items-center gap-2 rounded-md text-left transition-colors duration-150 row-hover" style={{ padding: '6px 10px', paddingLeft: 10 + indent, backgroundColor: active ? c.raised : 'transparent', color: active ? c.textPrimary : c.textSecondary }}>
-      {Icon && <Icon size={14} strokeWidth={1.75} style={{ color: active ? c.textPrimary : c.textTertiary }} />}
-      <span className="text-sm flex-1 truncate">{label}</span>
-      {badge > 0 && <span className="text-[10px] mono px-1.5 rounded-full" style={{ backgroundColor: hexToRgba(badgeTone === 'crit' ? c.crit : c.warn, 0.18), color: badgeTone === 'crit' ? c.crit : c.warn }}>{badge}</span>}
+    <button onClick={onClick} title={title || label} aria-current={active ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2.5 h-8 rounded-lg text-left row-hover" style={{ paddingLeft: 10 + indent, paddingRight: 8, ...treeRow(c, active) }}>
+      {active && <SelMark c={c} />}
+      {Icon && <Icon size={15} strokeWidth={1.75} style={{ color: active ? c.textPrimary : c.textTertiary }} />}
+      <span className="text-[13px] flex-1 truncate">{label}</span>
+      {badge > 0 && <span className="text-[11px] mono px-1.5 rounded-full" style={{ backgroundColor: hexToRgba(badgeTone === 'crit' ? c.crit : c.warn, 0.16), color: badgeTone === 'crit' ? c.crit : c.warn }}>{badge}</span>}
       {right}
     </button>
   );
@@ -540,79 +601,87 @@ function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone, right
 function PdbItem({ c, p, selectedId, onSelect }) {
   const sel = selectedId === p.id;
   return (
-    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} title={p.label + (p.note ? ' · ' + p.note : '')} className="focusable w-full flex items-center gap-2 rounded-md text-left transition-colors duration-150" style={{ padding: '4px 8px 4px 10px', background: sel ? `linear-gradient(90deg, ${hexToRgba(PDB_SEL.a, 0.30)}, ${hexToRgba(PDB_SEL.b, 0.12)})` : 'transparent', border: `1px solid ${sel ? PDB_SEL.a : 'transparent'}`, color: sel ? c.textPrimary : c.textSecondary }}>
+    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} title={p.label + ' · PDB' + (p.note ? ' · ' + p.note : '')} aria-current={sel ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2 h-7 pl-2.5 pr-2 rounded-md text-left row-hover" style={treeRow(c, sel)}>
+      {sel && <SelMark c={c} />}
       <StatusDot status={p.status} c={c} size={6} />
-      <span className="text-[13px] flex-1 truncate">{p.label}</span>
-      {p.note && !sel && <span className="text-[10px]" style={{ color: c.warn }}>{p.note}</span>}
-      {sel && <ChevronRight size={13} style={{ color: PDB_SEL.a }} />}
+      <span className="text-[13px] flex-1 truncate mono" style={{ letterSpacing: 0 }}>{p.label}</span>
+      {p.note && <span className="text-[11px]" style={{ color: c.warn }}>{p.note}</span>}
     </button>
   );
 }
 function CdbContainer({ c, d, isOpen, toggle, selectedId, onSelect }) {
-  const sel = selectedId === d.id; const has = d.children.length > 0;
+  const sel = selectedId === d.id; const has = d.children.length > 0; const childSel = d.children.some((p) => p.id === selectedId);
   return (
-    <div className="rounded-lg overflow-hidden" style={{ background: `linear-gradient(135deg, ${hexToRgba(CDB_TINT.a, 0.20)}, ${hexToRgba(CDB_TINT.b, 0.07)})`, border: `1px solid ${sel ? CDB_TINT.icon : hexToRgba(CDB_TINT.a, 0.38)}` }}>
-      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} title={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} className="focusable w-full flex items-center gap-1.5 text-left" style={{ padding: '6px 8px', backgroundColor: sel ? hexToRgba(CDB_TINT.a, 0.18) : 'transparent' }}>
-        {has ? <Chev c={c} open={isOpen} onClick={() => toggle(d.id)} label={isOpen ? 'Collapse CDB' : 'Expand CDB'} /> : <span style={{ width: 13 }} />}
-        <Database size={14} strokeWidth={1.75} style={{ color: CDB_TINT.icon }} />
-        <span className="text-sm font-medium flex-1 truncate" style={{ color: c.textPrimary }}>{d.label}</span>
-        {has && !isOpen && <span className="text-[10px] mono" style={{ color: c.textTertiary }}>{d.children.length} PDB{d.children.length === 1 ? '' : 's'}</span>}
+    <div className="rounded-lg" style={{ backgroundColor: isOpen && has ? hexToRgba(c.raised, c.mode === 'light' ? 0.7 : 0.45) : 'transparent' }}>
+      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} title={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} aria-current={sel ? 'page' : undefined} aria-expanded={has ? isOpen : undefined}
+        className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, sel)}>
+        {sel && <SelMark c={c} />}
+        {has ? <Chev c={c} open={isOpen} onClick={() => toggle(d.id)} label={isOpen ? 'Collapse CDB' : 'Expand CDB'} /> : <Spacer />}
+        <Database size={14} strokeWidth={1.75} style={{ color: sel || childSel ? c.textPrimary : c.textTertiary }} />
+        <span className="text-[13px] font-medium flex-1 truncate mono" style={{ letterSpacing: 0, color: sel || childSel ? c.textPrimary : undefined }}>{d.label}</span>
+        <span className="text-[10px] font-semibold tracking-wider" style={{ color: c.textTertiary }}>CDB</span>
+        {has && !isOpen && <span className="text-[11px] mono" style={{ color: c.textTertiary }}>{d.children.length}</span>}
         <StatusDot status={d.status} c={c} size={6} />
       </button>
-      {has && isOpen && (
-        <div className="mx-1.5 mb-1.5 rounded-md py-1 px-1 flex flex-col gap-0.5" style={{ backgroundColor: hexToRgba(c.void, 0.5) }}>
+      {has && (<Collapse open={isOpen}>
+        <div className="ml-[13px] pl-1.5 pb-1 pr-0.5 flex flex-col gap-px" style={{ borderLeft: `1px solid ${c.hairline}` }}>
           {d.children.map((p) => <PdbItem key={p.id} c={c} p={p} selectedId={selectedId} onSelect={onSelect} />)}
         </div>
-      )}
+      </Collapse>)}
     </div>
   );
 }
 function ServerContainer({ c, s, isOpen, toggle, selectedId, onSelect }) {
   const open = isOpen(s.id); const sel = selectedId === s.id; const Icon = s.cloud ? Cloud : Server;
+  const has = s.dbs.length > 0 || s.utils.length > 0;
   return (
-    <div className="rounded-lg" style={{ backgroundColor: hexToRgba(c.surface, 0.7), border: `1px solid ${sel ? c.signal : c.hairline}` }}>
-      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} title={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} className="focusable w-full flex items-center gap-1.5 text-left rounded-lg" style={{ padding: '6px 8px', backgroundColor: sel ? c.raised : 'transparent' }}>
+    <div>
+      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} title={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} aria-current={sel ? 'page' : undefined} aria-expanded={open}
+        className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, sel)}>
+        {sel && <SelMark c={c} />}
         <Chev c={c} open={open} onClick={() => toggle(s.id)} label={open ? 'Collapse server' : 'Expand server'} />
         <Icon size={14} strokeWidth={1.75} style={{ color: sel ? c.textPrimary : c.textTertiary }} />
-        <span className="text-sm flex-1 truncate" style={{ color: sel ? c.textPrimary : c.textSecondary }}>{s.label}</span>
-        {s.issues > 0 && <span className="text-[10px] mono px-1.5 rounded-full" title={`${s.issues} database${s.issues === 1 ? '' : 's'} / PDB${s.issues === 1 ? '' : 's'} need attention`} style={{ backgroundColor: hexToRgba(s.status === 'crit' ? c.crit : c.warn, 0.18), color: s.status === 'crit' ? c.crit : c.warn }}>{s.issues}</span>}
+        <span className="text-[13px] flex-1 truncate">{s.label}</span>
+        {s.issues > 0 && <span className="text-[11px] mono px-1.5 rounded-full" title={`${s.issues} database${s.issues === 1 ? '' : 's'} / PDB${s.issues === 1 ? '' : 's'} need attention`} style={{ backgroundColor: hexToRgba(s.status === 'crit' ? c.crit : c.warn, 0.16), color: s.status === 'crit' ? c.crit : c.warn }}>{s.issues}</span>}
         <StatusDot status={s.status} c={c} size={6} />
       </button>
-      {open && (s.dbs.length > 0 || s.utils.length > 0) && (
-        <div className="ml-3 mr-1.5 mb-1.5 pl-2 flex flex-col gap-1" style={{ borderLeft: `1px solid ${c.hairline}` }}>
+      {has && (<Collapse open={open}>
+        <div className="ml-[13px] pl-1.5 py-0.5 flex flex-col gap-px" style={{ borderLeft: `1px solid ${c.hairline}` }}>
           {s.dbs.map((d) => (d.isCdb
             ? <CdbContainer key={d.id} c={c} d={d} isOpen={isOpen(d.id)} toggle={toggle} selectedId={selectedId} onSelect={onSelect} />
-            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} title={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} className="focusable w-full flex items-center gap-1.5 rounded-md text-left transition-colors duration-150 row-hover" style={{ padding: '5px 8px 5px 21px', backgroundColor: selectedId === d.id ? c.raised : 'transparent', border: `1px solid ${selectedId === d.id ? c.signal : 'transparent'}` }}>
-                <Database size={14} strokeWidth={1.75} style={{ color: d.atp ? CDB_TINT.b : c.textTertiary }} />
-                <span className="text-sm flex-1 truncate" style={{ color: selectedId === d.id ? c.textPrimary : c.textSecondary }}>{d.label}</span>
-                {d.atp && <span className="text-[9px] mono px-1 rounded" style={{ color: CDB_TINT.b, border: `1px solid ${hexToRgba(CDB_TINT.b, 0.4)}` }}>ATP</span>}
+            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} title={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} aria-current={selectedId === d.id ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-8 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, selectedId === d.id)}>
+                {selectedId === d.id && <SelMark c={c} />}
+                <Spacer />
+                <Database size={14} strokeWidth={1.75} style={{ color: selectedId === d.id ? c.textPrimary : c.textTertiary }} />
+                <span className="text-[13px] flex-1 truncate mono" style={{ letterSpacing: 0 }}>{d.label}</span>
+                {d.atp && <span className="text-[10px] font-semibold tracking-wider px-1 rounded" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }}>ATP</span>}
                 <StatusDot status={d.status} c={c} size={6} />
               </button>)))}
           {s.utils.map((u) => { const UI = kindIcon[u.kind] || Folder; const on = selectedId === u.id; return (
-            <button key={u.id} onClick={() => onSelect({ id: u.id, kind: u.kind })} className="focusable w-full flex items-center gap-1.5 rounded-md text-left row-hover" style={{ padding: '4px 8px 4px 21px', backgroundColor: on ? c.raised : 'transparent', color: on ? c.textPrimary : c.textTertiary }}>
-              <UI size={13} strokeWidth={1.75} /><span className="text-xs flex-1 truncate">{u.label}</span>
+            <button key={u.id} onClick={() => onSelect({ id: u.id, kind: u.kind })} aria-current={on ? 'page' : undefined} className="focusable relative w-full flex items-center gap-1.5 h-7 pl-1 pr-2 rounded-lg text-left row-hover" style={treeRow(c, on, { color: on ? c.textPrimary : c.textTertiary })}>
+              {on && <SelMark c={c} />}<Spacer /><UI size={13} strokeWidth={1.75} /><span className="text-xs flex-1 truncate">{u.label}</span>
             </button>); })}
         </div>
-      )}
+      </Collapse>)}
     </div>
   );
 }
 function EnvContainer({ c, e, isOpen, toggle, selectedId, onSelect, searching }) {
-  const empty = e.servers.length === 0; const open = !empty && isOpen(e.id);
+  const empty = e.servers.length === 0; const open = !empty && isOpen(e.id); const hue = envHue(c, e.env);
   return (
-    <div className="rounded-xl" style={{ border: `1px solid ${hexToRgba(e.color, empty ? 0.2 : 0.45)}`, background: `linear-gradient(180deg, ${hexToRgba(e.color, empty ? 0.05 : 0.13)}, ${hexToRgba(e.color, 0.03)})`, opacity: empty ? 0.7 : 1 }}>
-      <button onClick={() => !empty && toggle(e.id)} disabled={empty} aria-expanded={open} className="focusable w-full flex items-center gap-2 text-left rounded-xl" style={{ padding: '8px 10px', cursor: empty ? 'default' : 'pointer' }} title={empty ? `${e.label} — no servers` : e.label}>
-        <Database size={15} strokeWidth={2} style={{ color: e.color }} />
-        <span className="text-[11px] font-semibold tracking-wider flex-1 truncate" style={{ color: c.textPrimary }}>{e.label}</span>
+    <section aria-label={e.label} style={{ opacity: empty ? 0.55 : 1 }}>
+      <button onClick={() => !empty && toggle(e.id)} disabled={empty} aria-expanded={empty ? undefined : open} className="focusable w-full flex items-center gap-2 h-7 px-2 rounded-md text-left row-hover" style={{ cursor: empty ? 'default' : 'pointer' }} title={empty ? `${e.label} — no servers` : e.label}>
+        <span className="inline-block rounded-full shrink-0" style={{ width: 7, height: 7, backgroundColor: hue, boxShadow: `0 0 0 3px ${hexToRgba(hue, 0.16)}` }} />
+        <span className="eyebrow flex-1 truncate" style={{ color: c.textSecondary }}>{e.label}</span>
         <EnvBadge c={c} env={e} />
-        {!empty && (open ? <ChevronDown size={14} style={{ color: c.textTertiary }} /> : <ChevronRight size={14} style={{ color: c.textTertiary }} />)}
+        {!empty && <ChevronRight size={13} className={'chev' + (open ? ' open' : '')} style={{ color: c.textTertiary }} />}
       </button>
-      {open && (
-        <div className="px-1.5 pb-1.5 flex flex-col gap-1">
+      {!empty && (<Collapse open={open}>
+        <div className="ml-[10px] pl-1.5 mt-0.5 mb-1 flex flex-col gap-px" style={{ borderLeft: `2px solid ${hexToRgba(hue, 0.4)}` }}>
           {e.servers.map((s) => <ServerContainer key={s.id} c={c} s={s} isOpen={searching ? () => true : isOpen} toggle={toggle} selectedId={selectedId} onSelect={onSelect} />)}
         </div>
-      )}
-    </div>
+      </Collapse>)}
+    </section>
   );
 }
 function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSelect, alertCrit, alertWarn, showAudit }) {
@@ -620,23 +689,24 @@ function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSelect, ale
   const searching = !!String(query || '').trim();
   const isOpen = (id) => searching || !collapsed.has(id);
   const adminOpen = !collapsed.has('admin');
-  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry (add servers/DBs)', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-settings', 'System settings', kindIcon['admin-settings']]];
+  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-settings', 'System settings', kindIcon['admin-settings']]];
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <div className="flex flex-col gap-0.5 px-1 mb-2">
+      <div className="flex flex-col gap-px px-1 mb-3">
         <NavRow c={c} icon={LayoutDashboard} label="Overview" active={selectedId === 'overview'} onClick={() => onSelect({ id: 'overview', kind: 'overview' })} />
         <NavRow c={c} icon={Server} label="All servers" active={selectedId === 'servers-list'} onClick={() => onSelect({ id: 'servers-list', kind: 'nav' })} />
       </div>
-      <nav aria-label="Infrastructure" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 px-1 pb-2">
+      <p className="eyebrow px-3 mb-1.5" style={{ color: c.textTertiary }}>Infrastructure</p>
+      <nav aria-label="Infrastructure" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1 px-1 pb-2">
         {shown.map((e) => <EnvContainer key={e.id} c={c} e={e} isOpen={isOpen} toggle={toggle} selectedId={selectedId} onSelect={onSelect} searching={searching} />)}
         {searching && shown.length === 0 && <p className="text-xs px-3 py-4 text-center" style={{ color: c.textTertiary }}>Nothing matches “{query}”.</p>}
       </nav>
-      <div className="mt-1 pt-2 px-1 flex flex-col gap-0.5" style={{ borderTop: `1px solid ${c.hairline}` }}>
+      <div className="mt-1 pt-2 px-1 flex flex-col gap-px" style={{ borderTop: `1px solid ${c.hairline}` }}>
         <NavRow c={c} icon={TrendingUp} label="Capacity" active={selectedId === 'capacity'} onClick={() => onSelect({ id: 'capacity', kind: 'capacity' })} />
         <NavRow c={c} icon={Bell} label="Alerts" active={selectedId === 'alerts'} onClick={() => onSelect({ id: 'alerts', kind: 'alerts' })} badge={alertCrit + alertWarn} badgeTone={alertCrit ? 'crit' : 'warn'} />
         {showAudit && <NavRow c={c} icon={FileText} label="Audit log" active={selectedId === 'audit'} onClick={() => onSelect({ id: 'audit', kind: 'audit' })} />}
-        <NavRow c={c} icon={Settings} label="Admin" active={false} onClick={() => toggle('admin')} right={adminOpen ? <ChevronDown size={13} style={{ color: c.textTertiary }} /> : <ChevronRight size={13} style={{ color: c.textTertiary }} />} />
-        {adminOpen && adminItems.map(([id, label, I]) => <NavRow key={id} c={c} icon={I} label={label} indent={14} active={selectedId === id} onClick={() => onSelect({ id, kind: id })} />)}
+        <NavRow c={c} icon={Settings} label="Admin" active={false} onClick={() => toggle('admin')} right={<ChevronRight size={13} className={'chev' + (adminOpen ? ' open' : '')} style={{ color: c.textTertiary }} />} />
+        <Collapse open={adminOpen}><div className="flex flex-col gap-px">{adminItems.map(([id, label, I]) => <NavRow key={id} c={c} icon={I} label={label} indent={18} active={selectedId === id} onClick={() => onSelect({ id, kind: id })} />)}</div></Collapse>
       </div>
     </div>
   );
@@ -814,7 +884,7 @@ function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
         <StepList c={c} steps={[...steps, { key: 'done', status: outcome === 'ok' ? 'ok' : outcome === 'warn' ? 'warn' : outcome === 'error' ? 'error' : 'pending', detail: outcome === 'ok' ? 'Database added.' : outcome === 'warn' ? 'Added, with notes above.' : outcome === 'error' ? 'Stopped — nothing further was done.' : '' }]} />
         <div className="flex justify-end gap-2">
           {outcome === 'error' && <button onClick={() => { setPhase('form'); setOutcome(null); }} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>Back</button>}
-          <button onClick={onClose} disabled={!outcome} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: outcome ? 1 : 0.5 }}>{outcome ? 'Close' : 'Working…'}</button>
+          <button onClick={onClose} disabled={!outcome} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: outcome ? 1 : 0.5 }}>{outcome ? 'Close' : 'Working…'}</button>
         </div>
       </div>
     );
@@ -825,7 +895,7 @@ function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
       <div>
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-medium" style={{ color: c.textSecondary }}>Databases on this server (from oratab)</span>
-          <button onClick={discover} disabled={listing || noAgent} className="focusable text-[11px] px-2.5 py-1 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: listing || noAgent ? 0.5 : 1 }}>{listing ? 'Reading…' : list ? 'Refresh list' : 'Discover databases'}</button>
+          <button onClick={discover} disabled={listing || noAgent} className="focusable text-[11px] px-2.5 py-1 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: listing || noAgent ? 0.5 : 1 }}>{listing ? 'Reading…' : list ? 'Refresh list' : 'Discover databases'}</button>
         </div>
         {noAgent && <p className="text-[11px]" style={{ color: c.warn }}>This server has no live agent yet — install one from the Registry first.</p>}
         {listErr && <p className="text-[11px]" style={{ color: c.crit }}>{listErr}</p>}
@@ -884,7 +954,7 @@ function AddDatabaseForm({ c, servers, onDone, onErr, onClose }) {
       <Field c={c} label="Environment" hint="Defaults to the server's environment."><select value={environment} onChange={(e) => setEnvironment(e.target.value)} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</select></Field>
       <p className="text-[11px]" style={{ color: c.textTertiary }}>Adding creates a read-only {det && !standby ? '' : ''}account{!monitorOnly ? ' and a write account' : ''} on the database. Their passwords are generated on the server and never leave it.</p>
       {environment === 'PROD' && <ProdAck c={c} checked={prodAck} onChange={setProdAck} what={'creating accounts on this database' + (monitorOnly ? '' : ' (read-only and write)')} />}
-      <div className="flex justify-end gap-2 pt-1"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={run} disabled={(environment === 'PROD' && !prodAck) || !det || (!det.connectable && !service) || !test || !test.ok} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: (environment === 'PROD' && !prodAck) || !det || (!det.connectable && !service) || !test || !test.ok ? 0.5 : 1 }}>Add database</button></div>
+      <div className="flex justify-end gap-2 pt-1"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={run} disabled={(environment === 'PROD' && !prodAck) || !det || (!det.connectable && !service) || !test || !test.ok} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: (environment === 'PROD' && !prodAck) || !det || (!det.connectable && !service) || !test || !test.ok ? 0.5 : 1 }}>Add database</button></div>
     </div>
   );
 }
@@ -914,7 +984,7 @@ function RemoveDatabaseModal({ c, target, onClose, onDone }) {
           <div className="flex justify-end gap-2"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={go} disabled={!target || typed !== target.name || (target.environment === 'PROD' && !ack)} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.crit, color: '#fff', opacity: target && typed === target.name && (target.environment !== 'PROD' || ack) ? 1 : 0.5 }}>Remove</button></div>
         </>) : (<>
           <StepList c={c} steps={[...steps, { key: 'done', status: outcome === 'ok' ? 'ok' : outcome === 'warn' ? 'warn' : outcome === 'error' ? 'error' : 'pending', detail: outcome === 'ok' ? 'Removed.' : outcome === 'warn' ? 'Removed from the registry — see the notes above.' : outcome === 'error' ? 'Not removed.' : '' }]} />
-          <div className="flex justify-end"><button onClick={onClose} disabled={!outcome} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: outcome ? 1 : 0.5 }}>{outcome ? 'Close' : 'Working…'}</button></div>
+          <div className="flex justify-end"><button onClick={onClose} disabled={!outcome} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: outcome ? 1 : 0.5 }}>{outcome ? 'Close' : 'Working…'}</button></div>
         </>)}
       </div>
     </Modal>
@@ -942,7 +1012,7 @@ function RemoveServerModal({ c, target, onClose, onDone }) {
           <p className="text-sm" style={{ color: c.textSecondary }}>{target.hostname} still has {dbs.length} database{dbs.length === 1 ? '' : 's'} registered. Remove {dbs.length === 1 ? 'it' : 'them'} first, then remove the server.</p>
           <div className="flex flex-wrap gap-1.5">{dbs.map((n) => <span key={n} className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textPrimary }}>{n}</span>)}</div>
           <p className="text-[11px]" style={{ color: c.textTertiary }}>Use the trash icon on each database under “Registered databases” below. Removing a database drops the accounts DBOps created on it and deletes its history; the server can be removed afterwards.</p>
-          <div className="flex justify-end"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>OK</button></div>
+          <div className="flex justify-end"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>OK</button></div>
         </>)}
         {target && dbs.length === 0 && !steps && (<>
           <p className="text-sm" style={{ color: c.textSecondary }}>This removes {target.hostname} from the registry together with its agent credential, any install tokens, and its current-state, filesystem, telemetry and cron-inventory rows. The audit log and past notifications are kept. The server itself is not touched.</p>
@@ -954,7 +1024,7 @@ function RemoveServerModal({ c, target, onClose, onDone }) {
         </>)}
         {target && steps && (<>
           <RedoStepList c={c} steps={steps} />
-          <div className="flex justify-end"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>Close</button></div>
+          <div className="flex justify-end"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>Close</button></div>
         </>)}
       </div>
     </Modal>
@@ -992,7 +1062,7 @@ function InstallAgentModal({ c, target, onClose }) {
           )}
           {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
           <div className="flex items-center gap-2">
-            <button onClick={oneClickUpdate} disabled={updating} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: updating ? 0.6 : 1 }}>{updating ? 'Updating…' : 'Update now (one click)'}</button>
+            <button onClick={oneClickUpdate} disabled={updating} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: updating ? 0.6 : 1 }}>{updating ? 'Updating…' : 'Update now (one click)'}</button>
             <button onClick={gen} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textSecondary, border: `1px solid ${c.hairline}` }}>Manual command (fallback)</button>
           </div>
         </>) : (<p className="text-sm" style={{ color: c.textSecondary }}>First install: generates a single-use token (valid 30 minutes) and a one-line command. Run it on the server as the database OS user (oracle) — the server reaches out to the hub; nothing connects in. Default install path is <span className="mono">/backup/dbops_agent</span> (the <span className="mono">/backup</span> directory is created automatically).</p>)}
@@ -1065,7 +1135,7 @@ function PostConnectForm({ c, serverId, onDone }) {
         <Field c={c} label="Tags" hint="Comma-separated."><input value={f.tags} onChange={(e) => setF({ ...f, tags: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
       </div>
       {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
-      <div className="flex justify-end"><button onClick={save} disabled={busy || !f.label.trim()} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy || !f.label.trim() ? 0.6 : 1 }}>{busy ? 'Saving…' : 'Confirm server'}</button></div>
+      <div className="flex justify-end"><button onClick={save} disabled={busy || !f.label.trim()} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy || !f.label.trim() ? 0.6 : 1 }}>{busy ? 'Saving…' : 'Confirm server'}</button></div>
     </div>
   );
 }
@@ -1125,7 +1195,7 @@ function AddServerFlow({ c, open, existing, rekey, onClose, onChanged }) {
             <Field c={c} label="Environment" hint="Defaults to RND. You can change it in the next step."><select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</select></Field>
           </div>
           {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
-          <div className="flex justify-end gap-2"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={create} disabled={busy} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy ? 0.6 : 1 }}>{busy ? 'Creating…' : 'Create & get install command'}</button></div>
+          <div className="flex justify-end gap-2"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={create} disabled={busy} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy ? 0.6 : 1 }}>{busy ? 'Creating…' : 'Create & get install command'}</button></div>
         </>)}
 
         {stage === 'install' && (<>
@@ -1138,7 +1208,7 @@ function AddServerFlow({ c, open, existing, rekey, onClose, onChanged }) {
             <p className="text-sm" style={{ color: c.textSecondary }}>{existing && existing.hostname} has no active install link. Generate a fresh one-time package (valid 30 minutes; any older unused link stops working).</p>
             {rekey && <p className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.12), color: c.warn }}>Re-key revokes the current agent credential first: the running agent stops being accepted until the new package is run.</p>}
             {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
-            <div className="flex justify-end"><button onClick={regenerate} disabled={busy} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy ? 0.6 : 1 }}>{busy ? 'Working…' : rekey ? 'Revoke & generate package' : 'Generate install command'}</button></div>
+            <div className="flex justify-end"><button onClick={regenerate} disabled={busy} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy ? 0.6 : 1 }}>{busy ? 'Working…' : rekey ? 'Revoke & generate package' : 'Generate install command'}</button></div>
           </>) : (<>
             <CopyBlock c={c} title={`Install (default path ${cmds.default_dir})`} text={cmds.default_cmd} note="Run as the OS user that owns the databases (usually oracle). The server reaches out to the hub; nothing connects in." />
             <div>
@@ -1151,10 +1221,10 @@ function AddServerFlow({ c, open, existing, rekey, onClose, onChanged }) {
               <a href={cmds.download_url} download className="focusable text-xs px-3 py-1.5 rounded-md shrink-0" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}>Download package</a>
             </div>
             {err && <p className="text-xs" style={{ color: c.crit }}>{err}</p>}
-            {expired && (<div className="flex items-center justify-between gap-3 rounded-lg px-4 py-3" style={{ backgroundColor: hexToRgba(c.crit, 0.08), border: `1px solid ${hexToRgba(c.crit, 0.35)}` }}><p className="text-xs" style={{ color: c.textSecondary }}>The one-time link expired before the agent connected. The server is kept — generate a new package.</p><button onClick={() => { regenerate(); }} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md shrink-0" style={{ backgroundColor: c.signal, color: '#fff' }}>Regenerate package</button></div>)}
+            {expired && (<div className="flex items-center justify-between gap-3 rounded-lg px-4 py-3" style={{ backgroundColor: hexToRgba(c.crit, 0.08), border: `1px solid ${hexToRgba(c.crit, 0.35)}` }}><p className="text-xs" style={{ color: c.textSecondary }}>The one-time link expired before the agent connected. The server is kept — generate a new package.</p><button onClick={() => { regenerate(); }} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md shrink-0" style={{ backgroundColor: c.signal, color: c.onSignal }}>Regenerate package</button></div>)}
             <p className="text-[11px]" style={{ color: c.textTertiary }}>You can close this window: the server keeps waiting in the registry and appears as soon as its agent connects. If it is never finished, the abandoned entry (server row + token) is removed automatically after the link window.</p>
           </>)}
-          {st && st.state === 'ONLINE' && st.setup_done && <div className="flex justify-end"><button onClick={onClose} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>Done</button></div>}
+          {st && st.state === 'ONLINE' && st.setup_done && <div className="flex justify-end"><button onClick={onClose} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>Done</button></div>}
         </>)}
 
         {stage === 'setup' && <PostConnectForm c={c} serverId={serverId} onDone={async () => { if (onChanged) await onChanged(); onClose(); }} />}
@@ -1168,7 +1238,7 @@ function SetupBanner({ c, servers, onOpen }) {
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl fade-up" style={{ backgroundColor: hexToRgba(c.signal, 0.1), border: `1px solid ${hexToRgba(c.signal, 0.35)}` }}>
       <div className="flex items-center gap-3"><span style={{ color: c.signal }}><CheckCircle2 size={18} /></span><p className="text-sm">{need.length === 1 ? <>An agent just connected: <span className="mono">{need[0].agentHostname || need[0].hostname}</span>. Confirm its label and environment.</> : <>{need.length} newly connected servers need their label and environment confirmed.</>}</p></div>
-      <button onClick={() => onOpen(need[0])} className="focusable text-xs px-3 py-1.5 rounded-md shrink-0" style={{ backgroundColor: c.signal, color: '#fff' }}>Set up</button>
+      <button onClick={() => onOpen(need[0])} className="focusable text-xs px-3 py-1.5 rounded-md shrink-0" style={{ backgroundColor: c.signal, color: c.onSignal }}>Set up</button>
     </div>
   );
 }
@@ -1284,7 +1354,7 @@ function AddAtpForm({ c, onDone, onClose }) {
       <div className="flex justify-end gap-2 pt-1">
         <button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button>
         <button onClick={runTest} disabled={!ready || !!busy} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, opacity: !ready || busy ? 0.55 : 1 }}>{busy === 'test' ? 'Testing…' : 'Test connection'}</button>
-        <button onClick={add} disabled={!ready || !!busy || !(test && test.ok)} className="focusable text-xs px-4 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: !ready || busy || !(test && test.ok) ? 0.55 : 1 }}>{busy === 'add' ? 'Adding…' : 'Add database'}</button>
+        <button onClick={add} disabled={!ready || !!busy || !(test && test.ok)} className="focusable text-xs px-4 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: !ready || busy || !(test && test.ok) ? 0.55 : 1 }}>{busy === 'add' ? 'Adding…' : 'Add database'}</button>
       </div>
       {stage && !(test && test.ok) && <p className="text-[11px] text-right" style={{ color: c.textTertiary }}>Test the connection successfully to enable Add.</p>}
     </div>
@@ -1364,7 +1434,7 @@ function AddUserForm({ c, onDone, onErr, onClose }) {
   const inp = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
   function pickTemplate(t) { setTemplate(t); if (t.role) setForm((f) => ({ ...f, role: t.role, env: t.env })); }
   async function submit() { if (!form.name || !form.email) { onErr('Name and email are required'); return; } setBusy(true); onErr(''); try { const d = await api('/api/admin/users', { method: 'POST', body: JSON.stringify({ name: form.name, email: form.email, roles: [form.role], envs: [form.env] }) }); if (d.emailed) { toast.ok('Invitation emailed to ' + form.email); await onDone(); onClose(); } else if (d.inviteLink) { await onDone(); setInvite({ link: d.inviteLink, reason: d.reason }); } else { await onDone(); onClose(); } } catch (e) { onErr(e.message); } setBusy(false); }
-  if (invite) return (<div className="flex flex-col gap-3 p-5"><p className="text-sm" style={{ color: c.textSecondary }}>User created, but the invitation email could not be sent{invite.reason ? ' (' + invite.reason + ')' : ''}. Share this one-time link with them yourself — it works once and expires in 72 hours.</p><div className="flex items-center gap-2 px-3 py-2 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}><span className="text-xs mono flex-1 truncate" style={{ color: c.textSecondary }}>{invite.link}</span><button onClick={() => copyText(invite.link)} className="focusable p-1 rounded-md" style={{ color: c.signal }}><Copy size={14} /></button></div><div className="flex justify-end"><button onClick={async () => { await onDone(); onClose(); }} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>Done</button></div></div>);
+  if (invite) return (<div className="flex flex-col gap-3 p-5"><p className="text-sm" style={{ color: c.textSecondary }}>User created, but the invitation email could not be sent{invite.reason ? ' (' + invite.reason + ')' : ''}. Share this one-time link with them yourself — it works once and expires in 72 hours.</p><div className="flex items-center gap-2 px-3 py-2 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}><span className="text-xs mono flex-1 truncate" style={{ color: c.textSecondary }}>{invite.link}</span><button onClick={() => copyText(invite.link)} className="focusable p-1 rounded-md" style={{ color: c.signal }}><Copy size={14} /></button></div><div className="flex justify-end"><button onClick={async () => { await onDone(); onClose(); }} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>Done</button></div></div>);
   return (
     <div className="flex flex-col gap-4 p-5">
       <div><p className="text-[11px] font-medium tracking-wide mb-1" style={{ color: c.textTertiary }}>START FROM A TEMPLATE</p><div className="flex flex-wrap gap-2">{USER_TEMPLATES.map((t) => (<button key={t.label} onClick={() => pickTemplate(t)} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: template.label === t.label ? hexToRgba(c.signal, 0.16) : c.raised, color: template.label === t.label ? c.textPrimary : c.textSecondary, border: `1px solid ${c.hairline}` }}>{t.label}</button>))}</div></div>
@@ -1375,7 +1445,7 @@ function AddUserForm({ c, onDone, onErr, onClose }) {
         <Field c={c} label="Scope" hint="Which servers/databases those actions apply to."><select value={form.env} onChange={(e) => setForm({ ...form, env: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_CHIPS.map((r) => <option key={r} value={r}>{r}</option>)}</select></Field>
       </div>
       <p className="text-[11px]" style={{ color: c.textTertiary }}>No password is set here. The user gets an email with a one-time link to choose their own, so nobody else ever sees it.</p>
-      <div className="flex justify-end gap-2 pt-1"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={submit} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy ? 0.6 : 1 }}>{busy ? 'Sending…' : 'Create & send invite'}</button></div>
+      <div className="flex justify-end gap-2 pt-1"><button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>Cancel</button><button onClick={submit} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy ? 0.6 : 1 }}>{busy ? 'Sending…' : 'Create & send invite'}</button></div>
     </div>
   );
 }
@@ -1522,7 +1592,7 @@ function SidGapBanner({ c, db, dbId, text, canAdmin, onSaved }) {
       <span style={{ color: c.warn }}><AlertTriangle size={16} /></span>
       <div className="flex-1 min-w-[260px]"><p className="text-xs font-semibold" style={{ color: c.warn }}>Configuration gap — PDBs cannot be discovered</p><p className="text-xs mt-0.5" style={{ color: c.textSecondary }}>{text}</p></div>
       {canAdmin && (<div className="flex items-center gap-2"><input value={sid} onChange={(e) => setSid(e.target.value)} placeholder="ORACLE_SID (as in oratab)" className="text-xs mono px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary, width: 200 }} />
-        <button disabled={busy || !sid.trim()} onClick={save} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy || !sid.trim() ? 0.6 : 1 }}>{busy ? 'Saving…' : 'Save SID'}</button></div>)}
+        <button disabled={busy || !sid.trim()} onClick={save} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy || !sid.trim() ? 0.6 : 1 }}>{busy ? 'Saving…' : 'Save SID'}</button></div>)}
     </div>
   );
 }
@@ -1570,9 +1640,9 @@ function PdbsTab({ c, pdbs, loading, onOpenPdb, cdbSizeGb, onMap }) {
 function KpiTile({ c, label, value, sub, tone, onClick }) {
   const col = tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : tone === 'ok' ? c.ok : c.textPrimary;
   return (
-    <button onClick={onClick} disabled={!onClick} className="focusable text-left rounded-xl p-4 fade-up transition-colors duration-150 row-hover" style={{ backgroundColor: c.surface, border: `1px solid ${tone === 'crit' ? hexToRgba(c.crit, 0.5) : c.hairline}`, cursor: onClick ? 'pointer' : 'default' }}>
-      <p className="text-xs" style={{ color: c.textTertiary }}>{label}</p>
-      <p className="text-3xl mono mt-1.5" style={{ color: col }}>{value}</p>
+    <button onClick={onClick} disabled={!onClick} className={'focusable text-left rounded-xl p-4 fade-up' + (onClick ? ' lift' : '')} style={{ backgroundColor: c.surface, border: `1px solid ${tone === 'crit' ? hexToRgba(c.crit, 0.45) : c.hairline}`, boxShadow: c.shadow, cursor: onClick ? 'pointer' : 'default' }}>
+      <p className="eyebrow" style={{ color: c.textTertiary }}>{label}</p>
+      <p className="text-[28px] leading-tight mono font-medium mt-1.5" style={{ color: col }}>{value}</p>
       <p className="text-[11px] mt-1" style={{ color: c.textTertiary }}>{sub}</p>
     </button>
   );
@@ -1590,54 +1660,43 @@ function AlertRow({ c, a, onNavigate, last }) {
   );
 }
 // ===========================================================================
-// OVERVIEW (Batch 33 / F-3b visual pass). Same data and the same navigation as before — /api/overview only, no new feed:
-// KPI cards with a tinted, decorative wave background (NOT a chart — the overview has no history, so nothing here pretends to be a trend),
-// Needs Attention as a table (Resource / Hostname / Environment / Severity / Problem / Since), and a Database Inventory with
-// search + an Environment filter + sortable/filterable columns. Servers table and size chart are unchanged.
+// OVERVIEW (Batch 34 / Quiet Signal). Same /api/overview data and navigation as before.
+// Hero status line (the app's voice) → 4 KPI cards whose mini-visuals are computed from real numbers (never decorative trends)
+// → Needs attention → Database inventory (search + environment filter) → Servers + size chart.
 // ===========================================================================
-const KPI_TINT = { blue: '#3B82F6', green: '#10B981', indigo: '#6366F1', red: '#EF4444', amber: '#F59E0B', cyan: '#06B6D4' };
-const envMeta = (e) => { const k = String(e || '').toUpperCase(); return ENV_META[k] ? { key: k, ...ENV_META[k] } : { key: k || '—', label: k || '—', color: ENV_META.OTHER.color }; };
-function EnvChip({ env }) {
-  const m = envMeta(env);
-  return <span className="text-[10px] font-medium tracking-wide px-2 py-0.5 rounded-md whitespace-nowrap" title={m.key} style={{ color: m.color, backgroundColor: hexToRgba(m.color, 0.12), border: `1px solid ${hexToRgba(m.color, 0.45)}` }}>{m.label}</span>;
+const envLabel = (e) => { const k = String(e || '').toUpperCase(); return (ENV_META[k] && ENV_META[k].label) || k || '—'; };
+function EnvChip({ c, env }) {
+  const hue = envHue(c, env);
+  return <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-md whitespace-nowrap" title={String(env || '').toUpperCase()} style={{ color: c.textSecondary, backgroundColor: c.raised }}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: hue }} />{envLabel(env)}</span>;
 }
-function SevChip({ c, sev }) {
-  const col = sev === 'crit' ? c.crit : sev === 'warn' ? c.warn : c.textTertiary;
-  return <span className="text-[10px] font-medium tracking-wide px-2 py-0.5 rounded-md whitespace-nowrap" style={{ color: col, backgroundColor: hexToRgba(col, 0.12), border: `1px solid ${hexToRgba(col, 0.45)}` }}>{sev === 'crit' ? 'CRITICAL' : sev === 'warn' ? 'WARNING' : 'INFO'}</span>;
+function ToneChip({ c, tone, children }) {
+  const col = tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : tone === 'ok' ? c.ok : tone === 'info' ? c.info : c.textTertiary;
+  return <span className="inline-flex items-center text-[11px] font-semibold tracking-wide px-2 py-0.5 rounded-md whitespace-nowrap mono" style={{ color: col, backgroundColor: hexToRgba(col, 0.1), border: `1px solid ${hexToRgba(col, 0.32)}` }}>{children}</span>;
 }
-function KpiWave({ color, id }) {
-  // decorative only (aria-hidden): a soft wave, deliberately not a rising line, so it can't be read as data
+function SevChip({ c, sev }) { return <ToneChip c={c} tone={sev === 'crit' ? 'crit' : sev === 'warn' ? 'warn' : 'info'}>{sev === 'crit' ? 'CRITICAL' : sev === 'warn' ? 'WARNING' : 'INFO'}</ToneChip>; }
+// segmented bar: one segment per item, coloured by health — the same language as the fleet strip
+function SegBar({ c, items }) {
+  if (!items.length) return <div className="h-1.5 rounded-full" style={{ backgroundColor: c.hairline }} />;
+  return <div className="flex gap-[2px] h-1.5">{items.map((h, i) => <span key={i} className="flex-1 rounded-full" style={{ backgroundColor: healthTint(c, h) }} />)}</div>;
+}
+function SplitBar({ c, parts }) {   // [{ v, color, label }]
+  const tot = parts.reduce((a, p) => a + p.v, 0);
+  if (!tot) return <div className="h-1.5 rounded-full" style={{ backgroundColor: hexToRgba(c.ok, 0.35) }} />;
+  return <div className="flex gap-[2px] h-1.5">{parts.filter((p) => p.v > 0).map((p, i) => <span key={i} title={p.label} className="rounded-full" style={{ flexGrow: p.v, flexBasis: 0, minWidth: 4, backgroundColor: p.color }} />)}</div>;
+}
+function KpiCard({ c, label, icon: Icon, value, unit, foot, viz, onClick, tone }) {
+  const edge = tone === 'crit' ? hexToRgba(c.crit, 0.45) : tone === 'warn' ? hexToRgba(c.warn, 0.4) : c.hairline;
   return (
-    <svg aria-hidden="true" viewBox="0 0 200 80" preserveAspectRatio="none" className="absolute right-0 bottom-0 pointer-events-none" style={{ width: '78%', height: '62%' }}>
-      <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity="0.32" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
-      <path d="M0,64 C30,46 58,70 96,54 S160,22 200,30 L200,80 L0,80 Z" fill={`url(#${id})`} />
-      <path d="M0,64 C30,46 58,70 96,54 S160,22 200,30" fill="none" stroke={color} strokeOpacity="0.55" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-      <path d="M40,80 C80,66 120,74 160,58 S190,48 200,50" fill="none" stroke={color} strokeOpacity="0.22" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-function KpiDelta({ c, d, upIsBad }) {
-  if (!d) return null;
-  const col = upIsBad == null ? c.signal : (d > 0) === upIsBad ? c.crit : c.ok;
-  return <span className="text-xs mono inline-flex items-center gap-0.5" title="change since this page was opened" style={{ color: col }}>{d > 0 ? <ArrowUp size={12} /> : <ArrowDown size={12} />}{d > 0 ? '+' : '−'}{Math.abs(d)}</span>;
-}
-function KpiCard({ c, id, icon: Icon, color, label, value, extra, sub, onClick }) {
-  return (
-    <button onClick={onClick} disabled={!onClick} className="focusable relative overflow-hidden text-left rounded-xl p-4 fade-up transition-colors duration-150" style={{ background: `linear-gradient(150deg, ${hexToRgba(color, 0.18)}, ${hexToRgba(color, 0.03)} 65%), ${c.surface}`, border: `1px solid ${hexToRgba(color, 0.38)}`, cursor: onClick ? 'pointer' : 'default', minHeight: 128 }}>
-      <KpiWave color={color} id={'kpiw-' + id} />
-      <div className="relative">
-        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg" style={{ backgroundColor: hexToRgba(color, 0.2), color }}><Icon size={15} /></span>
-        <p className="text-xs font-medium mt-2.5" style={{ color: c.textSecondary }}>{label}</p>
-        <div className="flex items-baseline gap-2 mt-1"><span className="text-2xl mono font-medium" style={{ color: c.textPrimary }}>{value}</span>{extra}</div>
-        {sub && <p className="text-[11px] mt-1" style={{ color: c.textTertiary }}>{sub}</p>}
-      </div>
+    <button onClick={onClick} disabled={!onClick} className={'focusable text-left rounded-xl p-4 flex flex-col gap-3 fade-up' + (onClick ? ' lift' : '')} style={{ backgroundColor: c.surface, border: `1px solid ${edge}`, boxShadow: c.shadow, cursor: onClick ? 'pointer' : 'default', minHeight: 136 }}>
+      <div className="flex items-center justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>{label}</span>{Icon && <Icon size={15} style={{ color: tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : c.textTertiary }} />}</div>
+      <div className="flex items-baseline gap-1.5"><span className="text-[30px] leading-none mono font-medium tracking-tight" style={{ color: c.textPrimary }}>{value}</span>{unit && <span className="text-sm mono" style={{ color: c.textTertiary }}>{unit}</span>}</div>
+      <div className="mt-auto flex flex-col gap-2">{viz}<div className="text-xs" style={{ color: c.textTertiary }}>{foot}</div></div>
     </button>
   );
 }
 const invType = (d) => (d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '' : d.cdb ? 'CDB' : 'Non-CDB');
 const invState = (d) => (isDownState(d.instance_status) ? d.instance_status : (d.open_mode || d.instance_status || 'no data'));
 function Overview({ c, fleet, onNavigate }) {
-  const base = useRef(null);                                  // values when this page was opened -> the small ↑/↓ deltas
   const [envF, setEnvF] = useState(''); const [invQ, setInvQ] = useState('');
   if (fleet.loading && !fleet.data) return <LiveSpinner c={c} />;
   if (!fleet.data) return <LiveErr c={c} msg={fleet.error} />;
@@ -1647,80 +1706,103 @@ function Overview({ c, fleet, onNavigate }) {
   const online = srvs.filter((x) => serverHealth(x) !== 'crit' && x.agent === 'VERIFIED').length, offline = srvs.length - online;
   const crit = (cn.alerts || {}).crit || 0, warn = (cn.alerts || {}).warn || 0;
   const needs = (o.alerts || []).filter((a) => a.sev !== 'info').slice(0, 8);
-  if (!srvs.length) return <EmptyState c={c} title="No servers registered yet" subtitle="Start by registering your servers and databases from Admin → Registry." action={<button onClick={() => onNavigate('admin-registry')} className="focusable text-xs px-3 py-1.5 rounded-md mt-3" style={{ backgroundColor: c.signal, color: '#fff' }}>Add your first server</button>} />;
-  if (!base.current) base.current = { dbs: dbs.length, alerts: crit + warn };
+  if (!srvs.length) return <EmptyState c={c} title="No servers registered yet" subtitle="Start by registering your servers and databases from Admin → Registry." action={<button onClick={() => onNavigate('admin-registry')} className="focusable text-xs px-3 py-1.5 rounded-md mt-3" style={{ backgroundColor: c.signal, color: c.onSignal }}>Add your first server</button>} />;
   const pdbTotal = dbs.reduce((a, d) => a + (Number(d.pdbs) || 0), 0);
+  const gb = Number(cn.total_db_gb) || dbs.reduce((a, d) => a + (Number(d.size_gb) || 0), 0);
+  const big = gb >= 1024; const dataVal = big ? gb / 1024 : gb;
+  const bySize = dbs.filter((d) => Number(d.size_gb) > 0).sort((a, b) => Number(b.size_gb) - Number(a.size_gb));
+  const top = bySize.slice(0, 4); const rest = bySize.slice(4).reduce((a, d) => a + Number(d.size_gb), 0);
+  const shades = [c.signal, hexToRgba(c.signal, 0.65), hexToRgba(c.signal, 0.42), hexToRgba(c.signal, 0.26)];
   const sizeChart = dbs.filter((d) => d.size_gb != null).map((d) => ({ name: d.name, gb: Number(d.size_gb) }));
   const envKeys = [...new Set(dbs.map((d) => String(d.env || '').toUpperCase()).filter(Boolean))].sort((a, b) => { const ia = ENV_ORDER.indexOf(a), ib = ENV_ORDER.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); });
   const q = invQ.trim().toLowerCase();
   const inv = dbs.filter((d) => (!envF || String(d.env || '').toUpperCase() === envF) && (!q || [d.name, d.host, d.version, d.role].some((x) => String(x || '').toLowerCase().includes(q))));
-  const dot = (d) => dbHealth(d);
-  const stateCol = (h) => (h === 'ok' ? c.ok : h === 'warn' ? c.warn : h === 'crit' ? c.crit : c.textTertiary);
+  const heroTone = crit ? 'crit' : warn ? 'warn' : 'ok';
+  const heroCol = heroTone === 'crit' ? c.crit : heroTone === 'warn' ? c.warn : c.ok;
+  const HeroIcon = heroTone === 'ok' ? CheckCircle2 : AlertTriangle;
+  const heroText = crit ? `${crit} critical${warn ? ` · ${warn} warning${warn === 1 ? '' : 's'}` : ''} need attention` : warn ? `${warn} warning${warn === 1 ? '' : 's'} to look at` : 'All systems normal';
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
-        <KpiCard c={c} id="dbs" icon={Database} color={KPI_TINT.blue} label="Total databases" value={dbs.length} extra={<KpiDelta c={c} d={dbs.length - base.current.dbs} />} sub={`${pdbTotal} PDB${pdbTotal === 1 ? '' : 's'} discovered`} onClick={() => onNavigate('servers-list')} />
-        <KpiCard c={c} id="dbonline" icon={CheckCircle2} color={down ? KPI_TINT.red : KPI_TINT.green} label="DBs online / offline" value={<>{dbOk}<span style={{ color: c.textTertiary }}> / </span><span style={{ color: down ? c.crit : c.textPrimary }}>{down}</span></>} sub={down ? `${down} down — needs action` : 'all reachable'} onClick={() => onNavigate('servers-list')} />
-        <KpiCard c={c} id="srv" icon={Server} color={offline ? KPI_TINT.red : KPI_TINT.indigo} label="Servers online / offline" value={<>{online}<span style={{ color: c.textTertiary }}> / </span><span style={{ color: offline ? c.crit : c.textPrimary }}>{offline}</span></>} sub={offline ? 'agent heartbeat lost on some' : 'agents reporting'} onClick={() => onNavigate('servers-list')} />
-        <KpiCard c={c} id="alerts" icon={AlertTriangle} color={crit ? KPI_TINT.red : warn ? KPI_TINT.amber : KPI_TINT.green} label="Active alerts" value={crit + warn} extra={<KpiDelta c={c} d={crit + warn - base.current.alerts} upIsBad />} sub={crit + warn ? 'open the alert list' : 'nothing open'} onClick={() => onNavigate('alerts')} />
-        <KpiCard c={c} id="sev" icon={Bell} color={KPI_TINT.amber} label="Critical / Warning" value={<span className="inline-flex items-center gap-3"><span className="inline-flex items-center gap-1.5" style={{ color: crit ? c.crit : c.textPrimary }}><span className="inline-block rounded-full" style={{ width: 9, height: 9, backgroundColor: c.crit }} />{crit}</span><span className="inline-flex items-center gap-1.5" style={{ color: warn ? c.warn : c.textPrimary }}><span className="inline-block rounded-full" style={{ width: 9, height: 9, backgroundColor: c.warn }} />{warn}</span></span>} sub="by severity" onClick={() => onNavigate('alerts')} />
-        <KpiCard c={c} id="data" icon={HardDrive} color={KPI_TINT.cyan} label="Data under management" value={cn.total_db_gb ? <>{fmtNum(cn.total_db_gb, 1)}<span className="text-sm ml-1" style={{ color: c.textTertiary }}>GB</span></> : '—'} sub={`across ${dbs.length} database${dbs.length === 1 ? '' : 's'}`} />
+      <div className="flex items-center gap-4 rounded-xl px-5 py-4 fade-up" style={{ backgroundColor: heroTone === 'ok' ? c.surface : hexToRgba(heroCol, 0.06), border: `1px solid ${heroTone === 'ok' ? c.hairline : hexToRgba(heroCol, 0.35)}`, boxShadow: c.shadow }}>
+        <span className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: hexToRgba(heroCol, 0.14), color: heroCol }}><HeroIcon size={20} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[20px] font-semibold tracking-tight" style={{ color: heroTone === 'ok' ? c.textPrimary : heroCol }}>{heroText}</p>
+          <p className="text-[13px] mt-0.5" style={{ color: c.textSecondary }}><span className="mono">{dbs.length}</span> databases · <span className="mono">{pdbTotal}</span> PDBs · <span className="mono">{srvs.length}</span> servers · <span className="mono">{gb ? fmtNum(dataVal, 1) + (big ? ' TB' : ' GB') : '—'}</span> under management</p>
+        </div>
+        {heroTone !== 'ok' && <button onClick={() => onNavigate('alerts')} className="focusable shrink-0 text-xs font-medium px-3 h-8 rounded-lg" style={{ backgroundColor: heroCol, color: heroTone === 'crit' ? '#fff' : '#1A1200' }}>Review alerts →</button>}
       </div>
 
-      <SectionCard c={c} title="Needs attention" action={<button onClick={() => onNavigate('alerts')} className="focusable text-xs px-2.5 py-1 rounded-md" style={{ color: c.signal, border: `1px solid ${hexToRgba(c.signal, 0.4)}` }}>All alerts →</button>}>
-        {needs.length === 0 ? (<div className="p-8 flex items-center gap-4"><span style={{ color: c.ok }}><CheckCircle2 size={28} /></span><div><p className="text-sm font-medium">Everything is normal</p><p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>All databases are reachable and no tablespace, disk or heartbeat threshold is crossed.</p></div></div>) : (
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiCard c={c} label="Databases online" icon={Database} tone={down ? 'crit' : null} onClick={() => onNavigate('servers-list')}
+          value={<><CountUp value={dbOk} /><span style={{ color: c.textTertiary }}>/{dbs.length}</span></>}
+          viz={<SegBar c={c} items={dbs.map((d) => dbHealth(d))} />} foot={down ? <span style={{ color: c.crit }}>{down} down — needs action</span> : 'all reachable'} />
+        <KpiCard c={c} label="Servers online" icon={Server} tone={offline ? 'crit' : null} onClick={() => onNavigate('servers-list')}
+          value={<><CountUp value={online} /><span style={{ color: c.textTertiary }}>/{srvs.length}</span></>}
+          viz={<SegBar c={c} items={srvs.map((x) => serverHealth(x))} />} foot={offline ? <span style={{ color: c.crit }}>{offline} without a heartbeat</span> : 'all agents reporting'} />
+        <KpiCard c={c} label="Active alerts" icon={Bell} tone={crit ? 'crit' : warn ? 'warn' : null} onClick={() => onNavigate('alerts')}
+          value={<CountUp value={crit + warn} />}
+          viz={<SplitBar c={c} parts={[{ v: crit, color: c.crit, label: `${crit} critical` }, { v: warn, color: c.warn, label: `${warn} warning` }]} />}
+          foot={<span className="inline-flex items-center gap-3"><span className="inline-flex items-center gap-1.5"><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.crit }} /><span className="mono">{crit}</span> critical</span><span className="inline-flex items-center gap-1.5"><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: c.warn }} /><span className="mono">{warn}</span> warning</span></span>} />
+        <KpiCard c={c} label="Data under management" icon={HardDrive}
+          value={gb ? <CountUp value={dataVal} decimals={1} /> : '—'} unit={gb ? (big ? 'TB' : 'GB') : null}
+          viz={<SplitBar c={c} parts={[...top.map((d, i) => ({ v: Number(d.size_gb), color: shades[i], label: `${d.name} · ${fmtNum(d.size_gb, 1)} GB` })), { v: rest, color: c.hairline, label: `others · ${fmtNum(rest, 1)} GB` }]} />}
+          foot={top.length ? <>largest <span className="mono" style={{ color: c.textSecondary }}>{top[0].name}</span> · <span className="mono">{fmtNum(top[0].size_gb, 1)} GB</span></> : 'sizes appear after the first poll'} />
+      </div>
+
+      <SectionCard c={c} title="Needs attention" action={<button onClick={() => onNavigate('alerts')} className="focusable text-xs font-medium px-2.5 h-7 rounded-md row-hover" style={{ color: c.signal }}>All alerts →</button>}>
+        {needs.length === 0 ? (<div className="p-6 flex items-center gap-4"><span className="h-9 w-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: hexToRgba(c.ok, 0.12), color: c.ok }}><CheckCircle2 size={18} /></span><div><p className="text-sm font-medium">Nothing needs you right now</p><p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>Every database is reachable and no tablespace, disk or heartbeat threshold is crossed.</p></div></div>) : (
           <div className="overflow-x-auto"><table className="w-full text-sm">
-            <thead><tr style={{ color: c.textTertiary }}>{['Resource', 'Hostname', 'Environment', 'Severity', 'Problem', 'Since'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs whitespace-nowrap">{h}</th>)}</tr></thead>
+            <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Resource', 'Host', 'Environment', 'Severity', 'Problem', 'Since'].map((h) => <th key={h} className="text-left font-medium px-5 py-2.5 whitespace-nowrap">{h}</th>)}</tr></thead>
             <tbody>{needs.map((a, i) => (
               <tr key={i} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts')}>
-                <td className="px-5 py-2.5"><span className="inline-flex items-center gap-2.5"><StatusDot status={a.sev} c={c} size={8} /><span className="mono" style={{ color: c.textPrimary }}>{a.db_id ? dbLabel({ name: a.source, host: a.host }) : a.source}</span></span></td>
+                <td className="px-5 py-2.5"><span className="inline-flex items-center gap-2.5"><StatusDot status={a.sev} c={c} size={7} /><span className="mono" style={{ color: c.textPrimary }}>{a.db_id ? dbLabel({ name: a.source, host: a.host }) : a.source}</span></span></td>
                 <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{a.host || '—'}</td>
-                <td className="px-5 py-2.5">{a.env ? <EnvChip env={a.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
+                <td className="px-5 py-2.5">{a.env ? <EnvChip c={c} env={a.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
                 <td className="px-5 py-2.5"><SevChip c={c} sev={a.sev} /></td>
-                <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary, wordBreak: 'break-word' }}>{a.msg}</td>
-                <td className="px-5 py-2.5 mono text-[11px] whitespace-nowrap" style={{ color: c.textTertiary }}>{a.since ? fmtSince(a.since) : '—'}</td>
+                <td className="px-5 py-2.5 text-[13px]" style={{ color: c.textPrimary, wordBreak: 'break-word' }}>{a.msg}</td>
+                <td className="px-5 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textTertiary }}>{a.since ? fmtSince(a.since) : '—'}</td>
               </tr>))}</tbody>
           </table></div>)}
       </SectionCard>
 
       <SectionCard c={c} title={`Database inventory (${inv.length === dbs.length ? dbs.length : `${inv.length} of ${dbs.length}`})`}
         action={<div className="flex items-center gap-2">
-          <span className="relative"><Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2" style={{ color: c.textTertiary }} /><input value={invQ} onChange={(e) => setInvQ(e.target.value)} placeholder="Search…" aria-label="Search databases" className="focusable text-xs pl-6 pr-2.5 py-1.5 rounded-md" style={{ ...selStyle(c), width: 150 }} /></span>
-          <select value={envF} onChange={(e) => setEnvF(e.target.value)} aria-label="Environment" className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}><option value="">All environments</option>{envKeys.map((k) => <option key={k} value={k}>{envMeta(k).label}</option>)}</select>
+          <span className="relative"><Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: c.textTertiary }} /><input value={invQ} onChange={(e) => setInvQ(e.target.value)} placeholder="Search…" aria-label="Search databases" className="text-xs pl-7 pr-2.5 h-8 rounded-lg" style={{ ...selStyle(c), width: 170 }} /></span>
+          <select value={envF} onChange={(e) => setEnvF(e.target.value)} aria-label="Environment" className="text-xs px-2.5 h-8 rounded-lg" style={selStyle(c)}><option value="">All environments</option>{envKeys.map((k) => <option key={k} value={k}>{envLabel(k)}</option>)}</select>
         </div>}>
-        <DataTable c={c} rows={inv} rowKey={(d) => d.id} empty="No databases match." thClass="px-4 py-2" cols={[
+        <DataTable c={c} rows={inv} rowKey={(d) => d.id} empty="No databases match." thClass="px-4 py-2.5" cols={[
           { key: '_h', label: '', plain: true }, { key: 'name', label: 'Database' }, { key: 'type', label: 'Type', get: invType }, { key: 'role', label: 'Role' }, { key: 'version', label: 'Version' },
-          { key: 'state', label: 'State', get: invState }, { key: 'size_gb', label: 'Size', type: 'num' }, { key: 'uptime', label: 'Uptime' }, { key: 'host', label: 'Host' }, { key: 'env', label: 'Environment', get: (d) => envMeta(d.env).label }]}
-          renderRow={(d) => { const h = dot(d); return (
+          { key: 'state', label: 'State', get: invState }, { key: 'size_gb', label: 'Size', type: 'num' }, { key: 'uptime', label: 'Uptime' }, { key: 'host', label: 'Host' }, { key: 'env', label: 'Environment', get: (d) => envLabel(d.env) }]}
+          renderRow={(d) => { const h = dbHealth(d); return (
             <tr className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`db-${d.id}`)}>
-              <td className="px-4 py-2.5"><StatusDot status={h} c={c} /></td>
+              <td className="px-4 py-2.5"><StatusDot status={h} c={c} size={7} /></td>
               <td className="px-4 py-2.5 mono">{dbLabel({ name: d.name, host: d.host })}</td>
-              <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '—' : d.cdb ? `CDB · ${d.pdbs == null ? '?' : d.pdbs} PDB` : 'Non-CDB'}</td>
+              <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }}>{d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '—' : d.cdb ? `CDB · ${d.pdbs == null ? '?' : d.pdbs} PDB` : 'Non-CDB'}</td>
               <td className="px-4 py-2.5 text-xs" style={{ color: c.textSecondary }}>{d.role || '—'}</td>
               <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{d.version || '—'}</td>
-              <td className="px-4 py-2.5"><span className="text-[10px] font-medium mono px-2 py-0.5 rounded-md whitespace-nowrap" style={{ backgroundColor: hexToRgba(stateCol(h), 0.12), color: stateCol(h), border: `1px solid ${hexToRgba(stateCol(h), 0.4)}` }}>{invState(d)}</span></td>
+              <td className="px-4 py-2.5"><ToneChip c={c} tone={h}>{invState(d)}</ToneChip></td>
               <td className="px-4 py-2.5 mono text-right whitespace-nowrap">{d.size_gb != null ? fmtNum(d.size_gb, 1) + ' GB' : '—'}</td>
               <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }}>{d.uptime || '—'}</td>
               <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{d.host}</td>
-              <td className="px-4 py-2.5">{d.env ? <EnvChip env={d.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
+              <td className="px-4 py-2.5">{d.env ? <EnvChip c={c} env={d.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
             </tr>); }} />
       </SectionCard>
 
-      <div className="grid grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-5">
         <SectionCard c={c} title={`Servers (${srvs.length})`}>
-          <table className="w-full text-sm"><thead><tr style={{ color: c.textTertiary }}>{['', 'Host', 'OS', 'CPU', 'Memory', 'Disk'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
+          <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['', 'Host', 'OS', 'CPU', 'Memory', 'Disk'].map((h) => <th key={h} className="text-left font-medium px-5 py-2.5">{h}</th>)}</tr></thead>
             <tbody>{srvs.map((x) => { const dk = Math.max(Number(x.disk_root) || 0, Number(x.disk_u01) || 0); const live = x.agent === 'VERIFIED' && x.cpu != null; return (
               <tr key={x.id} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`srv-${x.id}`)}>
-                <td className="px-5 py-2.5"><StatusDot status={serverHealth(x)} c={c} /></td><td className="px-5 py-2.5 mono">{x.hostname}</td><td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.os || '—'}</td>
-                {[x.cpu, x.mem, dk || null].map((v, i) => <td key={i} className="px-5 py-2.5" style={{ width: 96 }}>{live && v != null ? (<div className="flex items-center gap-2"><span className="mono text-xs w-8">{Math.round(v)}%</span><Bar1 pct={Number(v)} c={c} /></div>) : <span style={{ color: c.textTertiary }}>—</span>}</td>)}
+                <td className="px-5 py-2.5"><StatusDot status={serverHealth(x)} c={c} size={7} /></td><td className="px-5 py-2.5 mono">{x.hostname}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}>{x.os || '—'}</td>
+                {[x.cpu, x.mem, dk || null].map((v, i) => <td key={i} className="px-5 py-2.5" style={{ width: 110 }}>{live && v != null ? (<div className="flex items-center gap-2"><span className="mono text-xs w-9">{Math.round(v)}%</span><Bar1 pct={Number(v)} c={c} /></div>) : <span style={{ color: c.textTertiary }}>—</span>}</td>)}
               </tr>); })}</tbody></table>
         </SectionCard>
         <SectionCard c={c} title="Database size (GB)">
           {sizeChart.length === 0 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Sizes appear after the first database poll.</p> : (
-            <div className="p-4" style={{ height: Math.max(150, sizeChart.length * 38 + 40) }}><ResponsiveContainer width="100%" height="100%"><BarChart data={sizeChart} layout="vertical" margin={{ left: 10, right: 20 }}>
-              <XAxis type="number" stroke={c.textTertiary} fontSize={11} /><YAxis type="category" dataKey="name" stroke={c.textTertiary} fontSize={11} width={90} />
-              <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 12 }} formatter={(v) => [v + ' GB', 'size']} />
-              <Bar dataKey="gb" radius={[0, 4, 4, 0]}>{sizeChart.map((e, i) => <Cell key={i} fill={c.signal} />)}</Bar></BarChart></ResponsiveContainer></div>)}
+            <div className="p-4" style={{ height: Math.max(150, sizeChart.length * 34 + 40) }}><ResponsiveContainer width="100%" height="100%"><BarChart data={sizeChart} layout="vertical" margin={{ left: 10, right: 20 }}>
+              <XAxis type="number" stroke={c.textTertiary} fontSize={11} tickLine={false} axisLine={{ stroke: c.hairline }} /><YAxis type="category" dataKey="name" stroke={c.textTertiary} fontSize={11} width={96} tickLine={false} axisLine={false} />
+              <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, borderRadius: 10, fontSize: 12, boxShadow: c.shadowPop }} formatter={(v) => [v + ' GB', 'size']} />
+              <Bar dataKey="gb" radius={[0, 5, 5, 0]} maxBarSize={18}>{sizeChart.map((e, i) => <Cell key={i} fill={hexToRgba(c.signal, 0.8)} />)}</Bar></BarChart></ResponsiveContainer></div>)}
         </SectionCard>
       </div>
     </div>
@@ -1806,7 +1888,7 @@ function RunScriptCard({ c, server }) {
         <div className="flex gap-2">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="script name, e.g. health_check.py" className="text-sm px-3 py-1.5 rounded-md flex-1 mono" style={inp} />
           <input value={args} onChange={(e) => setArgs(e.target.value)} placeholder="args (optional)" className="text-sm px-3 py-1.5 rounded-md flex-1 mono" style={inp} />
-          <button onClick={run} disabled={busy || !name.trim()} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy || !name.trim() ? 0.6 : 1 }}>{busy ? 'Running…' : 'Run'}</button>
+          <button onClick={run} disabled={busy || !name.trim()} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy || !name.trim() ? 0.6 : 1 }}>{busy ? 'Running…' : 'Run'}</button>
         </div>
         {res && (<div><p className="text-xs" style={{ color: res.ok ? c.ok : c.crit }}>{res.head}</p>{res.out && <pre className="text-xs mono whitespace-pre-wrap p-3 rounded-md mt-2" style={{ backgroundColor: c.raised, color: c.textSecondary, maxHeight: 260, overflow: 'auto' }}>{res.out}</pre>}</div>)}
       </div>
@@ -2038,7 +2120,7 @@ function FilterPopover({ c, col, rows, filt, sort, anchor, onSort, onChange, onC
       </div>
       <div className="flex justify-between pt-1" style={{ borderTop: `1px solid ${c.hairline}` }}>
         <button onClick={() => { onChange(null); }} className="focusable px-2 py-1 rounded-md" style={{ color: c.textSecondary }}>Clear filter</button>
-        <button onClick={onClose} className="focusable px-3 py-1 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>Done</button>
+        <button onClick={onClose} className="focusable px-3 py-1 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>Done</button>
       </div>
     </div>, document.body);
 }
@@ -2076,7 +2158,7 @@ function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows match.',
   return (
     <div>
       <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr style={{ color: c.textTertiary }}>{sr && <th className="font-normal text-xs text-right" style={{ width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }} title="Row number">#</th>}{cols.map((col) => {
+        <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{sr && <th className="font-normal text-xs text-right" style={{ width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }} title="Row number">#</th>}{cols.map((col) => {
           const sorted = sort && sort.key === col.key ? sort.dir : null; const filtered = !!(filters[col.key] && (filters[col.key].text || filters[col.key].set));
           if (col.plain) return <th key={col.key} className={'text-left font-normal text-xs ' + thClass}>{col.label}</th>;
           return (<th key={col.key} className={'font-normal text-xs ' + thClass + (col.type === 'num' ? ' text-right' : ' text-left')} style={{ whiteSpace: 'nowrap' }}>
@@ -2299,7 +2381,7 @@ function FragTabLive({ c, data, loading, error, onMap }) {
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2 flex-wrap sticky top-14 z-[5] py-1">
         {[['ts', 'Tablespaces', ts.length], ['tbl', 'Tables', tbl.length], ['idx', 'Indexes', idx.length]].map(([k, l, n]) => (
-          <button key={k} onClick={() => setSec(k)} className="focusable text-xs px-3 py-1.5 rounded-full transition-colors duration-150" style={{ backgroundColor: sec === k ? c.signal : c.surface, color: sec === k ? '#fff' : c.textSecondary, border: `1px solid ${sec === k ? c.signal : c.hairline}` }}>{l} <span className="mono opacity-80">({n})</span></button>))}
+          <button key={k} onClick={() => setSec(k)} className="focusable text-xs px-3 py-1.5 rounded-full transition-colors duration-150" style={{ backgroundColor: sec === k ? c.signal : c.surface, color: sec === k ? c.onSignal : c.textSecondary, border: `1px solid ${sec === k ? c.signal : c.hairline}` }}>{l} <span className="mono opacity-80">({n})</span></button>))}
         <span className="text-[11px] ml-1" style={{ color: c.textTertiary }}>Pick a section — each list scrolls on its own.</span>
       </div>
       {sec === 'ts' && (<SectionCard c={c} title="Tablespace free-space fragmentation">
@@ -2489,7 +2571,7 @@ function DgBrokerModal({ c, open, onClose, p, stbys, initial, onDone }) {
   const stbyOptions = stbys || [];
   useEffect(() => { if (open) { setStby(stbyOptions.length === 1 ? (stbyOptions[0].db_unique_name || stbyOptions[0].name) : ''); setMode(initial === 'validate' ? 'view' : 'view'); setView(initial === 'validate' ? 'validate' : 'config'); setPhase('pick'); setRes(null); setErr(''); } }, [open, initial]);   // eslint-disable-line react-hooks/exhaustive-deps
   const inp = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
-  const btn = (active, color) => ({ backgroundColor: active ? c.signal : c.void, color: active ? '#fff' : (color || c.textPrimary), border: `1px solid ${active ? c.signal : c.hairline}` });
+  const btn = (active, color) => ({ backgroundColor: active ? c.signal : c.void, color: active ? c.onSignal : (color || c.textPrimary), border: `1px solid ${active ? c.signal : c.hairline}` });
   const needsStby = mode === 'view' ? ['standby','verbose_standby','validate'].includes(view) : ['apply-on','apply-off'].includes(state);
   async function run() {
     setErr(''); setPhase('running');
@@ -2550,7 +2632,7 @@ function DgBrokerModal({ c, open, onClose, p, stbys, initial, onDone }) {
           <p className="text-[10px] mono" style={{ color: c.textTertiary }}>{phase === 'running' ? 'Running on the primary…' : (needsStby && stby ? '→ ' + stby : '→ ' + (pName || 'primary'))}</p>
           {phase !== 'running' && (
             <button onClick={run} className="focusable text-sm font-medium px-4 py-2 rounded-md transition-all duration-150"
-              style={{ backgroundColor: (mode === 'state') ? c.crit : c.ok, color: '#fff', border: `1px solid ${(mode === 'state') ? c.crit : c.ok}`, boxShadow: `0 0 0 0 ${hexToRgba((mode === 'state') ? c.crit : c.ok, 0)}` }}
+              style={{ backgroundColor: (mode === 'state') ? c.crit : c.ok, color: c.onOk, border: `1px solid ${(mode === 'state') ? c.crit : c.ok}`, boxShadow: `0 0 0 0 ${hexToRgba((mode === 'state') ? c.crit : c.ok, 0)}` }}
               onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-1px)'; e.currentTarget.style.boxShadow = `0 3px 10px ${hexToRgba((mode === 'state') ? c.crit : c.ok, 0.4)}`; }}
               onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.boxShadow = 'none'; }}>
               {mode === 'state' ? 'Apply state change' : 'Run ' + view}
@@ -2704,7 +2786,7 @@ function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh }) {
   }, [dbId, cfg.auto, drSec]);
 
   const g = grp;   // only the real dggroup doc (has .primary); the parent's `data` is the dataguard shape, not used here
-  const cfgBtn = (active) => (<button onClick={() => setShowCfg(!showCfg)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: showCfg ? c.signal : c.raised, color: showCfg ? '#fff' : c.textPrimary, border: `1px solid ${showCfg ? c.signal : c.hairline}` }}>⚙ Config</button>);
+  const cfgBtn = (active) => (<button onClick={() => setShowCfg(!showCfg)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: showCfg ? c.signal : c.raised, color: showCfg ? c.onSignal : c.textPrimary, border: `1px solid ${showCfg ? c.signal : c.hairline}` }}>⚙ Config</button>);
   const overall = g && g.overall;
   const ovColor = overall === 'crit' ? c.crit : overall === 'warn' ? c.warn : overall === 'ok' ? c.ok : c.textTertiary;
   const ovLabel = overall === 'ok' ? 'IN SYNC' : overall === 'warn' ? 'NEEDS ATTENTION' : overall === 'crit' ? 'PROBLEM' : 'UNKNOWN';
@@ -2743,7 +2825,7 @@ function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh }) {
               <button onClick={() => setDrSec(drSec + 1)} className="focusable text-xs px-2 py-1.5 rounded-r-md" style={{ color: c.textSecondary }}>+</button>
             </div>
             <div className="w-px h-6" style={{ background: c.hairline }} />
-            <button onClick={() => setBrokerOpen(true)} className="focusable text-xs px-2.5 py-1.5 rounded-md" title="DR Broker Console (dgmgrl views + state changes)" style={{ backgroundColor: c.signal, color: '#fff', border: `1px solid ${c.signal}` }}>DG Broker</button>
+            <button onClick={() => setBrokerOpen(true)} className="focusable text-xs px-2.5 py-1.5 rounded-md" title="DR Broker Console (dgmgrl views + state changes)" style={{ backgroundColor: c.signal, color: c.onSignal, border: `1px solid ${c.signal}` }}>DG Broker</button>
             <button onClick={async () => {
               try {
                 const j = await runAction({ database_id: p.db_id, action_name: 'switch_logfile', parameters: {} }, 30000);
@@ -2763,7 +2845,7 @@ function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh }) {
                 if (onRefresh) onRefresh();
               } catch (e) { setDiagRes({ stby: target, ok: false, output: 'Error: ' + e.message }); }
             }} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-all duration-150" title="Broker VALIDATE: is the standby ready for switchover/failover? — runs immediately" style={{ backgroundColor: c.void, color: c.textPrimary, border: `1px solid ${c.hairline}` }} onMouseEnter={(e) => { e.currentTarget.style.borderColor = c.signal; e.currentTarget.style.color = c.signal; }} onMouseLeave={(e) => { e.currentTarget.style.borderColor = c.hairline; e.currentTarget.style.color = c.textPrimary; }}>Diagnose</button>
-            <button onClick={() => (pip.activeFor === dbId ? pip.stop() : pip.start(dbId))} className="focusable text-xs px-2.5 py-1.5 rounded-md" title={pip.activeFor === dbId ? 'Stop the floating live-DR watch' : 'Open a floating live-DR watch (picture-in-picture) for this DB'} style={{ backgroundColor: pip.activeFor === dbId ? c.ok : c.void, color: pip.activeFor === dbId ? '#fff' : c.textPrimary, border: `1px solid ${pip.activeFor === dbId ? c.ok : c.hairline}` }}>{pip.activeFor === dbId ? '📌 PiP on' : '📌 PiP'}</button>
+            <button onClick={() => (pip.activeFor === dbId ? pip.stop() : pip.start(dbId))} className="focusable text-xs px-2.5 py-1.5 rounded-md" title={pip.activeFor === dbId ? 'Stop the floating live-DR watch' : 'Open a floating live-DR watch (picture-in-picture) for this DB'} style={{ backgroundColor: pip.activeFor === dbId ? c.ok : c.void, color: pip.activeFor === dbId ? c.onOk : c.textPrimary, border: `1px solid ${pip.activeFor === dbId ? c.ok : c.hairline}` }}>{pip.activeFor === dbId ? '📌 PiP on' : '📌 PiP'}</button>
             {cfgBtn()}
           </div>
         </div>
@@ -3120,7 +3202,7 @@ function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId, canRu
       </div>
     );
   };
-  const pill = (key, label) => (<button onClick={() => setCls(key)} className="focusable text-[11px] px-2.5 py-1 rounded-md" style={{ backgroundColor: cls === key ? c.signal : c.raised, color: cls === key ? '#fff' : c.textSecondary, border: `1px solid ${cls === key ? c.signal : c.hairline}` }}>{label}</button>);
+  const pill = (key, label) => (<button onClick={() => setCls(key)} className="focusable text-[11px] px-2.5 py-1 rounded-md" style={{ backgroundColor: cls === key ? c.signal : c.raised, color: cls === key ? c.onSignal : c.textSecondary, border: `1px solid ${cls === key ? c.signal : c.hairline}` }}>{label}</button>);
 
   const chip = (st) => <span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: hexToRgba(lbTone(c, st), 0.14), color: lbTone(c, st) }}>{st || '—'}</span>;
   return (
@@ -3194,7 +3276,7 @@ function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId, canRu
                             className="focusable text-[11px] h-7 rounded-md flex items-center justify-center"
                             style={{
                               backgroundColor: selected ? c.signal : (isToday ? hexToRgba(c.signal, 0.12) : 'transparent'),
-                              color: disabled ? c.textTertiary : (selected ? '#fff' : (isToday ? c.signal : c.textPrimary)),
+                              color: disabled ? c.textTertiary : (selected ? c.onSignal : (isToday ? c.signal : c.textPrimary)),
                               border: isToday && !selected ? `1px solid ${c.signal}` : '1px solid transparent',
                               fontWeight: selected ? 600 : 400,
                               cursor: disabled ? 'not-allowed' : 'pointer'
@@ -3209,7 +3291,7 @@ function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId, canRu
                   {/* footer: Today + Done */}
                   <div className="flex items-center justify-between px-2.5 py-2" style={{ borderTop: `1px solid ${c.hairline}`, backgroundColor: c.raised }}>
                     <button onClick={() => { const t = new Date(); setCalY(t.getFullYear()); setCalM(t.getMonth()); setSinceP({ y: String(t.getFullYear()), m: String(t.getMonth()+1).padStart(2,'0'), d: String(t.getDate()).padStart(2,'0') }); setSinceMode(true); setSinceDraft(false); setCalOpen(false); }} className="focusable text-[11px] px-2 py-1 rounded" style={{ color: c.textSecondary, backgroundColor: 'transparent', border: `1px solid ${c.hairline}` }}>Today</button>
-                    <button onClick={() => { setSinceMode(true); setSinceDraft(false); setCalOpen(false); }} className="focusable text-[11px] px-2.5 py-1 rounded" style={{ color: '#fff', backgroundColor: c.signal, border: 'none' }}>Done</button>
+                    <button onClick={() => { setSinceMode(true); setSinceDraft(false); setCalOpen(false); }} className="focusable text-[11px] px-2.5 py-1 rounded" style={{ color: c.onSignal, backgroundColor: c.signal, border: 'none' }}>Done</button>
                   </div>
                 </div>}
                 <button onClick={() => { setSinceMode(false); setSinceDraft(false); setCalOpen(false); setDays(365); }} className="focusable text-[11px] px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textSecondary, border: `1px solid ${c.hairline}` }}>Clear</button>
@@ -3540,7 +3622,7 @@ function PrivCheck({ c, read, sel }) {
           <label className="flex flex-col gap-1 text-xs" style={{ color: c.textTertiary }}>Owner<input value={f.owner} onChange={(e) => setF({ ...f, owner: e.target.value })} aria-label="Owner" placeholder="APP_USER" className="text-sm px-3 py-1.5 rounded-md mono" style={inp} /></label>
           <label className="flex flex-col gap-1 text-xs" style={{ color: c.textTertiary }}>Object (table, view, package…)<input value={f.object} onChange={(e) => setF({ ...f, object: e.target.value })} aria-label="Object" placeholder="ORDERS" className="text-sm px-3 py-1.5 rounded-md mono" style={inp} /></label>
           <label className="flex flex-col gap-1 text-xs" style={{ color: c.textTertiary }}>User or role (optional)<input value={f.principal} onChange={(e) => setF({ ...f, principal: e.target.value })} aria-label="User or role" placeholder={sel ? sel.name + ' (selected)' : 'any'} className="text-sm px-3 py-1.5 rounded-md mono" style={inp} /></label>
-          <button onClick={run} disabled={!f.owner || !f.object || st.loading} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: !f.owner || !f.object ? 0.5 : 1 }}>{st.loading ? 'Checking…' : 'Check'}</button>
+          <button onClick={run} disabled={!f.owner || !f.object || st.loading} className="focusable text-xs px-4 py-2 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: !f.owner || !f.object ? 0.5 : 1 }}>{st.loading ? 'Checking…' : 'Check'}</button>
         </div>
       </SectionCard>
       {st.error && <LiveErr c={c} msg={st.error} />}
@@ -3914,7 +3996,7 @@ function AlertLive({ c, read, rules, dbRole }) {
       <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.1), border: `1px solid ${hexToRgba(c.warn, 0.35)}`, color: c.textPrimary }}><b style={{ color: c.warn }}>LIVE</b> — the raw alert log, <b>not de-noised</b>. Lines your ignore list would skip are dimmed and tagged; the Historical view is the logged record.</div>
       <SectionCard c={c}>
         <div className="p-3 flex items-center gap-2 flex-wrap">
-          <button onClick={() => setRunning(!running)} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: running ? hexToRgba(c.crit, 0.16) : c.signal, color: running ? c.crit : '#fff' }}>{running ? 'Pause' : (lines.length ? 'Resume' : 'Start')}</button>
+          <button onClick={() => setRunning(!running)} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: running ? hexToRgba(c.crit, 0.16) : c.signal, color: running ? c.crit : c.onSignal }}>{running ? 'Pause' : (lines.length ? 'Resume' : 'Start')}</button>
           <button onClick={() => { setLines([]); pos.current = null; }} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}>Clear</button>
           <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={f.errors} onChange={(e) => setF({ ...f, errors: e.target.checked })} style={{ accentColor: c.signal }} />Errors only</label>
           <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={f.hideIgnored} onChange={(e) => setF({ ...f, hideIgnored: e.target.checked })} style={{ accentColor: c.signal }} />Hide ignored</label>
@@ -4653,9 +4735,9 @@ function RedoActionModal({ c, open, onClose, spec, dbId, dbName, env, onDone }) 
         <div className="flex justify-end gap-2">
           <button onClick={onClose} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ color: c.textSecondary }}>{phase === 'done' ? 'Close' : 'Cancel'}</button>
           {phase === 'preview' && <button onClick={() => { setPhase('form'); setRes(null); setTyped(''); }} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>Back</button>}
-          {(phase === 'form' || phase === 'previewing') && <button onClick={() => go(!!spec.structural)} disabled={busy || (isProd && !spec.structural && !ack)} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy || (isProd && !spec.structural && !ack) ? 0.5 : 1 }}>{busy ? 'Working…' : (spec.structural ? 'Preview (dry run)' : (spec.runLabel || 'Run'))}</button>}
-          {phase === 'running' && <button disabled className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: 0.6 }}>Working…</button>}
-          {phase === 'preview' && res && res.ok && !res.noop && <button onClick={() => go(false)} disabled={!mayApply} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: spec.danger ? c.crit : c.signal, color: '#fff', opacity: mayApply ? 1 : 0.4 }}>{spec.applyLabel || 'Apply'}</button>}
+          {(phase === 'form' || phase === 'previewing') && <button onClick={() => go(!!spec.structural)} disabled={busy || (isProd && !spec.structural && !ack)} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy || (isProd && !spec.structural && !ack) ? 0.5 : 1 }}>{busy ? 'Working…' : (spec.structural ? 'Preview (dry run)' : (spec.runLabel || 'Run'))}</button>}
+          {phase === 'running' && <button disabled className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: 0.6 }}>Working…</button>}
+          {phase === 'preview' && res && res.ok && !res.noop && <button onClick={() => go(false)} disabled={!mayApply} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: spec.danger ? c.crit : c.signal, color: c.onSignal, opacity: mayApply ? 1 : 0.4 }}>{spec.applyLabel || 'Apply'}</button>}
         </div>
       </div>
     </Modal>
@@ -4988,7 +5070,7 @@ function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSea
       {unregistered.length > 0 && (
         <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-md text-xs" style={{ backgroundColor: hexToRgba(c.signal, 0.1), color: c.textPrimary, border: `1px solid ${hexToRgba(c.signal, 0.3)}` }}>
           <span>{unregistered.length} pluggable database{unregistered.length > 1 ? 's' : ''} found that {unregistered.length > 1 ? 'are' : 'is'} not in the tree yet: <span className="mono">{unregistered.map((x) => x.name).join(', ')}</span></span>
-          <button onClick={async () => { try { const r = await api('/api/registry/databases/' + dbId + '/sync-pdbs', { method: 'POST' }); if (onRegistryChanged) await onRegistryChanged(); toast.ok(r.added && r.added.length ? 'Added to tree: ' + r.added.join(', ') : 'Nothing new to add'); } catch (e) { toast.err(e.message); } }} className="focusable px-3 py-1 rounded-md shrink-0" style={{ backgroundColor: c.signal, color: '#fff' }}>Add to tree</button>
+          <button onClick={async () => { try { const r = await api('/api/registry/databases/' + dbId + '/sync-pdbs', { method: 'POST' }); if (onRegistryChanged) await onRegistryChanged(); toast.ok(r.added && r.added.length ? 'Added to tree: ' + r.added.join(', ') : 'Nothing new to add'); } catch (e) { toast.err(e.message); } }} className="focusable px-3 py-1 rounded-md shrink-0" style={{ backgroundColor: c.signal, color: c.onSignal }}>Add to tree</button>
         </div>
       )}
 
@@ -5000,8 +5082,8 @@ function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSea
         : <DbDownPanel c={c} db={isPdb ? { ...db, name: db.name } : db} info={info} canRun={canRun} isPdbCtx={isPdb} isAtp={isAtp} onDone={() => live.reload()} />)}
 
       {!(dbDown || pdbClosed) && (<div className="sticky top-0 z-10 py-2 flex items-center justify-between flex-wrap gap-2 transition-colors duration-150" style={{ backgroundColor: c.void }}>
-        <div ref={tabBarRef} title="Scroll here to step through tabs" className="flex gap-1 rounded-lg p-1 w-fit overflow-x-auto transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
-          {tabs.map((t) => (<button key={t.id} onClick={() => setTab(t.id)} className="focusable text-sm px-3.5 py-1.5 rounded-md transition-colors duration-150 shrink-0" style={{ backgroundColor: selTab === t.id ? c.raised : 'transparent', color: selTab === t.id ? c.textPrimary : c.textSecondary }}>{t.label}</button>))}
+        <div ref={tabBarRef} title="Scroll here to step through tabs" className="flex gap-1 rounded-xl p-1 w-fit max-w-full overflow-x-auto" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
+          {tabs.map((t) => (<button key={t.id} onClick={() => setTab(t.id)} className="focusable text-sm px-3.5 py-1.5 rounded-md transition-colors duration-150 shrink-0" style={{ backgroundColor: selTab === t.id ? c.raised : 'transparent', color: selTab === t.id ? c.textPrimary : c.textSecondary, boxShadow: selTab === t.id ? `inset 0 -2px 0 ${c.signal}` : 'none' }}>{t.label}</button>))}
         </div>
         <RefreshBadge c={c} meta={d.meta(selTab)} />
       </div>)}
@@ -5153,7 +5235,7 @@ function ConfirmDialog({ c, open, title, message, confirmLabel = 'Confirm', dang
         </>)}
         <div className="flex justify-end gap-2">
           <button onClick={onCancel} disabled={busy} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>Cancel</button>
-          <button onClick={onConfirm} disabled={busy || !okProd} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: danger ? c.crit : c.signal, color: '#fff', opacity: busy || !okProd ? 0.5 : 1 }}>{busy ? 'Working…' : confirmLabel}</button>
+          <button onClick={onConfirm} disabled={busy || !okProd} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: danger ? c.crit : c.signal, color: c.onSignal, opacity: busy || !okProd ? 0.5 : 1 }}>{busy ? 'Working…' : confirmLabel}</button>
         </div>
       </div>
     </Modal>
@@ -5192,7 +5274,7 @@ function CronScriptModal({ c, server, line, onClose }) {
         <div className="flex justify-end gap-2 pt-1">
           <button onClick={copy} disabled={!f} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ ...btn, opacity: f ? 1 : 0.5 }}><Copy size={12} />{copied ? 'Copied' : 'Copy'}</button>
           <button onClick={download} disabled={!f} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ ...btn, opacity: f ? 1 : 0.5 }}><Download size={12} />Download</button>
-          <button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>Close</button>
+          <button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>Close</button>
         </div>
       </div>
     </Modal>
@@ -5732,7 +5814,7 @@ function AtpPackView({ c, dbId, pack }) {
   const pending = secs.filter((x) => x.pending_grants).length;
   return (
     <div className="flex flex-col gap-5">
-      <SectionCard c={c} title={copy.title} action={<button onClick={run} disabled={loading} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: res ? c.raised : c.signal, color: res ? c.textPrimary : '#fff', opacity: loading ? 0.5 : 1 }}><RefreshCw size={13} style={loading ? { animation: 'spin-loop 0.9s linear infinite' } : undefined} />{res ? 'Refresh' : 'Run checks'}</button>}>
+      <SectionCard c={c} title={copy.title} action={<button onClick={run} disabled={loading} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: res ? c.raised : c.signal, color: res ? c.textPrimary : c.onSignal, opacity: loading ? 0.5 : 1 }}><RefreshCw size={13} style={loading ? { animation: 'spin-loop 0.9s linear infinite' } : undefined} />{res ? 'Refresh' : 'Run checks'}</button>}>
         <div className="p-5 flex flex-wrap items-center gap-3">
           <p className="text-xs flex-1" style={{ color: c.textTertiary, minWidth: 260 }}>{copy.blurb} Runs only when you press the button.</p>
           {d && d.queried_at && <span className="text-xs" style={{ color: c.textTertiary }}>Checked {fmtDateTime(d.queried_at)}{d.duration_ms != null ? ` · ${(d.duration_ms / 1000).toFixed(1)}s` : ''}</span>}
@@ -5842,7 +5924,7 @@ function CronPage({ c, server, canManage, tick = 0 }) {
           <div className="p-5 flex flex-col gap-2">
             <div className="flex gap-2">
               <input value={line} onChange={(e) => setLine(e.target.value)} placeholder="0 2 * * * /u01/scripts/cleanup.sh" className="text-sm px-3 py-1.5 rounded-md flex-1 mono" style={inp} />
-              <button disabled={!draftOk || busy} onClick={() => setConfirm({ action: 'add_cron_entry', job: draft, crit: CRIT_PATTERN.test(draft.cmd) })} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: draftOk ? 1 : 0.5 }}>Add</button>
+              <button disabled={!draftOk || busy} onClick={() => setConfirm({ action: 'add_cron_entry', job: draft, crit: CRIT_PATTERN.test(draft.cmd) })} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: draftOk ? 1 : 0.5 }}>Add</button>
             </div>
             <p className="text-[11px]" style={{ color: draft ? (draftOk ? c.ok : c.crit) : c.textTertiary }}>{!draft ? 'Five schedule fields followed by the command, on one line.' : draftOk ? 'Runs: ' + draftHuman : 'Not a valid cron line — need five schedule fields (or an @macro) followed by a command.'}</p>
           </div>
@@ -5863,7 +5945,7 @@ function CronPage({ c, server, canManage, tick = 0 }) {
 }
 function AdminSettingsPage({ c, theme, setTheme, refreshInterval, setRefreshInterval }) {
   return (<SectionCard c={c} title="System settings"><div className="p-5 flex flex-col gap-4">
-    <div className="flex items-center justify-between"><div><p className="text-sm">Default theme</p><p className="text-xs" style={{ color: c.textTertiary }}>Applies to this session — org-wide defaults land once backed by the database</p></div><select value={theme} onChange={(e) => setTheme(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }}><option value="dark">Dark</option><option value="light">Light</option></select></div>
+    <div className="flex items-center justify-between"><div><p className="text-sm">Default theme</p><p className="text-xs" style={{ color: c.textTertiary }}>Applies to this session — org-wide defaults land once backed by the database</p></div><select value={theme} onChange={(e) => setTheme(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }}><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></div>
     <div className="flex items-center justify-between"><div><p className="text-sm">Auto-refresh</p><p className="text-xs" style={{ color: c.textTertiary }}>How often to refresh live data</p></div><select value={refreshInterval} onChange={(e) => setRefreshInterval(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary }}><option value="off">Off</option><option value="5">5s</option><option value="10">10s</option><option value="30">30s</option><option value="60">1m</option><option value="300">5m</option></select></div>
   </div></SectionCard>);
 }
@@ -5890,7 +5972,7 @@ function CollectorRow({ c, col, onSave }) {
           {mode === 'custom' && (<>
             <input value={custom} onChange={(e) => setCustom(e.target.value.replace(/[^0-9]/g, ''))} className="text-xs px-2 py-1.5 rounded-md mono" style={{ ...sel, width: 72, borderColor: customOk ? c.hairline : c.crit }} />
             <span className="text-[11px]" style={{ color: c.textTertiary }}>seconds</span>
-            <button disabled={!customOk || busy || customN === col.interval_seconds} onClick={() => save({ interval_seconds: customN })} className="focusable text-[11px] px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: !customOk || customN === col.interval_seconds ? 0.5 : 1 }}>Apply</button>
+            <button disabled={!customOk || busy || customN === col.interval_seconds} onClick={() => save({ interval_seconds: customN })} className="focusable text-[11px] px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: !customOk || customN === col.interval_seconds ? 0.5 : 1 }}>Apply</button>
           </>)}
         </div>
         {mode === 'custom' && !customOk && <p className="text-[10px] mt-1" style={{ color: c.crit }}>Whole seconds, {col.min_seconds}–{col.max_seconds}.</p>}
@@ -5951,7 +6033,7 @@ function ProfilePage({ c, user, theme, setTheme, prefs, setPrefs }) {
         <div><p className="text-xs" style={{ color: c.textTertiary }}>Environments</p><p className="text-sm mono mt-1">{((user && user.envs) || []).join(', ') || '—'}</p></div>
       </div></SectionCard>
       <SectionCard c={c} title="Appearance"><div className="px-5 pb-2">
-        <PrefRow c={c} label="Theme" hint="Your own choice on this device">{seg([['dark', 'Dark'], ['light', 'Light']], theme, applyTheme)}</PrefRow>
+        <PrefRow c={c} label="Theme" hint="Your own choice on this device">{seg([['dark', 'Dark'], ['light', 'Light'], ['system', 'System']], theme, applyTheme)}</PrefRow>
         <PrefRow c={c} label="Text size" hint="Scales all text in the dashboard">{seg([['sm', 'Small'], ['md', 'Default'], ['lg', 'Large']], prefs.fontSize, (v) => setPrefs({ fontSize: v }))}</PrefRow>
         <PrefRow c={c} label="Reduce motion" hint="Turns off animations and transitions"><Toggle on={!!prefs.reduceMotion} onClick={() => setPrefs({ reduceMotion: !prefs.reduceMotion })} c={c} /></PrefRow>
       </div></SectionCard>
@@ -5963,7 +6045,7 @@ function ProfilePage({ c, user, theme, setTheme, prefs, setPrefs }) {
         <input type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} placeholder="Current password" className="text-sm px-3 py-1.5 rounded-md" style={inp} />
         <input type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="New password (10+ characters)" className="text-sm px-3 py-1.5 rounded-md" style={inp} />
         <input type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="Repeat new password" className="text-sm px-3 py-1.5 rounded-md" style={inp} />
-        <div><button onClick={changePw} disabled={busy || !cur || !pw} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff', opacity: busy || !cur || !pw ? 0.5 : 1 }}>{busy ? 'Changing…' : 'Change password'}</button></div>
+        <div><button onClick={changePw} disabled={busy || !cur || !pw} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal, opacity: busy || !cur || !pw ? 0.5 : 1 }}>{busy ? 'Changing…' : 'Change password'}</button></div>
       </div></SectionCard>
     </div>
   );
@@ -6190,7 +6272,7 @@ function AuditDrawer({ c, entryKey, base, onClose, onFilter }) {
         </div>
         <div className="mt-auto flex justify-end gap-2 px-5 py-4" style={{ borderTop: `1px solid ${c.hairline}` }}>
           <button onClick={copy} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}` }}><Copy size={12} />{copied ? 'Copied' : 'Copy as JSON'}</button>
-          <button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}>Close</button>
+          <button onClick={onClose} className="focusable text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}>Close</button>
         </div>
       </div>
     </div>, document.body);
@@ -6286,7 +6368,7 @@ function AuditLogPage({ c }) {
               <span className="flex-1" />
               <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={reads} onChange={(e) => setReads(e.target.checked)} style={{ accentColor: c.signal }} />Include read-only lookups</label>
               {liveBox}
-              <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}><RefreshCw size={13} />Refresh</button>
+              <button onClick={load} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshCw size={13} />Refresh</button>
               <button onClick={exportCsv} disabled={!entries || !entries.length} title="Exports everything matching these filters (up to 5000 rows), not just what is loaded" className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary, border: `1px solid ${c.hairline}`, opacity: entries && entries.length ? 1 : 0.5 }}><Download size={13} />Export CSV</button>
             </div>
           </div>
@@ -6318,7 +6400,7 @@ function AuditLogPage({ c }) {
       </>)}
 
       {tab === 'signins' && (<>
-        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}><RefreshCw size={13} />Refresh</button></div>
+        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshCw size={13} />Refresh</button></div>
         {tabErr && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{tabErr}</div>}
         {sig && sig.ready === false && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.warn, 0.12), color: c.warn }}>Sign-ins are not being recorded yet — apply migration 026.</div>}
         <SectionCard c={c} title={'Signed in now' + (sess ? ` (${sess.length})` : '')}>
@@ -6343,7 +6425,7 @@ function AuditLogPage({ c }) {
       </>)}
 
       {tab === 'people' && (<>
-        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: '#fff' }}><RefreshCw size={13} />Refresh</button></div>
+        <div className="flex flex-wrap items-center gap-3">{rangeBar}<span className="flex-1" />{liveBox}<button onClick={loadTab} className="focusable flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md" style={{ backgroundColor: c.signal, color: c.onSignal }}><RefreshCw size={13} />Refresh</button></div>
         {tabErr && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{tabErr}</div>}
         <SectionCard c={c} title={'People' + (people ? ` (${people.length})` : '')}>
           {people === null ? <div className="p-16 text-center text-sm" style={{ color: c.textTertiary }}>Loading…</div> : people.length === 0 ? <EmptyState c={c} title="Nobody was active in this range" subtitle="Widen the time range." /> : (
@@ -6457,9 +6539,157 @@ function NotificationBell({ c, n, onNavigate }) {
   );
 }
 
+// ===========================================================================
+// SHELL (Batch 34 / Quiet Signal): command palette, fleet strip, live chip, theme toggle, count-up.
+// Design doc: references/DBOps-UI-UX-DESIGN.md §7–§8.
+// ===========================================================================
+const prefersReducedMotion = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!document.querySelector('.reduce-motion'); } catch (_e) { return false; } };
+// Counts from the previous value to the new one (400ms) — only when the value changes; instant under reduced motion.
+function CountUp({ value, decimals = 0, format }) {
+  const [shown, setShown] = useState(Number(value) || 0); const prev = useRef(Number(value) || 0);
+  useEffect(() => {
+    const to = Number(value) || 0, from = prev.current; prev.current = to;
+    if (from === to || prefersReducedMotion()) { setShown(to); return undefined; }
+    let raf; const t0 = performance.now(); const dur = 400;
+    const step = (t) => { const k = Math.min(1, (t - t0) / dur); const e = 1 - Math.pow(1 - k, 3); setShown(from + (to - from) * e); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{format ? format(shown) : Number(shown).toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}</>;
+}
+const healthTint = (c, h) => (h === 'crit' ? c.crit : h === 'warn' ? c.warn : h === 'ok' ? hexToRgba(c.ok, 0.55) : c.hairline);
+// Fleet strip — one segment per database, coloured by health, on every page (design doc §7.2). Healthy = dim; problems stand out.
+function FleetStrip({ c, fleet, onNavigate }) {
+  const dbs = (fleet && fleet.data && fleet.data.databases) || [];
+  if (!dbs.length) return null;
+  const order = { crit: 0, warn: 1, unknown: 2, ok: 3 };
+  const list = [...dbs].map((d) => ({ d, h: dbHealth(d) })).sort((a, b) => (order[a.h] ?? 9) - (order[b.h] ?? 9) || String(a.d.name).localeCompare(String(b.d.name)));
+  const bad = list.filter((x) => x.h === 'crit' || x.h === 'warn').length;
+  return (
+    <div className="px-6 flex items-center gap-3" style={{ height: 18 }}>
+      <div className="fleet-strip flex-1 flex gap-[3px]" role="list" aria-label={`Fleet health: ${dbs.length} databases, ${bad} need attention`}>
+        {list.map(({ d, h }) => (
+          <button key={d.id} role="listitem" onClick={() => onNavigate('db-' + d.id)} title={`${dbLabel({ name: d.name, host: d.host })} · ${h === 'ok' ? 'healthy' : h === 'unknown' ? 'no data' : isDownState(d.instance_status) ? d.instance_status : h === 'crit' ? 'critical' : 'warning'}`}
+            aria-label={`${d.name} ${h}`} className="flex-1 h-full rounded-full" style={{ minWidth: 6, backgroundColor: healthTint(c, h) }} />
+        ))}
+      </div>
+      <span className="text-[11px] mono shrink-0" style={{ color: bad ? (list[0].h === 'crit' ? c.crit : c.warn) : c.textTertiary }}>{bad ? `${bad} of ${dbs.length} need attention` : `${dbs.length} healthy`}</span>
+    </div>
+  );
+}
+function LiveChip({ c, interval, setInterval: setIv, elapsed, options }) {
+  const on = interval !== 'off';
+  return (
+    <label className="relative flex items-center gap-2 h-8 pl-2.5 pr-1.5 rounded-lg cursor-pointer" title="Auto-refresh interval" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
+      <span className={on ? 'breathe' : ''} style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: on ? c.signal : c.textTertiary }} />
+      <span className="text-xs" style={{ color: c.textSecondary }}>{on ? 'Live' : 'Paused'}<span className="mono ml-1.5" style={{ color: c.textTertiary }}>{elapsed}s</span></span>
+      <select value={interval} onChange={(e) => setIv(e.target.value)} aria-label="Auto-refresh interval" className="bare text-xs bg-transparent outline-none cursor-pointer" style={{ color: c.textPrimary, border: 'none' }}>
+        {options.map(([v, l]) => <option key={v} value={v} style={{ color: '#111' }}>{l}</option>)}
+      </select>
+    </label>
+  );
+}
+function ThemeToggle({ c, mode, onToggle }) {
+  return (
+    <button onClick={onToggle} aria-label={mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} title={mode === 'dark' ? 'Light theme' : 'Dark theme'} className="focusable h-8 w-8 flex items-center justify-center rounded-lg overflow-hidden" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
+      <span key={mode} className="pop-in inline-flex" style={{ color: c.textSecondary }}>{mode === 'dark' ? <Sun size={15} /> : <Moon size={15} />}</span>
+    </button>
+  );
+}
+// ---- Command palette (Ctrl/⌘K): jump to any page / server / database / PDB, or run a shell action ----
+function paletteItems({ servers, fleet, perms, actions }) {
+  const fd = Object.fromEntries((((fleet && fleet.data) || {}).databases || []).map((d) => [d.id, d]));
+  const out = [];
+  const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell],
+    ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
+    ['admin-collectors', 'Collectors', RefreshCw], ['admin-settings', 'System settings', Settings], ['profile', 'Profile & appearance', User]];
+  for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hay: label });
+  for (const s of servers || []) {
+    const env = String(s.environment || '').toUpperCase();
+    out.push({ group: 'Servers', id: 'srv-' + s.id, label: s.hostname, sub: (ENV_META[env] || {}).label || env || '', env, icon: s.connectionMethod === 'hub_direct' ? Cloud : Server, mono: true, hay: s.hostname + ' ' + env + ' ' + ((ENV_META[env] || {}).label || '') });
+    for (const d of s.databases || []) {
+      const h = dbHealth(fd[d.id]);
+      out.push({ group: 'Databases', id: 'db-' + d.id, label: d.name, sub: s.hostname, env, health: fd[d.id] ? h : null, icon: Database, mono: true, hay: d.name + ' ' + s.hostname + ' ' + env });
+      for (const p of d.pdbs || []) out.push({ group: 'Databases', id: 'pdb-' + p.id, label: p.name, sub: `PDB in ${d.name} · ${s.hostname}`, env, icon: Database, mono: true, pdb: true, hay: p.name + ' ' + d.name + ' ' + s.hostname + ' pdb' });
+    }
+  }
+  for (const a of actions) out.push({ group: 'Actions', id: 'act:' + a.id, label: a.label, icon: a.icon, run: a.run, hint: a.hint, hay: a.label + ' ' + (a.keywords || '') });
+  return out;
+}
+function CommandPalette({ c, open, onClose, servers, fleet, perms, actions, onNavigate }) {
+  const [q, setQ] = useState(''); const [act, setAct] = useState(0); const listRef = useRef(null); const inputRef = useRef(null);
+  useEffect(() => { if (open) { setQ(''); setAct(0); setTimeout(() => inputRef.current && inputRef.current.focus(), 0); } }, [open]);
+  const all = useMemo(() => (open ? paletteItems({ servers, fleet, perms, actions }) : []), [open, servers, fleet, perms, actions]);
+  const results = useMemo(() => {
+    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return all.filter((x) => x.group === 'Pages' || x.group === 'Actions').slice(0, 14);
+    const scored = [];
+    for (const it of all) {
+      const hay = it.hay.toLowerCase(); if (!words.every((w) => hay.includes(w))) continue;
+      const l = it.label.toLowerCase(); const score = (l === words[0] ? 0 : l.startsWith(words[0]) ? 1 : l.includes(words[0]) ? 2 : 3) + (it.group === 'Pages' ? 0.5 : 0);
+      scored.push([score, it]);
+    }
+    const order = { Databases: 0, Servers: 1, Pages: 2, Actions: 3 };
+    return scored.sort((a, b) => order[a[1].group] - order[b[1].group] || a[0] - b[0]).slice(0, 40).map((x) => x[1]);
+  }, [q, all]);
+  useEffect(() => { setAct(0); }, [q]);
+  useEffect(() => { const el = listRef.current && listRef.current.querySelector('[data-active="1"]'); if (el) el.scrollIntoView({ block: 'nearest' }); }, [act]);
+  if (!open) return null;
+  const choose = (it) => { if (!it) return; onClose(); if (it.run) it.run(); else onNavigate(it.id); };
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAct((a) => Math.min(results.length - 1, a + 1)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setAct((a) => Math.max(0, a - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); choose(results[act]); }
+    else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
+  };
+  let lastGroup = null;
+  return createPortal(
+    <div className="overlay fixed inset-0 z-[80] flex justify-center px-4" style={{ backgroundColor: 'rgba(5,7,9,0.55)', paddingTop: '12vh' }} onMouseDown={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Command palette" onMouseDown={(e) => e.stopPropagation()} className="pop-in w-full flex flex-col rounded-2xl overflow-hidden self-start" style={{ maxWidth: 640, backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop, maxHeight: '70vh' }}>
+        <div className="flex items-center gap-3 px-4 h-14" style={{ borderBottom: `1px solid ${c.hairline}` }}>
+          <Search size={17} style={{ color: c.textTertiary }} />
+          <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} placeholder="Jump to a database, server or page — or run an action…" aria-label="Command palette search"
+            role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={results[act] ? 'cmdk-' + act : undefined}
+            className="bare flex-1 min-w-0 bg-transparent text-[15px] outline-none" style={{ color: c.textPrimary }} />
+          <kbd className="k">Esc</kbd>
+        </div>
+        <div ref={listRef} id="cmdk-list" role="listbox" className="flex-1 overflow-y-auto p-2">
+          {results.length === 0 && <p className="text-sm text-center py-10" style={{ color: c.textTertiary }}>Nothing matches “{q}”.</p>}
+          {results.map((it, i) => {
+            const head = it.group !== lastGroup ? <p key={'h' + it.group} className="eyebrow px-2.5 pt-2.5 pb-1" style={{ color: c.textTertiary }}>{it.group}</p> : null; lastGroup = it.group;
+            const on = i === act; const I = it.icon || Circle;
+            return (<Fragment key={it.id}>{head}
+              <div id={'cmdk-' + i} role="option" aria-selected={on} data-active={on ? '1' : '0'} onMouseMove={() => setAct(i)} onClick={() => choose(it)}
+                className="relative flex items-center gap-3 px-2.5 h-10 rounded-lg cursor-pointer" style={{ backgroundColor: on ? c.raised : 'transparent' }}>
+                {on && <span className="absolute left-0 top-2 bottom-2 rounded-full" style={{ width: 2, backgroundColor: c.signal }} />}
+                <I size={15} style={{ color: on ? c.textPrimary : c.textTertiary, opacity: it.pdb ? 0.7 : 1 }} />
+                <span className={'text-sm truncate ' + (it.mono ? 'mono' : '')} style={{ color: c.textPrimary }}>{it.label}</span>
+                {it.sub && <span className="text-xs truncate" style={{ color: c.textTertiary }}>{it.sub}</span>}
+                <span className="ml-auto flex items-center gap-2 shrink-0">
+                  {it.env && <span className="inline-block rounded-full" title={it.env} style={{ width: 6, height: 6, backgroundColor: envHue(c, it.env) }} />}
+                  {it.health && <StatusDot status={it.health} c={c} size={6} />}
+                  {it.hint && <kbd className="k">{it.hint}</kbd>}
+                  {on && <CornerDownLeft size={13} style={{ color: c.textTertiary }} />}
+                </span>
+              </div></Fragment>);
+          })}
+        </div>
+        <div className="flex items-center gap-4 px-4 h-9 text-[11px]" style={{ borderTop: `1px solid ${c.hairline}`, color: c.textTertiary }}>
+          <span><kbd className="k">↑</kbd> <kbd className="k">↓</kbd> move</span><span><kbd className="k">↵</kbd> open</span><span><kbd className="k">Esc</kbd> close</span>
+          <span className="ml-auto inline-flex items-center gap-1.5"><Sparkles size={12} /><kbd className="k">/</kbd> filter sidebar · <kbd className="k">[</kbd> fold it</span>
+        </div>
+      </div>
+    </div>, document.body);
+}
+const isMac = () => { try { return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent); } catch (_e) { return false; } };
+
 export default function OpsConsoleV3({ user, onLogout }) {
-  const [theme, setTheme] = useState(() => localStorage.getItem('dbops_theme_override') || 'dark');
-  const c = palettes[theme];
+  // theme = the user's choice ('dark' | 'light' | 'system'); mode = what is actually shown
+  const [theme, setThemeRaw] = useState(() => { try { return localStorage.getItem('dbops_theme_override') || 'dark'; } catch (_e) { return 'dark'; } });
+  const setTheme = (v) => { try { localStorage.setItem('dbops_theme_override', v); } catch (_e) {} setThemeRaw(v); };
+  const sysDark = useSystemDark();
+  const mode = theme === 'system' ? (sysDark ? 'dark' : 'light') : (theme === 'light' ? 'light' : 'dark');
+  const c = palettes[mode];
+  useEffect(() => { try { document.body.style.backgroundColor = c.void; document.documentElement.style.colorScheme = mode; } catch (_e) {} }, [mode]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { servers, loading: regLoading, reload, demo } = useRegistry();
   useEffect(() => { LIVE_CACHE.clear(); }, [user && user.username]);       // 28C: the live-read cache belongs to one signed-in user
   const [tick, setTick] = useState(0);
@@ -6500,6 +6730,18 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const toastApi = useMemo(() => { const push = (kind, msg) => { const id = Date.now() + Math.random(); setToasts((t) => [...t.slice(-3), { id, kind, msg, dur: kind === 'err' ? 8000 : 4500 }]); }; return { ok: (m) => push('ok', m), err: (m) => push('err', m), info: (m) => push('info', m) }; }, []);
   const notif = useNotifications(toastApi);
   const [search, setSearch] = useState('');
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // keyboard (design doc §8.2): Ctrl/⌘K palette · "/" sidebar filter · "[" fold the sidebar — ignored while typing
+  useEffect(() => {
+    function onKey(e) {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((v) => !v); return; }
+      const t = e.target; const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '/') { e.preventDefault(); setSidebarOpen(true); setTimeout(() => { const el = document.getElementById('sidebar-filter'); if (el) el.focus(); }, 60); }
+      else if (e.key === '[') { e.preventDefault(); setSidebarOpen((v) => !v); }
+    }
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const viewSearch = '';   // global view-filter removed: each tab has its own search
   const [elapsed, setElapsed] = useState(0);
   const [refreshInterval, setRefreshInterval] = useState(() => loadPrefs().refresh || '30');
@@ -6508,7 +6750,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const mainScrollRef = useRef(null);
 
   const userRole = (user && user.roles && user.roles[0]) || '';
-  const roleColor = userRole === 'admin' ? c.crit : userRole === 'user' ? c.warn : c.ok;
+  const roleColor = c.signal;   // the avatar is "you" — lime, never a status colour
 
   useEffect(() => { document.documentElement.style.fontSize = (FONT_PX[prefs.fontSize] || 16) + 'px'; }, [prefs.fontSize]);
   useEffect(() => { const t = setInterval(() => setElapsed((e) => e + 1), 1000); return () => clearInterval(t); }, []);
@@ -6529,6 +6771,8 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const infra = buildInfra(servers, fleet.data);
   const alertCounts = (fleet.data && fleet.data.counts && fleet.data.counts.alerts) || {};
   const path = getPath(selectedId, dbTab, servers);
+  const pageTitle = (path.find((p) => p.id === selectedId) || path[path.length - 1]).label;
+  useEffect(() => { try { document.title = pageTitle + ' · DBOps'; } catch (_e) {} });   // browser tab shows where you are
   const selectedServer = servers.find((s) => `srv-${s.id}` === selectedId);
   const selectedDb = servers.flatMap((s) => (s.databases || []).map((d) => ({ ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment }))).find((d) => `db-${d.id}` === selectedId);
   const selectedPdb = (() => { if (!selectedId.startsWith('pdb-')) return null; for (const s of servers) for (const d of s.databases || []) for (const p of d.pdbs || []) if (`pdb-${p.id}` === selectedId) return { ...p, hostname: s.hostname, parentDb: d.name, parentDbId: d.id, version: d.version, role: d.role, cdbMode: 'PDB', environment: d.environment || s.environment }; return null; })();
@@ -6555,10 +6799,11 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const userPerms = (user && user.perms) || [];
   const railItems = [{ id: 'overview', icon: LayoutDashboard, label: 'Overview' }, { id: 'servers-list', icon: Server, label: 'All servers' }, { id: 'capacity', icon: TrendingUp, label: 'Capacity' }, { id: 'alerts', icon: Bell, label: 'Alerts' }, { id: 'audit', icon: ShieldCheck, label: 'Audit log', show: userPerms.includes('view.audit') }, { id: 'admin-users', icon: Users, label: 'Users & roles' }].filter((r) => r.show !== false);
   const sidebarBody = (overlay) => (
-    <div className="h-full flex flex-col py-5 px-2">
-      <div className="px-3 mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><div className="h-7 w-7 rounded flex items-center justify-center" style={{ backgroundColor: c.signal }}><span className="text-xs font-semibold text-white">DB</span></div><span className="text-sm font-medium tracking-tight">DBOps</span></div>
-        <button onClick={() => { if (overlay) { setSidebarOpen(true); setHoverOpen(false); } else setSidebarOpen(false); }} className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }} title={overlay ? 'Pin open' : 'Collapse'}>{overlay ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button></div>
-      <div className="px-2 mb-3"><div className="flex items-center gap-2 px-3 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><Search size={13} className="shrink-0" style={{ color: c.textTertiary }} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search infrastructure…" aria-label="Search infrastructure" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} />{search && <button onClick={() => setSearch('')} className="focusable shrink-0" style={{ color: c.textTertiary }}><X size={13} /></button>}</div></div>
+    <div className="h-full flex flex-col pt-4 pb-3 px-2" style={{ backgroundColor: c.surface }}>
+      <div className="px-2.5 mb-4 flex items-center justify-between">
+        <button onClick={() => navigateTo('overview')} className="focusable flex items-center gap-2.5 rounded-lg" title="Overview"><LogoMark size={26} /><Wordmark color={c.textPrimary} accent={c.signal} size={14} /></button>
+        <button onClick={() => { if (overlay) { setSidebarOpen(true); setHoverOpen(false); } else setSidebarOpen(false); }} className="focusable h-7 w-7 flex items-center justify-center rounded-md row-hover" style={{ color: c.textTertiary }} title={overlay ? 'Pin open' : 'Collapse  [ '} aria-label={overlay ? 'Pin the sidebar open' : 'Collapse the sidebar'}>{overlay ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button></div>
+      <div className="px-1.5 mb-3"><div className="flex items-center gap-2 px-2.5 h-8 rounded-lg" style={{ backgroundColor: c.raised, border: `1px solid ${search ? hexToRgba(c.signal, 0.5) : 'transparent'}` }}><Search size={13} className="shrink-0" style={{ color: c.textTertiary }} /><input id="sidebar-filter" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setSearch(''); e.currentTarget.blur(); } }} placeholder="Filter infrastructure" aria-label="Filter infrastructure" className="bare bg-transparent text-[13px] flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} />{search ? <button onClick={() => setSearch('')} aria-label="Clear filter" className="focusable shrink-0" style={{ color: c.textTertiary }}><X size={13} /></button> : <kbd className="k">/</kbd>}</div></div>
       <InfraNav c={c} envs={infra} query={search} collapsed={collapsed} toggle={toggleExpand} selectedId={selectedId} onSelect={handleSelect} alertCrit={alertCounts.crit || 0} alertWarn={alertCounts.warn || 0} showAudit={((user && user.perms) || []).includes('view.audit')} />
     </div>
   );
@@ -6567,45 +6812,56 @@ export default function OpsConsoleV3({ user, onLogout }) {
   return (
     <ToastCtx.Provider value={toastApi}>
     <PipCtx.Provider value={{ activeFor: pipDb, start: startPip, stop: () => setPip(null) }}>
-    <div className={"w-full h-screen flex overflow-hidden transition-colors duration-150" + (prefs.reduceMotion ? " reduce-motion" : "")} style={{ backgroundColor: c.void, color: c.textPrimary, fontFamily: "'Inter', sans-serif", '--c-void': c.void, '--c-surface': c.surface, '--c-raised': c.raised, '--c-hairline': c.hairline, '--c-text-primary': c.textPrimary, '--c-text-secondary': c.textSecondary, '--c-text-tertiary': c.textTertiary, '--c-signal': c.signal }}>
+    <div className={"app-root w-full h-screen flex overflow-hidden" + (prefs.reduceMotion ? " reduce-motion" : "")} style={{ backgroundColor: c.void, color: c.textPrimary, '--c-signal-a': hexToRgba(c.signal, 0.28), '--shadow-hover': c.shadowHover, '--c-void': c.void, '--c-surface': c.surface, '--c-raised': c.raised, '--c-hairline': c.hairline, '--c-text-primary': c.textPrimary, '--c-text-secondary': c.textSecondary, '--c-text-tertiary': c.textTertiary, '--c-signal': c.signal }}>
       <style>{GLOBAL_STYLE}</style>
-      <aside className="shrink-0 h-full relative" style={{ width: sidebarOpen ? sideW : 64, borderRight: `1px solid ${c.hairline}`, transition: resizing ? 'none' : 'width 200ms ease', zIndex: 30, userSelect: resizing ? 'none' : undefined }}
+      <aside className="shrink-0 h-full relative" style={{ width: sidebarOpen ? sideW : 64, borderRight: `1px solid ${c.hairline}`, transition: resizing ? 'none' : 'width 220ms cubic-bezier(.2,.8,.2,1)', zIndex: 30, backgroundColor: c.surface, userSelect: resizing ? 'none' : undefined }}
         onMouseEnter={() => { if (sidebarOpen) return; clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setHoverOpen(true), 120); }}
         onMouseLeave={() => { clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setHoverOpen(false), 250); }}>
         {sidebarOpen && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · double-click to reset" onMouseDown={startResize} onDoubleClick={() => { setSideW(SIDEBAR_DEFAULT); setPrefs({ sidebarW: SIDEBAR_DEFAULT }); }} className="absolute top-0 h-full" style={{ right: -3, width: 6, cursor: 'col-resize', zIndex: 35, backgroundColor: resizing ? hexToRgba(c.signal, 0.5) : 'transparent' }} />}
         {sidebarOpen ? sidebarBody(false) : (
           <>
-            <div className="h-full flex flex-col items-center py-5">
-              <div className="h-7 w-7 rounded flex items-center justify-center mb-3" style={{ backgroundColor: c.signal }}><span className="text-xs font-semibold text-white">DB</span></div>
+            <div className="h-full flex flex-col items-center py-4" style={{ backgroundColor: c.surface }}>
+              <div className="mb-3"><LogoMark size={28} /></div>
               <button onClick={() => { setSidebarOpen(true); setHoverOpen(false); }} className="focusable p-1.5 rounded-md mb-4 transition-colors duration-150" style={{ color: c.textTertiary }} title="Pin open"><ChevronRight size={15} /></button>
-              <div className="flex flex-col gap-1">{railItems.filter((it) => it.show !== false).map((it) => (<button key={it.id} onClick={() => navigateTo(it.id)} className="focusable p-2 rounded-md transition-colors duration-150" style={{ backgroundColor: selectedId === it.id ? c.raised : 'transparent', color: selectedId === it.id ? c.textPrimary : c.textTertiary }} title={it.label} aria-label={it.label}><it.icon size={17} /></button>))}</div>
+              <div className="flex flex-col gap-1">{railItems.filter((it) => it.show !== false).map((it) => (<button key={it.id} onClick={() => navigateTo(it.id)} className="focusable relative p-2 rounded-lg row-hover" style={{ backgroundColor: selectedId === it.id ? c.raised : 'transparent', color: selectedId === it.id ? c.textPrimary : c.textTertiary }} title={it.label} aria-label={it.label}>{selectedId === it.id && <span className="absolute -left-2 top-2 bottom-2 rounded-full" style={{ width: 2, backgroundColor: c.signal }} />}<it.icon size={17} /></button>))}</div>
             </div>
-            {hoverOpen && (<div className="absolute left-0 top-0 h-full overflow-hidden" style={{ width: sideW, backgroundColor: c.void, borderRight: `1px solid ${c.hairline}`, boxShadow: '10px 0 28px rgba(0,0,0,0.35)', animation: 'sidebar-in 160ms ease-out', zIndex: 40 }}>{sidebarBody(true)}</div>)}
+            {hoverOpen && (<div className="absolute left-0 top-0 h-full overflow-hidden" style={{ width: sideW, backgroundColor: c.surface, borderRight: `1px solid ${c.hairline}`, boxShadow: c.shadowPop, animation: 'sidebar-in 180ms cubic-bezier(.2,.8,.2,1)', zIndex: 40 }}>{sidebarBody(true)}</div>)}
           </>
         )}
       </aside>
       <main className="flex-1 flex flex-col min-w-0 h-full">
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 transition-colors duration-150" style={{ borderBottom: `1px solid ${c.hairline}` }}>
-          <div className="min-w-0">
+        <header className="shrink-0 flex items-center gap-4 px-6 h-16" style={{ borderBottom: `1px solid ${c.hairline}`, backgroundColor: c.void }}>
+          <div className="min-w-0 flex-1">
             {path.length > 1 && <Breadcrumb path={path} onNavigate={handleBreadcrumbNav} c={c} />}
-            <div className="flex items-baseline gap-2 mt-0.5"><h1 className="text-lg font-medium truncate">{path[path.length - 1].label}</h1><span className="text-xs shrink-0" style={{ color: c.textTertiary }}>Refreshed {elapsed}s ago</span>{demo && <span className="text-[10px] px-1.5 py-0.5 rounded mono shrink-0" style={{ backgroundColor: hexToRgba(c.warn, 0.16), color: c.warn }}>DEMO DATA</span>}</div>
+            <div className="flex items-center gap-2 min-w-0"><h1 className="text-[18px] font-semibold tracking-tight truncate">{pageTitle}</h1>{demo && <span className="text-[10px] px-1.5 py-0.5 rounded mono shrink-0" style={{ backgroundColor: hexToRgba(c.warn, 0.16), color: c.warn }}>DEMO DATA</span>}</div>
           </div>
-          <GlobalSearch c={c} servers={servers} onNavigate={navigateTo} />
-          <div className="flex items-center gap-3 shrink-0">
-            <select value={refreshInterval} onChange={(e) => setRefreshInterval(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>{refreshOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-            <button onClick={() => { reload(); setTick((n) => n + 1); doRefresh(); }} className={`focusable p-1.5 rounded-md transition-colors duration-150 ${spinning ? 'spin-once' : ''}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><RefreshCw size={14} style={{ color: c.textSecondary }} /></button>
+          <button onClick={() => setPaletteOpen(true)} className="focusable hidden md:flex items-center gap-2.5 h-9 pl-3 pr-2 rounded-lg w-[300px] lg:w-[360px] shrink-0 row-hover" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textTertiary }} aria-label="Open the command palette">
+            <Search size={14} /><span className="text-[13px] flex-1 text-left">Search or jump to…</span><kbd className="k">{isMac() ? '⌘' : 'Ctrl'}</kbd><kbd className="k">K</kbd>
+          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <LiveChip c={c} interval={refreshInterval} setInterval={setRefreshInterval} elapsed={elapsed} options={refreshOptions} />
+            <button onClick={() => { reload(); setTick((n) => n + 1); doRefresh(); }} aria-label="Refresh now" title="Refresh now" className="focusable h-8 w-8 flex items-center justify-center rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><RefreshCw size={14} className={spinning ? 'spin-once' : ''} style={{ color: c.textSecondary }} /></button>
             <NotificationBell c={c} n={notif} onNavigate={navigateTo} />
-            <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} className="focusable p-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>{theme === 'dark' ? <Sun size={14} style={{ color: c.textSecondary }} /> : <Moon size={14} style={{ color: c.textSecondary }} />}</button>
-            <button onClick={() => navigateTo('profile')} className="focusable h-8 w-8 rounded-full flex items-center justify-center text-xs font-medium transition-colors duration-150" style={{ backgroundColor: hexToRgba(roleColor, 0.14), color: roleColor, border: selectedId === 'profile' ? `1px solid ${roleColor}` : '1px solid transparent' }} title={((user && user.username) || '') + ' · profile & settings'}>{(user && user.username ? user.username[0] : (userRole && userRole[0]) || '?').toUpperCase()}</button>
-            <button onClick={onLogout} className="focusable p-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textSecondary }} title="Sign out"><LogOut size={14} /></button>
+            <ThemeToggle c={c} mode={mode} onToggle={() => setTheme(mode === 'dark' ? 'light' : 'dark')} />
+            <button onClick={() => navigateTo('profile')} className="focusable h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold ml-1" style={{ backgroundColor: hexToRgba(roleColor, 0.16), color: c.mode === 'light' ? c.signal : roleColor, boxShadow: selectedId === 'profile' ? `0 0 0 2px ${roleColor}` : 'none' }} title={((user && user.username) || '') + ' · profile & settings'} aria-label="Profile and settings">{(user && user.username ? user.username[0] : (userRole && userRole[0]) || '?').toUpperCase()}</button>
+            <button onClick={onLogout} className="focusable h-8 w-8 flex items-center justify-center rounded-lg row-hover" style={{ color: c.textTertiary }} title="Sign out" aria-label="Sign out"><LogOut size={15} /></button>
           </div>
-        </div>
+        </header>
+        <FleetStrip c={c} fleet={fleet} onNavigate={navigateTo} />
         <Modal open={!!setupFor} onClose={() => setSetupFor(null)} title="Server connected — confirm its details" c={c} width={680}><div className="p-5">{setupFor && <PostConnectForm c={c} serverId={setupFor.id} onDone={async () => { setSetupFor(null); await reload(); }} />}</div></Modal>
         <ExportCtx.Provider value={{ lines: [['Page', path.map((x) => x.label).join(' › ')], ...(selectedServer ? [['Server', selectedServer.hostname], ['Environment', selectedServer.environment || '—']] : [])] }}>
-        <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 py-6">{content}</div>
+        <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">{content}</div></div>
         </ExportCtx.Provider>
       </main>
       <ToastHost c={c} toasts={toasts} dismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
+      <CommandPalette c={c} open={paletteOpen} onClose={() => setPaletteOpen(false)} servers={servers} fleet={fleet} perms={(user && user.perms) || []} onNavigate={navigateTo}
+        actions={[
+          { id: 'theme', label: mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: mode === 'dark' ? Sun : Moon, run: () => setTheme(mode === 'dark' ? 'light' : 'dark'), keywords: 'theme dark light appearance' },
+          { id: 'system', label: 'Follow the system theme', icon: Settings, run: () => setTheme('system'), keywords: 'theme auto os' },
+          { id: 'side', label: sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar', icon: sidebarOpen ? ChevronLeft : ChevronRight, run: () => setSidebarOpen((v) => !v), hint: '[', keywords: 'sidebar panel fold' },
+          { id: 'refresh', label: 'Refresh now', icon: RefreshCw, run: () => { reload(); setTick((n) => n + 1); doRefresh(); }, keywords: 'reload' },
+          { id: 'logout', label: 'Sign out', icon: LogOut, run: onLogout, keywords: 'logout exit' },
+        ]} />
       <DrPipWatch c={c} dbId={pipDb} dbLabel={pipLabel} active={pipDb != null} onClose={() => setPip(null)} onOpenTab={() => pipDb != null && navigateTo('db-' + pipDb, 'dataguard')} />
     </div>
     </PipCtx.Provider>

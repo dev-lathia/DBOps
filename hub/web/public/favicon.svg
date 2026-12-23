@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- DBOps — TEMPORARY favicon (Batch 34). Replace with the final logo. Same drawing as LogoMark in web/src/brand.jsx. -->
+  <defs>
+    <linearGradient id="g" x1="8" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E6FF86"/><stop offset="0.45" stop-color="#A9EC3F"/><stop offset="1" stop-color="#25B04A"/>
+    </linearGradient>
+    <mask id="m">
+      <rect width="64" height="64" fill="#fff"/>
+      <path d="M22 20 H31 L43 32 L31 44 H22 Z" fill="#000"/>
+      <rect x="11" y="23" width="8" height="3.2" rx="1" fill="#000"/>
+      <rect x="11" y="30.4" width="8" height="3.2" rx="1" fill="#000"/>
+      <rect x="11" y="37.8" width="8" height="3.2" rx="1" fill="#000"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#0B0D10"/>
+  <g transform="translate(3.2 3.2) scale(0.9)">
+    <path d="M8 8 H34.5 L58 32 L34.5 56 H8 Z" fill="url(#g)" mask="url(#m)"/>
+    <path d="M25.5 25.5 L36 32 L25.5 38.5 Z" fill="url(#g)"/>
+  </g>
+</svg>
