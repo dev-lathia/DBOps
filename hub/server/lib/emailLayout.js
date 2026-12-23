@@ -30,6 +30,15 @@
 //   note: { title, text, tone, mark },        a boxed remark with a small square mark (✓ ! i)
 //   footer: [string], manageHref, caption     footer lines; a "Manage notifications" link; one line under the card
 // }) -> html string
+import { LOGO_CID, LOGO_H, LOGO_W } from './brandMail.js';   // Brand 1: the real logo in the header (an inline picture; see mailer.js)
+
+// The header logo: the lockup picture, carried inside the message (cid:). Where pictures are off, its alt text reads like the old
+// text header ("DBOPS", white, tracked). `logoSrc` lets previews swap in a data: URL; a real message always uses the cid.
+export function headerLogo(logoSrc) {
+  const src = logoSrc || 'cid:' + LOGO_CID;
+  return `<img src="${esc(src)}" width="${LOGO_W}" height="${LOGO_H}" alt="DBOPS" style="display:block;width:${LOGO_W}px;height:${LOGO_H}px;border:0;outline:none;text-decoration:none;`
+    + `font-family:${FONT};font-size:15px;line-height:${LOGO_H}px;font-weight:700;letter-spacing:2px;color:#FFFFFF;">`;
+}
 export const BRAND = { ink: '#15181B', text: '#3F464E', muted: '#5F6872', faint: '#8A929B', line: '#E4E6E1', page: '#E9ECE6', card: '#F7F8F5',
   graphite: '#0B0D10', graphite2: '#15191E', lime: '#B8F24A', limeInk: '#3F6B0A', onDark: '#ECEFF2', onDarkMuted: '#A3ABB4', link: '#3F6B0A' };
 // status colours = the app's status tokens; rgb for the glow; `dark` = readable on graphite
@@ -139,8 +148,7 @@ export function renderEmail(o) {
 <table role="presentation" width="640" cellspacing="0" cellpadding="0" border="0" bgcolor="#FFFFFF" style="width:100%;max-width:640px;background:#FFFFFF;border:1px solid #DDE0D9;border-radius:22px;border-collapse:separate;overflow:hidden;">
 <tr><td bgcolor="${BRAND.graphite}" style="background-color:${BRAND.graphite};background-image:radial-gradient(ellipse at 100% 0%,rgba(${tone.rgb},0.34) 0%,rgba(${tone.rgb},0) 58%),radial-gradient(ellipse at 0% 100%,rgba(184,242,74,0.10) 0%,rgba(184,242,74,0) 48%),linear-gradient(rgba(255,255,255,0.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.035) 1px,transparent 1px);background-size:100% 100%,100% 100%,22px 22px,22px 22px;padding:30px ${PAD}px 40px ${PAD}px;border-radius:22px 22px 0 0;">
 ${TBL(`<tr><td valign="middle"><table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;"><tr>
-<td width="38" height="38" bgcolor="${BRAND.lime}" style="width:38px;height:38px;background:${BRAND.lime};border-radius:11px;text-align:center;vertical-align:middle;font-family:${FONT};font-size:17px;line-height:38px;font-weight:800;color:${BRAND.graphite};">D</td>
-<td style="padding-left:12px;vertical-align:middle;font-family:${FONT};"><div style="font-size:15px;line-height:19px;font-weight:700;letter-spacing:2px;color:#FFFFFF;">DBOPS</div><div style="font-size:11px;line-height:15px;color:${BRAND.onDarkMuted};">Database Operations</div></td></tr></table></td>
+<td style="vertical-align:middle;">${headerLogo(o.logoSrc)}</td></tr></table></td>
 <td valign="middle" align="right">${status}</td></tr>`)}
 ${o.label ? `<div style="margin-top:38px;font-family:${FONT};font-size:11px;line-height:15px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:${tone.dark};">${esc(o.label)}</div>` : '<div style="height:38px;line-height:38px;font-size:0;">&nbsp;</div>'}
 ${o.greeting ? `<div style="margin-top:${o.label ? 14 : 0}px;font-family:${FONT};font-size:15px;line-height:21px;color:${BRAND.onDarkMuted};">${esc(o.greeting)}</div>` : ''}

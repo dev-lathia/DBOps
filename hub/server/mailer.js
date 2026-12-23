@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { renderEmail } from './lib/emailLayout.js';   // Batch 76: one look for every DBOps email
+import { LOGO_CID, LOGO_PNG_B64 } from './lib/brandMail.js';   // Brand 1: the header logo, sent inside the message
 
 const SENDMAIL = process.env.SENDMAIL_PATH || '/usr/sbin/sendmail';
 // Corporate standard: DBOps mail is ALWAYS sent as this one sender on every host.
@@ -46,17 +47,30 @@ export function buildInviteMessage({ name, link, kind, expiresHours, invitedBy }
   return { subject, text, html };
 }
 const oneLine = (s) => String(s == null ? '' : s).replace(/[\r\n]+/g, ' ').slice(0, 200);
-function mime({ to, subject, text, html, from, fromName, replyTo }) {
+// Brand 1: when the HTML shows the header logo (cid:), the message becomes multipart/related = [multipart/alternative (plain + HTML),
+// the logo PNG as an inline part]. Mail clients show an inline cid picture without "load remote pictures", and the hub's address is
+// never needed. Messages without the logo keep the old plain multipart/alternative shape.
+export function mime({ to, subject, text, html, from, fromName, replyTo }) {
   const boundary = 'dbops_' + crypto.randomBytes(12).toString('hex');
+  const withLogo = String(html || '').includes('cid:' + LOGO_CID);
+  const outer = withLogo ? 'dbops_r_' + crypto.randomBytes(12).toString('hex') : null;
   const sender = validEmail(from) ? from : FROM;
   const name = oneLine(fromName || 'DBOps').replace(/["\\]/g, '');
   const head = [
     `From: ${encHeader(name)} <${sender}>`, `To: ${to.join(', ')}`, ...(validEmail(replyTo) ? [`Reply-To: ${replyTo}`] : []), `Subject: ${encHeader(oneLine(subject))}`,
     `Date: ${new Date().toUTCString()}`, `Message-ID: <${crypto.randomBytes(12).toString('hex')}@${os.hostname()}>`,
-    'MIME-Version: 1.0', 'Auto-Submitted: auto-generated', `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    'MIME-Version: 1.0', 'Auto-Submitted: auto-generated',
+    withLogo ? `Content-Type: multipart/related; type="multipart/alternative"; boundary="${outer}"` : `Content-Type: multipart/alternative; boundary="${boundary}"`,
   ].join('\r\n');
   const part = (type, body) => `--${boundary}\r\nContent-Type: ${type}; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(body)}\r\n`;
-  return head + '\r\n\r\n' + part('text/plain', text) + part('text/html', html) + `--${boundary}--\r\n`;
+  const alt = part('text/plain', text) + part('text/html', html) + `--${boundary}--\r\n`;
+  if (!withLogo) return head + '\r\n\r\n' + alt;
+  const png = LOGO_PNG_B64.replace(/(.{76})/g, '$1\r\n').replace(/\r\n$/, '');
+  return head + '\r\n\r\n'
+    + `--${outer}\r\nContent-Type: multipart/alternative; boundary="${boundary}"\r\n\r\n` + alt
+    + `--${outer}\r\nContent-Type: image/png; name="dbops.png"\r\nContent-Transfer-Encoding: base64\r\nContent-ID: <${LOGO_CID}>\r\n`
+    + `Content-Disposition: inline; filename="dbops.png"\r\n\r\n${png}\r\n`
+    + `--${outer}--\r\n`;
 }
 
 // Resolves {ok:true} or {ok:false, error}. Never throws.

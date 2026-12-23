@@ -6,7 +6,7 @@ import {
   X, Copy, Share2, List, Maximize2, CheckCircle2, AlertTriangle, MinusCircle, Loader2, Circle,
  CloudUpload, Cloud, ArrowUp, CornerDownLeft, Sparkles, ArrowDown, Filter, Power, PowerOff, FileText, Download, BellRing, Info, Calendar, KeyRound,} from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { LogoMark, Wordmark } from './brand.jsx';
+import { Lockup } from './brand.jsx';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LineChart, Line, ReferenceLine, ReferenceArea, ComposedChart, Area, Legend } from 'recharts';
 // ---- code reform D1a (Batch 43): shared helpers and the design kit live in lib/ and design/ ----
 import { ENV_META, ENV_OPTIONS, ENV_ORDER, STEP_LABELS, envLabel } from './lib/constants';
@@ -34,6 +34,7 @@ import { LIVE_CACHE } from './hooks/useDbDetail';
 import { FONT_PX, loadPrefs } from './hooks/usePrefs';
 import { useNotifications } from './hooks/useNotifications';
 import { PipCtx } from './hooks/usePip';
+import { titleWithCount, useBrandStatus } from './hooks/useBrandStatus';   // Brand 1: the logo, tab icon, title and app badge follow open alerts
 import { PostConnectForm, RegistryPage, SetupBanner } from './features/registry/RegistryPage';
 import { AdminUsersPage } from './features/admin/AdminUsersPage';
 import { AdminSettingsPage } from './features/admin/AdminSettingsPage';
@@ -288,7 +289,8 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const alertCounts = (fleet.data && fleet.data.counts && fleet.data.counts.alerts) || {};
   const path = getPath(selectedId, dbTab, servers);
   const pageTitle = (path.find((p) => p.id === selectedId) || path[path.length - 1]).label;
-  useEffect(() => { try { document.title = pageTitle + ' · DBOps'; } catch (_e) {} });   // browser tab shows where you are
+  const brand = useBrandStatus(alertCounts.crit || 0, alertCounts.warn || 0);
+  useEffect(() => { try { document.title = titleWithCount(pageTitle + ' · DBOps', brand.count); } catch (_e) {} });   // browser tab shows where you are (+ open alerts)
   const selectedServer = servers.find((s) => `srv-${s.id}` === selectedId);
   const selectedDb = servers.flatMap((s) => (s.databases || []).map((d) => ({ ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment }))).find((d) => `db-${d.id}` === selectedId);
   const selectedPdb = (() => { if (!selectedId.startsWith('pdb-')) return null; for (const s of servers) for (const d of s.databases || []) for (const p of d.pdbs || []) if (`pdb-${p.id}` === selectedId) return { ...p, hostname: s.hostname, parentDb: d.name, parentDbId: d.id, version: d.version, role: d.role, cdbMode: 'PDB', environment: d.environment || s.environment }; return null; })();
@@ -324,7 +326,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const sidebarBody = (overlay) => (
     <div className="h-full flex flex-col pt-4 pb-2 px-2" style={{ backgroundColor: c.surface }}>
       <div className="px-2.5 mb-4 flex items-center justify-between">
-        <button onClick={() => navigateTo('overview')} className="focusable flex items-center gap-2.5 rounded-lg" title="Overview"><LogoMark size={26} /><Wordmark color={c.textPrimary} accent={c.signal} size={14} /></button>
+        <button onClick={() => navigateTo('overview')} className="focusable flex items-center gap-2.5 rounded-lg" title="Overview"><Lockup height={26} tone={brand.tone} textColor={c.textPrimary} /></button>
         <button onClick={() => { if (overlay) { setSidebarOpen(true); setHoverOpen(false); } else setSidebarOpen(false); }} className="focusable h-7 w-7 flex items-center justify-center rounded-md row-hover" style={{ color: c.textTertiary }} title={overlay ? 'Pin open' : 'Collapse  [ '} aria-label={overlay ? 'Pin the sidebar open' : 'Collapse the sidebar'}>{overlay ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button></div>
       <div className="px-1.5 mb-3"><div className="flex items-center gap-2 px-2.5 h-8 rounded-lg" style={{ backgroundColor: c.raised, border: `1px solid ${search ? hexToRgba(c.signal, 0.5) : 'transparent'}` }}><Search size={13} className="shrink-0" style={{ color: c.textTertiary }} /><input id="sidebar-filter" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setSearch(''); e.currentTarget.blur(); } }} placeholder="Filter infrastructure" aria-label="Filter infrastructure" className="bare bg-transparent text-[13px] flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} />{search ? <button onClick={() => setSearch('')} aria-label="Clear filter" className="focusable shrink-0" style={{ color: c.textTertiary }}><X size={13} /></button> : <kbd className="k">/</kbd>}</div></div>
       <InfraNav c={c} envs={infra} query={search} collapsed={collapsed} toggle={toggleExpand} selectedId={selectedId} onSelect={handleSelect} alertCrit={alertCounts.crit || 0} alertWarn={alertCounts.warn || 0} showAudit={((user && user.perms) || []).includes('view.audit')} />
@@ -344,7 +346,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
         {sidebarOpen ? sidebarBody(false) : (
           <>
             <div className="h-full flex flex-col items-center py-4" style={{ backgroundColor: c.surface }}>
-              <div className="mb-3"><LogoMark size={28} /></div>
+              <button onClick={() => navigateTo('overview')} className="focusable mb-3 rounded-lg" title="Overview"><Lockup height={26} tone={brand.tone} showName={false} /></button>
               <button onClick={() => { setSidebarOpen(true); setHoverOpen(false); }} className="focusable p-1.5 rounded-md mb-4 transition-colors duration-150" style={{ color: c.textTertiary }} title="Pin open"><ChevronRight size={15} /></button>
               <div className="flex flex-col gap-1">{railItems.filter((it) => it.show !== false).map((it) => (<button key={it.id} onClick={() => navigateTo(it.id)} className="focusable relative p-2 rounded-lg row-hover" style={{ backgroundColor: selectedId === it.id ? c.raised : 'transparent', color: selectedId === it.id ? c.textPrimary : c.textTertiary }} title={it.label} aria-label={it.label}>{selectedId === it.id && <span className="absolute -left-2 top-2 bottom-2 rounded-full" style={{ width: 2, backgroundColor: c.signal }} />}<it.icon size={17} /></button>))}</div>
             </div>

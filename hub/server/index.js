@@ -94,7 +94,7 @@ const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; chars
   '.jsx':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
   '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.png':'image/png',
   '.jpg':'image/jpeg', '.ico':'image/x-icon', '.woff':'font/woff', '.woff2':'font/woff2',
-  '.map':'application/json', '.txt':'text/plain; charset=utf-8' };
+  '.map':'application/json', '.txt':'text/plain; charset=utf-8', '.webmanifest':'application/manifest+json; charset=utf-8' };   // Brand 1: the app manifest
 
 async function serveStatic(req, res) {
   let urlPath = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -105,7 +105,10 @@ async function serveStatic(req, res) {
   try {
     const b = await readFile(filePath);
     const isHtml = path.extname(filePath) === '.html';
-    const cc = isHtml ? 'no-cache' : 'max-age=31536000, immutable';   // hashed assets are content-hashed -> safe to cache forever; index.html always revalidates so a new build is picked up
+    // hashed assets (/assets/…) are content-hashed -> safe to cache forever; index.html always revalidates so a new build is picked up.
+    // Brand 1: the files from web/public (favicon, app icons, manifest) keep their names across builds, so they get one day, never "forever".
+    const hashed = urlPath.startsWith('/assets/');
+    const cc = isHtml ? 'no-cache' : hashed ? 'max-age=31536000, immutable' : 'max-age=86400';
     res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream', 'Cache-Control': cc });
     res.end(b);
   } catch { res.writeHead(500); res.end('Server error'); }

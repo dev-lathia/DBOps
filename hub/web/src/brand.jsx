@@ -1,43 +1,77 @@
-// DBOps brand — TEMPORARY artwork (Batch 34), drawn from the logo ideation file: a lime→green "D" whose right side is an
-// arrow / play chevron, with server-rack slots on the left; the wordmark's "O" is a power symbol.
-// When the final logo files arrive, replace the SVG inside LogoMark (and web/public/favicon.svg). Nothing else draws the logo.
+// DBOps brand — Brand 1: the FINAL logo (the user's masters in references/brand; the drawing lives in design/brandArt.js).
+//   LogoMark  the symbol alone (collapsed sidebar, small places)
+//   Lockup    symbol, line and wordmark (open sidebar, login, About)
+//   Wordmark  the name alone (kept for callers that only want the word)
+// tone: 'brand' (default) | 'warn' (an open warning) | 'crit' (an open critical: red, and the play triangle becomes a stop square,
+// so the state never relies on colour alone). A tone change cross-fades (colours and the triangle / square); it never pulses.
+// The dot in the top bar is a CUT-OUT: nothing is ever drawn in it.
 import { useId } from 'react';
+import { LOCKUP, SYMBOL, toneStops } from './design/brandArt';
 
-export function LogoMark({ size = 28, title = 'DBOps' }) {
-  const id = useId().replace(/:/g, '');
+const FADE = 'stop-color 600ms ease, stop-opacity 600ms ease';
+const uid = (raw) => raw.replace(/[^a-zA-Z0-9_-]/g, '');
+
+function Grads({ id, grads, tone }) {
+  return (<defs>{Object.entries(grads).map(([k, [kind, [x1, y1, x2, y2]]]) => (
+    <linearGradient key={k} id={`${id}${k}`} x1={x1} y1={y1} x2={x2} y2={y2} gradientUnits="userSpaceOnUse">
+      {toneStops(tone, kind).map(([o, col, op], i) => <stop key={i} offset={o} style={{ stopColor: col, stopOpacity: op, transition: FADE }} />)}
+    </linearGradient>))}</defs>);
+}
+// the play triangle and the stop square, cross-faded
+function Middle({ id, d, stop, tone }) {
+  const [x, y, w, h, r] = stop; const crit = tone === 'crit';
+  return (<>
+    <path d={d} fill={`url(#${id}tri)`} style={{ opacity: crit ? 0 : 1, transition: 'opacity 600ms ease' }} />
+    <rect x={x} y={y} width={w} height={h} rx={r} fill={`url(#${id}tri)`} style={{ opacity: crit ? 1 : 0, transition: 'opacity 600ms ease' }} />
+  </>);
+}
+const toneWord = (tone) => (tone === 'crit' ? ' — a critical alert is open' : tone === 'warn' ? ' — a warning is open' : '');
+
+// size = the symbol's HEIGHT in px (it is about 1.29 × as wide)
+export function LogoMark({ size = 28, tone = 'brand', title = 'DBOps' }) {
+  const id = 's' + uid(useId());
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={title} style={{ display: 'block', flexShrink: 0 }}>
-      <defs>
-        <linearGradient id={`g${id}`} x1="8" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#E6FF86" />
-          <stop offset="0.45" stopColor="#A9EC3F" />
-          <stop offset="1" stopColor="#25B04A" />
-        </linearGradient>
-        <mask id={`m${id}`}>
-          <rect width="64" height="64" fill="#fff" />
-          <path d="M22 20 H31 L43 32 L31 44 H22 Z" fill="#000" />
-          <rect x="11" y="23" width="8" height="3.2" rx="1" fill="#000" />
-          <rect x="11" y="30.4" width="8" height="3.2" rx="1" fill="#000" />
-          <rect x="11" y="37.8" width="8" height="3.2" rx="1" fill="#000" />
-        </mask>
-      </defs>
-      <path d="M8 8 H34.5 L58 32 L34.5 56 H8 Z" fill={`url(#g${id})`} mask={`url(#m${id})`} />
-      <path d="M25.5 25.5 L36 32 L25.5 38.5 Z" fill={`url(#g${id})`} />
+    <svg width={Math.round(size * SYMBOL.aspect)} height={size} viewBox={SYMBOL.viewBox} role="img" aria-label={title + toneWord(tone)} style={{ display: 'block', flexShrink: 0 }}>
+      <Grads id={id} grads={SYMBOL.grads} tone={tone} />
+      <path d={SYMBOL.chevron} fill={`url(#${id}chev)`} />
+      <Middle id={id} d={SYMBOL.triangle} stop={SYMBOL.stop} tone={tone} />
+      <path d={SYMBOL.bars} fill={`url(#${id}bars)`} />
     </svg>
   );
 }
 
-// "DBOPS" — Geist, tracked; the O is a power symbol in Signal Lime.
-export function Wordmark({ color = 'currentColor', accent = '#B8F24A', size = 15 }) {
-  const o = size * 0.86;
+// height = the lockup's height in px; textColor = the wordmark (the app's text colour: white-ish on dark, ink on light)
+// showName=false draws the symbol only, at the SAME scale and position (the collapsed rail): the name clips away, the symbol stays put.
+export function Lockup({ height = 26, tone = 'brand', textColor = 'currentColor', showName = true, title = 'DBOps' }) {
+  const id = 'l' + uid(useId());
+  const [vx, vy, vw, vh] = LOCKUP.viewBox.split(' ').map(Number);
+  const symW = 454 - vx;          // the symbol ends at x≈447 in the master; the line starts at 505
+  const width = Math.round(height * (showName ? vw : symW) / vh);
   return (
-    <span aria-label="DBOps" role="img" style={{ display: 'inline-flex', alignItems: 'center', gap: size * 0.06, color, fontWeight: 700, fontSize: size, letterSpacing: '0.08em', lineHeight: 1 }}>
-      <span aria-hidden="true">DB</span>
-      <svg aria-hidden="true" width={o} height={o} viewBox="0 0 24 24" fill="none" style={{ display: 'block' }}>
-        <path d="M6.2 6.6a8 8 0 1 0 11.6 0" stroke={color} strokeWidth="3" strokeLinecap="round" />
-        <path d="M12 2.6v8" stroke={accent} strokeWidth="3" strokeLinecap="round" />
-      </svg>
-      <span aria-hidden="true">PS</span>
-    </span>
+    <svg width={width} height={height} viewBox={`${vx} ${vy} ${showName ? vw : symW} ${vh}`} role="img" aria-label={title + toneWord(tone)} style={{ display: 'block', flexShrink: 0, overflow: 'hidden' }}>
+      <Grads id={id} grads={LOCKUP.grads} tone={tone} />
+      <path d={LOCKUP.chevron} fill={`url(#${id}chev)`} />
+      <Middle id={id} d={LOCKUP.triangle} stop={LOCKUP.stop} tone={tone} />
+      <path d={LOCKUP.bars} fill={`url(#${id}bars)`} />
+      {showName && (<>
+        <rect x={LOCKUP.sep[0]} y={LOCKUP.sep[1]} width={LOCKUP.sep[2]} height={LOCKUP.sep[3]} fill={`url(#${id}sep)`} />
+        {LOCKUP.text.map((d, i) => <path key={i} d={d} fill={textColor} />)}
+        <rect x={LOCKUP.power[0]} y={LOCKUP.power[1]} width={LOCKUP.power[2]} height={LOCKUP.power[3]} rx={LOCKUP.power[4]} fill={`url(#${id}power)`} />
+      </>)}
+    </svg>
+  );
+}
+
+// The name alone, from the same master (the O is the power symbol; its bar carries the gradient).
+export function Wordmark({ color = 'currentColor', size = 15, tone = 'brand' }) {
+  const id = 'w' + uid(useId());
+  const [, vy, , vh] = LOCKUP.viewBox.split(' ').map(Number);
+  const x0 = 590, w = 2000 - x0 - 10;
+  return (
+    <svg width={Math.round(size * 1.25 * w / vh)} height={Math.round(size * 1.25)} viewBox={`${x0} ${vy} ${w} ${vh}`} role="img" aria-label="DBOps" style={{ display: 'block', flexShrink: 0 }}>
+      <Grads id={id} grads={{ power: LOCKUP.grads.power }} tone={tone} />
+      {LOCKUP.text.map((d, i) => <path key={i} d={d} fill={color} />)}
+      <rect x={LOCKUP.power[0]} y={LOCKUP.power[1]} width={LOCKUP.power[2]} height={LOCKUP.power[3]} rx={LOCKUP.power[4]} fill={`url(#${id}power)`} />
+    </svg>
   );
 }

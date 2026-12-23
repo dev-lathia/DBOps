@@ -2,7 +2,8 @@
 // Data: GET /api/version (version/VERSION.json + RELEASE-NOTES.json on the hub, the schema the migration runner recorded,
 // the agents' reported versions). Read-only. Also the one-time "What's new" banner shown after an update.
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Info, Sparkles, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Sparkles, X } from 'lucide-react';
+import { Lockup } from '../../brand.jsx';
 import { api } from '../../lib/api';
 import { hexToRgba } from '../../design/tokens';
 import { SectionCard } from '../../design/components/card';
@@ -48,11 +49,13 @@ export function AboutPage({ c, servers = [] }) {
   const th = 'text-left font-normal px-4 py-2 text-xs';
   return (
     <div className="flex flex-col gap-5 max-w-5xl">
-      <div className="flex items-start gap-4">
-        <div className="h-11 w-11 rounded-xl flex items-center justify-center" style={{ backgroundColor: hexToRgba(c.signal, 0.12), color: c.signal }}><Info size={20} /></div>
-        <div>
+      {/* Brand 1: the About moment carries the full logo on graphite in both themes (the brand's own surface) */}
+      <div className="rounded-2xl px-7 py-6 flex flex-wrap items-center gap-x-8 gap-y-4" style={{ backgroundColor: '#0B0D10', border: `1px solid ${c.hairline}`,
+        backgroundImage: 'radial-gradient(ellipse at 0% 50%, rgba(186,252,110,0.10) 0%, rgba(186,252,110,0) 55%), radial-gradient(ellipse at 100% 0%, rgba(34,209,70,0.08) 0%, rgba(34,209,70,0) 50%)' }}>
+        <Lockup height={48} textColor="#ECEFF2" title="DBOps — Database Operations" />
+        <div className="min-w-0" style={{ color: '#ECEFF2' }}>
           <h1 className="text-xl font-semibold">DBOps {cur.version || '—'}</h1>
-          <p className="text-sm" style={{ color: c.textSecondary }}>{cur.name || ''}{cur.applied_at ? ' · applied ' + fmtDateTime(String(cur.applied_at).length === 10 ? cur.applied_at + ' 00:00:00' : cur.applied_at) : ''}{cur.applied_by ? ' by ' + cur.applied_by : ''}</p>
+          <p className="text-sm" style={{ color: '#A3ABB4' }}>{cur.name || ''}{cur.applied_at ? ' · applied ' + fmtDateTime(String(cur.applied_at).length === 10 ? cur.applied_at + ' 00:00:00' : cur.applied_at) : ''}{cur.applied_by ? ' by ' + cur.applied_by : ''}</p>
         </div>
       </div>
       <WarnNote c={c} list={data.warnings} />

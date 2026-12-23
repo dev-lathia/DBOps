@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Lock, User, ArrowRight, Loader2, AlertTriangle, Eye, EyeOff, Check } from 'lucide-react';
-import { LogoMark, Wordmark } from './brand.jsx';
+import { Lockup } from './brand.jsx';
 
 // Login (Quiet Signal, references/DBOps-UI-UX-DESIGN.md §10) — sign-in only: an internal tool, so no marketing copy.
 // Calm graphite canvas, two lime light-streaks from the logo artwork, one focused form. Follows the saved theme
@@ -80,7 +80,7 @@ export default function LoginPage({ onLogin }) {
       <span aria-hidden="true" className="lp-streak" style={{ width: '55%', right: '-20%', bottom: '18%', background: `linear-gradient(90deg, transparent, ${mode === 'dark' ? 'rgba(110,220,90,0.65)' : 'rgba(37,176,74,0.45)'}, transparent)`, animationDelay: '220ms' }} />
 
       <header className="relative z-10 flex items-center justify-between px-6 lg:px-12 pt-8 lp-rise">
-        <div className="flex items-center gap-3"><LogoMark size={32} /><Wordmark color={c.textPrimary} accent={c.signal} size={16} /></div>
+        <div className="flex items-center"><Lockup height={34} textColor={c.textPrimary} /></div>
         <span className="hidden sm:inline-flex items-center gap-2 text-xs mono" style={{ color: c.textTertiary }}>{clock}</span>
       </header>
 
