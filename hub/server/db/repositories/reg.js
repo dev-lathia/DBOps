@@ -1,8 +1,8 @@
 // db/repositories/reg.js — the registry: servers, databases, PDBs (REG_SERVERS, REG_DATABASES, REG_PDBS), the per-database
 // account facts (REG_DB_CREDENTIAL_META, REG_DB_LOGTABLES) and the registry removal procedures.
-// Code reform D3c3 (Batch 58, part 1 of the reg slice: registry management — auth.js, services/registry.js,
-// services/install.js, credentials.js, services/collectorsConfig.js, services/dataguard.js). Part 2 (Batch 59) adds the
-// registry lookups of the job, ingest, read, ATP and alert services.
+// Code reform D3c3. Part 1 (Batch 58): registry management — auth.js, services/registry.js, services/install.js,
+// credentials.js, services/collectorsConfig.js, services/dataguard.js. Part 2 (Batch 59, at the end of this file): the
+// registry lookups of services/agentBus.js, alerts.js, atpHub.js, ingest.js and reads.js.
 // A repository function takes an open connection, runs its catalogue statement(s), and turns rows into plain objects
 // (and objects into binds). It does NOT open, commit or release connections, and it does not decide what a missing
 // column or table means: the services keep every schema fallback (they call the "...Base" variant when the newer
@@ -252,4 +252,193 @@ export async function credentialMeta(conn) {
 // Databases with an in-use account due for rotation: [{ id, name, env, serverId, sid, type, nextDue }] (as stored).
 export async function dueCredentialDatabases(conn) {
   return (await conn.execute(SQL.ROTATION_TICK_SELECT_DB_CREDENTIAL_META)).rows.map(([id, name, env, serverId, sid, type, nextDue]) => ({ id, name, env, serverId, sid, type, nextDue }));
+}
+
+// ================================================================ part 2 (Batch 59): the services' registry lookups
+// ---------------------------------------------------------------- agents (services/agentBus.js, services/ingest.js)
+// Is this a real REG_SERVERS row? (defence in depth after the credential check)
+export async function serverRowExists(conn, serverId) {
+  return (await conn.execute(SQL.AUTHENTICATE_AGENT_SELECT_SERVERS, { sid: serverId })).rows.length > 0;
+}
+// VERIFIED servers whose agent went silent for more than secs: [{ id, hostname, environment }] (id as stored),
+// and the flip of those to OFFLINE (rows changed).
+export async function serversGoingOffline(conn, secs) {
+  return (await conn.execute(SQL.SWEEP_OFFLINE_SELECT_SERVERS, { secs })).rows.map((x) => ({ id: x[0], hostname: x[1], environment: x[2] }));
+}
+export async function markSilentServersOffline(conn, secs) {
+  return (await conn.execute(SQL.SWEEP_OFFLINE_UPDATE_SERVERS, { secs })).rowsAffected;
+}
+// The ids of a server's databases (the DB-level identity binding of a telemetry push).
+export async function serverDatabaseIds(conn, serverId) {
+  return (await conn.execute(SQL.INGEST_DB_TELEMETRY_SELECT_DATABASES, { sid: serverId })).rows.map((r) => Number(r[0]));
+}
+
+// ---------------------------------------------------------------- action targets (services/agentBus.js triggerAction, services/reads.js)
+// { id, serverId, environment } of a database (as stored), or null.
+export async function databaseOwner(conn, databaseId) {
+  const d = await conn.execute(SQL.TRIGGER_ACTION_SELECT_DATABASES, { id: databaseId });
+  return d.rows.length ? { id: d.rows[0][0], serverId: d.rows[0][1], environment: d.rows[0][2] } : null;
+}
+// { id, environment } of a server (as stored), or null.
+export async function serverEnv(conn, serverId) {
+  const s = await conn.execute(SQL.TRIGGER_ACTION_SELECT_SERVERS, { id: serverId });
+  return s.rows.length ? { id: s.rows[0][0], environment: s.rows[0][1] } : null;
+}
+// { status } (verification status) of the server that owns a job, or null when there is no such server.
+export async function ownerServerState(conn, serverId) {
+  const sv = await conn.execute(SQL.TRIGGER_ACTION_SELECT_SERVERS_2, { id: serverId });
+  return sv.rows.length ? { status: sv.rows[0][0] } : null;
+}
+// A database's { sid, connectionRef } / { sid, dbType } (as stored), or null.
+export async function databaseSidDsn(conn, databaseId) {
+  const x = (await conn.execute(SQL.TRIGGER_ACTION_SELECT_DATABASES_2, [databaseId])).rows[0];
+  return x ? { sid: x[0], connectionRef: x[1] } : null;
+}
+export async function databaseSidType(conn, databaseId) {
+  const x = (await conn.execute(SQL.TRIGGER_ACTION_SELECT_DATABASES_3, [databaseId])).rows[0];
+  return x ? { sid: x[0], dbType: x[1] } : null;
+}
+// Is a database with this SID registered on this server? (startup_database may only start one of those)
+export async function sidRegisteredOnServer(conn, serverId, sid) {
+  return (await conn.execute(SQL.TRIGGER_ACTION_SELECT_DATABASES_4, { s: serverId, x: sid })).rows.length > 0;
+}
+// What a live read of a database needs: { serverId, environment, connectionRef, sid, dbType } (as stored), or null.
+// (Base: before migration 023 — no db_type; Base2: before 019 — no SID either.)
+const readTarget = (d) => (d.rows.length ? { serverId: d.rows[0][0], environment: d.rows[0][1], connectionRef: d.rows[0][2], sid: d.rows[0][3], dbType: d.rows[0][4] } : null);
+export async function readTargetDatabase(conn, databaseId) {
+  return readTarget(await conn.execute(SQL.RUN_READ_SELECT_DATABASES, { id: databaseId }));
+}
+export async function readTargetDatabaseBase(conn, databaseId) {
+  return readTarget(await conn.execute(SQL.RUN_READ_SELECT_DATABASES_2, { id: databaseId }));
+}
+export async function readTargetDatabaseBase2(conn, databaseId) {
+  return readTarget(await conn.execute(SQL.RUN_READ_SELECT_DATABASES_3, { id: databaseId }));
+}
+// The name of registered PDB #pdbId of database #databaseId (as stored), or null. Binds as given by the caller.
+export async function registeredPdbName(conn, pdbId, databaseId) {
+  const pr = await conn.execute(SQL.RUN_READ_SELECT_PDBS, { p: pdbId, d: databaseId });
+  return pr.rows.length ? pr.rows[0][0] : null;
+}
+// { environment } of a database, or null (the environment-scope checks). Two texts: the bind is named / positional.
+export async function databaseScope(conn, databaseId) {
+  const d = await conn.execute(SQL.ASSERT_DB_SCOPE_SELECT_DATABASES, { id: databaseId });
+  return d.rows.length ? { environment: d.rows[0][0] } : null;
+}
+export async function databaseScopeForHistory(conn, databaseId) {
+  const d = await conn.execute(SQL.ARCH_HISTORY_SELECT_DATABASES, [databaseId]);
+  return d.rows.length ? { environment: d.rows[0][0] } : null;
+}
+
+// ---------------------------------------------------------------- log tables (REG_DB_LOGTABLES, services/reads.js)
+// The stored locations of a database's log tables (per PDB name, '-' for the CDB / non-CDB).
+export async function logTables(conn, databaseId, pdbName) {
+  const r = await conn.execute(SQL.GET_LOG_TABLES_SELECT_DB_LOGTABLES, { d: Number(databaseId), p: pdbName });
+  return r.rows.map((x) => ({ kind: x[0], owner: x[1], table: x[2], resolved: x[3] === 'Y', hasData: x[4] === 'Y' ? true : x[4] === 'N' ? false : null,
+    status: x[5], candidates: x[6] ? String(x[6]).split(',') : [], resolvedAt: x[7] }));
+}
+// Store one resolved location (t = { kind, owner, table, resolved, hasData, status, candidates }); candidates are cut to the column size.
+export async function storeLogTable(conn, databaseId, pdbName, t) {
+  await conn.execute(SQL.STORE_LOG_TABLES_MERGE_DB_LOGTABLES,
+    { dbid: Number(databaseId), pdb: pdbName, kind: t.kind, own: t.owner, tbl: t.table, res: t.resolved ? 'Y' : 'N',
+      hasd: t.hasData === true ? 'Y' : t.hasData === false ? 'N' : null, stat: t.status, cand: t.candidates.join(',').slice(0, 400) || null });
+}
+
+// ---------------------------------------------------------------- alerts and the overview (services/alerts.js)
+// Every registered database with its current state (as stored). Base: before migration 020 (no detail / down-since / role).
+const alertDb = (r) => ({ id: r[0], name: r[1], env: r[2], host: r[3], status: r[4], instanceStatus: r[5], openMode: r[6], detail: r[7], downSince: r[8], collectedAt: r[9], role: r[10], ageSecs: r[11] });
+export async function alertDatabases(conn) {
+  return (await conn.execute(SQL.BUILD_ALERTS_SELECT_DATABASES)).rows.map(alertDb);
+}
+export async function alertDatabasesBase(conn) {
+  return (await conn.execute(SQL.BUILD_ALERTS_SELECT_DATABASES_2)).rows.map(alertDb);
+}
+// Every agent server with its current state (as stored; the ATP cloud server is not one).
+export async function alertServers(conn) {
+  return (await conn.execute(SQL.BUILD_ALERTS_SELECT_SERVERS)).rows
+    .map(([id, hostname, env, verification, status, diskRoot, diskU01, cpu, mem]) => ({ id, hostname, env, verification, status, diskRoot, diskU01, cpu, mem }));
+}
+// DBOps accounts expiring within warnDays, expired or locked (as stored).
+export async function alertAccounts(conn, warnDays) {
+  return (await conn.execute(SQL.BUILD_ALERTS_SELECT_DB_CREDENTIAL_META, { w: warnDays })).rows
+    .map(([databaseId, dbName, env, host, username, accountStatus, inUse, isLegacy, daysLeft]) => ({ databaseId, dbName, env, host, username, accountStatus, inUse, isLegacy, daysLeft }));
+}
+// The overview's servers, and databases (Base: before migration 020), shaped for the page.
+export async function fleetServers(conn) {
+  return (await conn.execute(SQL.FLEET_OVERVIEW_SELECT_SERVERS)).rows
+    .map((r) => ({ id: Number(r[0]), hostname: r[1], env: r[2], os: r[3], agent: r[4], status: r[5], cpu: r[6], mem: r[7], disk_root: r[8], disk_u01: r[9], uptime: r[10] }));
+}
+export async function fleetDatabases(conn) {
+  return (await conn.execute(SQL.FLEET_OVERVIEW_SELECT_DATABASES)).rows
+    .map((r) => ({ id: Number(r[0]), name: r[1], env: r[2], server_id: Number(r[3]), host: r[4], status: r[5], instance_status: r[6], open_mode: r[7],
+                   role: r[8], version: r[9], cdb: r[10] == null ? null : Number(r[10]) === 1, size_gb: r[11], pdbs: r[12], uptime: r[13], log_mode: r[14], down_since: iso(r[15]) }));
+}
+export async function fleetDatabasesBase(conn) {
+  return (await conn.execute(SQL.FLEET_OVERVIEW_SELECT_DATABASES_2)).rows
+    .map((r) => ({ id: Number(r[0]), name: r[1], env: r[2], server_id: Number(r[3]), host: r[4], status: r[5], instance_status: r[6], open_mode: r[7], uptime: r[8], log_mode: r[9] }));
+}
+// The access type of every database (migration 023): { [id]: db_type }
+export async function dbTypeById(conn) {
+  return Object.fromEntries((await conn.execute(SQL.FLEET_OVERVIEW_SELECT_DATABASES_3)).rows.map((r) => [Number(r[0]), r[1]]));
+}
+
+// ---------------------------------------------------------------- ATP (services/atpHub.js)
+// The virtual "Oracle ATP (cloud)" server: its id, or null; create it; the newest server with that hostname (must be there).
+export async function hubDirectServerId(conn) {
+  const sv = await conn.execute(SQL.REGISTER_ATP_DATABASE_SELECT_SERVERS);
+  return sv.rows.length ? Number(sv.rows[0][0]) : null;
+}
+export async function insertHubDirectServer(conn, hostname, createdBy) {
+  await conn.execute(SQL.REGISTER_ATP_DATABASE_INSERT_SERVERS, { h: hostname, u: createdBy || null });
+}
+export async function newestServerIdByHostname(conn, hostname) {
+  return Number((await conn.execute(SQL.REGISTER_ATP_DATABASE_SELECT_SERVERS_2, { h: hostname })).rows[0][0]);
+}
+// Is this ATP database name taken on the cloud server? A new ATP database (v = stored values, cut by the caller), and its id.
+export async function atpNameTaken(conn, serverId, name) {
+  return (await conn.execute(SQL.REGISTER_ATP_DATABASE_SELECT_DATABASES, { s: serverId, n: name })).rows.length > 0;
+}
+export async function insertAtpDatabase(conn, v) {
+  await conn.execute(SQL.REGISTER_ATP_DATABASE_INSERT_DATABASES, { s: v.serverId, n: v.name, v: v.version, m: v.cdbMode, r: v.role, e: v.environment, a: v.alias, u: v.user });
+}
+export async function newAtpDatabaseId(conn, serverId, name) {
+  return Number((await conn.execute(SQL.REGISTER_ATP_DATABASE_SELECT_DATABASES_2, { s: serverId, n: name })).rows[0][0]);
+}
+export async function setAtpWalletName(conn, databaseId, walletName) {
+  await conn.execute(SQL.SET_ATP_WALLET_NAME_UPDATE_DATABASES, { w: walletName || null, i: Number(databaseId) });
+}
+// Every ATP database: [{ id, name, environment }]
+export async function atpDatabases(conn) {
+  return (await conn.execute(SQL.LIST_ATP_DATABASES_SELECT_DATABASES)).rows.map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2] }));
+}
+// A database the hub would read through: { id, name, environment, dbType } (dbType as stored), or null.
+export async function atpTarget(conn, databaseId) {
+  const d = await conn.execute(SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: databaseId });
+  return d.rows.length ? { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2], dbType: d.rows[0][3] } : null;
+}
+
+// ---------------------------------------------------------------- database telemetry (services/ingest.js)
+// { name, environment, dbType } of a database (for a state-change notice), or null.
+export async function databaseNameEnvType(conn, databaseId) {
+  const q = await conn.execute(SQL.INGEST_ONE_DB_SELECT_DATABASES, { id: databaseId });
+  return q.rows.length ? { name: q.rows[0][0], environment: q.rows[0][1], dbType: q.rows[0][2] } : null;
+}
+// Register a PDB the CDB reports, unless it is registered already; drop every registered PDB of a database (a non-CDB).
+export async function registerPdbIfMissing(conn, databaseId, name) {
+  await conn.execute(SQL.INGEST_ONE_DB_INSERT_PDBS, { d: databaseId, n: name });
+}
+export async function deleteRegisteredPdbs(conn, databaseId) {
+  await conn.execute(SQL.INGEST_ONE_DB_DELETE_PDBS, { d: databaseId });
+}
+// The DBOps account facts a database reports (b = the binds as the caller validated them), and the removal of the
+// accounts the database no longer has (seen = the names it reported; none = all of them).
+export async function upsertDbAccount(conn, b) {
+  await conn.execute(SQL.SAVE_DB_ACCOUNTS_MERGE_DB_CREDENTIAL_META, b);
+}
+export async function deleteDbAccountsNotReported(conn, databaseId, seen) {
+  if (seen.length) {
+    const gone = SQL.deleteDbAccountsNotReported(databaseId, seen);
+    await conn.execute(gone.sql, gone.binds);
+  } else {
+    await conn.execute(SQL.SAVE_DB_ACCOUNTS_DELETE_DB_CREDENTIAL_META, { d: databaseId });
+  }
 }

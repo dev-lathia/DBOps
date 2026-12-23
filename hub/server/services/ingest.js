@@ -9,7 +9,7 @@ import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 
 // ===========================================================================
 // 3. ingestTelemetry(payload)
@@ -51,8 +51,7 @@ export async function ingestTelemetry(p) {
       throw Object.assign(new Error('unauthorized'), { status: 401 });
 
     // 3. defense in depth: server_id must be a real REG_SERVERS row
-    const s = await conn.execute(REG_SQL.AUTHENTICATE_AGENT_SELECT_SERVERS, { sid: sid });
-    if (s.rows.length === 0)
+    if (!(await regRepo.serverRowExists(conn, sid)))   // D3c3
       throw Object.assign(new Error('unknown server'), { status: 400 });
 
     // 4. validate payload
@@ -92,15 +91,11 @@ export async function ingestTelemetry(p) {
     await agtRepo.touchHeartbeat(conn, cred.id, agent_version);   // D3c3
 
     // 5d. OFFLINE -> VERIFIED (agent recovered)
-    const sv = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS, { sid: sid });
-    if (sv.rows.length && sv.rows[0][0] === 'OFFLINE') {
-      await conn.execute(
-        REG_SQL.INGEST_TELEMETRY_UPDATE_SERVERS,
-        { sid: sid }
-      );
-      const nm = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS_2, { sid: sid });
-      if (nm.rows.length) await emitNotification(conn, { severity: 'ok', category: 'server', title: 'Server back online: ' + nm.rows[0][0],
-        message: 'The agent is sending heartbeats again.', env: nm.rows[0][1], serverId: sid, dedupeKey: 'srv-up-' + sid, dedupeSecs: 120 });
+    if ((await regRepo.verificationStatus(conn, sid)) === 'OFFLINE') {   // D3c3
+      await regRepo.markServerVerified(conn, sid);
+      const nm = await regRepo.serverNameEnv(conn, sid);
+      if (nm) await emitNotification(conn, { severity: 'ok', category: 'server', title: 'Server back online: ' + nm.hostname,
+        message: 'The agent is sending heartbeats again.', env: nm.environment, serverId: sid, dedupeKey: 'srv-up-' + sid, dedupeSecs: 120 });
     }
 
     if (p2.host_info) { try { await recordAgentHost(conn, sid, p2.host_info); } catch (_) { /* best effort */ } }
@@ -139,10 +134,7 @@ export async function ingestDbTelemetry(p) {
 
     // 3. DB-level identity binding: every database_id must belong to THIS server.
     //    Fetch the set of valid database_ids for this server once, verify all.
-    const valid = await conn.execute(
-      REG_SQL.INGEST_DB_TELEMETRY_SELECT_DATABASES, { sid: sid }
-    );
-    const validIds = new Set(valid.rows.map((r) => Number(r[0])));
+    const validIds = new Set(await regRepo.serverDatabaseIds(conn, sid));   // D3c3
     for (const db of databases) {
       const did = Number(db.database_id);
       if (!Number.isInteger(did) || !validIds.has(did))
@@ -200,16 +192,16 @@ export async function ingestOneDb(conn, db) {
     } catch (_) { /* migration 020 not applied yet */ }
     if (fromS !== null) {                       // the first-ever reading is not an "event"
       try {
-        const q = await conn.execute(REG_SQL.INGEST_ONE_DB_SELECT_DATABASES, { id: did });
-        if (q.rows.length) {
+        const q = await regRepo.databaseNameEnvType(conn, did);   // D3c3
+        if (q) {
           const bad = DOWNISH.has(String(toS).toUpperCase()) || toS === 'CRIT';
           const wasBad = DOWNISH.has(String(fromS).toUpperCase()) || fromS === 'CRIT';
-          const kind = q.rows[0][2] === 'ATP' ? 'ATP database ' : 'Database ';
+          const kind = q.dbType === 'ATP' ? 'ATP database ' : 'Database ';
           await emitNotification(conn, {
             severity: bad ? 'crit' : (wasBad ? 'ok' : 'warn'), category: 'database',
-            title: kind + q.rows[0][0] + (bad ? ' is ' + String(toS).toLowerCase().replace(/_/g, ' ') : wasBad ? ' recovered' : ' changed state'),
+            title: kind + q.name + (bad ? ' is ' + String(toS).toLowerCase().replace(/_/g, ' ') : wasBad ? ' recovered' : ' changed state'),
             message: fromS + ' → ' + toS + (detail ? ' — ' + String(detail).slice(0, 300) : ''),
-            env: q.rows[0][1], databaseId: did, dedupeKey: 'db-' + did + '-' + toS, dedupeSecs: 120 });
+            env: q.environment, databaseId: did, dedupeKey: 'db-' + did + '-' + toS, dedupeSecs: 120 });
         }
       } catch (_) { /* best effort */ }
     }
@@ -237,9 +229,7 @@ export async function ingestOneDb(conn, db) {
           rs: clip(p.restricted, 8), os: clip(p.open_since, 24), sz: typeof p.size_gb === 'number' ? p.size_gb : null,
           rec: clip(p.recovery_status, 16) });   // D3c3
         if (!p.is_seed) {
-          await conn.execute(
-            REG_SQL.INGEST_ONE_DB_INSERT_PDBS,
-            { d: did, n: nm });
+          await regRepo.registerPdbIfMissing(conn, did, nm);
         }
       }
       // R10b: clean stale PDB rows even when the report is EMPTY. A non-CDB reports pdbs=[] -> seen=[] ->
@@ -253,7 +243,7 @@ export async function ingestOneDb(conn, db) {
         } else {
           await curRepo.clearPdbStatus(conn, did);
           // also drop any rogue registry PDB rows for this db (a non-CDB must have zero)
-          try { await conn.execute(REG_SQL.INGEST_ONE_DB_DELETE_PDBS, { d: did }); }
+          try { await regRepo.deleteRegisteredPdbs(conn, did); }
           catch (e2) { if (!/ORA-00942|ORA-41900/.test(String(e2.message))) throw e2; }
         }
       }
@@ -372,18 +362,12 @@ export async function saveDbAccounts(conn, did, list) {
     if (!DBOPS_ACCT_RE.test(u)) continue;
     const ts = (v) => (ACCT_TS_RE.test(String(v || '')) ? String(v) : null);
     seen.push(u);
-    await conn.execute(
-      REG_SQL.SAVE_DB_ACCOUNTS_MERGE_DB_CREDENTIAL_META,
+    await regRepo.upsertDbAccount(conn,   // D3c3
       { d: did, u, k: a.kind === 'mon' || a.kind === 'ops' ? a.kind : null, lg: a.legacy ? 1 : 0, iu: a.in_use ? 1 : 0,
         st: String(a.account_status || '').slice(0, 32) || null, pf: String(a.profile || '').slice(0, 128) || null,
         cr: ts(a.created), ex: ts(a.expiry_date), lk: ts(a.lock_date),
         ps: ISO_Z.test(String(a.pw_set_at || '')) ? String(a.pw_set_at) : null, expd, rot });
   }
   // accounts no longer present in that database (dropped) leave the table
-  if (seen.length) {
-    const gone = REG_SQL.deleteDbAccountsNotReported(did, seen);   // D3c2
-    await conn.execute(gone.sql, gone.binds);
-  } else {
-    await conn.execute(REG_SQL.SAVE_DB_ACCOUNTS_DELETE_DB_CREDENTIAL_META, { d: did });
-  }
+  await regRepo.deleteDbAccountsNotReported(conn, did, seen);   // none reported: all of them
 }

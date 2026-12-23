@@ -1,4 +1,4 @@
-// Unit tests for db/repositories/reg.js (code reform D3c3, Batch 58: part 1 of the reg slice). Run: node --test test/repositories/reg.test.mjs
+// Unit tests for db/repositories/reg.js (code reform D3c3, Batches 58 and 59). Run: node --test test/repositories/reg.test.mjs
 // Each test checks the statement sent, the binds, and how rows become objects. No database is used (test/fakeConn.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -140,6 +140,124 @@ test('DBOps accounts: database brief, rotation result on the account rows, lists
   assert.deepEqual(m, { databaseId: 7, username: 'DBOPS_DB_MON', kind: 'mon', isLegacy: 0, inUse: 1, accountStatus: 'OPEN', profile: 'P', createdAt: T0, expiryDate: T0, lockDate: null, lastRotatedAt: null, nextDue: T0, lastResult: 'ok', reportedAt: T0 });
   assert.deepEqual(await repo.dueCredentialDatabases(one([[7, 'db7', 'PROD', 3, 'DB7', 'LOCAL', T0]])), [{ id: 7, name: 'db7', env: 'PROD', serverId: 3, sid: 'DB7', type: 'LOCAL', nextDue: T0 }]);
 });
+// ================================================================ part 2 (Batch 59)
+test('agents: server row exists, the offline sweep, the databases of a pushing server', async () => {
+  assert.equal(await repo.serverRowExists(one([[3]]), 3), true);
+  assert.equal(await repo.serverRowExists(fakeConn(), 3), false);
+  const g = one([['3', 'h3', 'DEV']]);
+  assert.deepEqual(await repo.serversGoingOffline(g, 90), [{ id: '3', hostname: 'h3', environment: 'DEV' }]);
+  assert.deepEqual(g.calls[0], { sql: SQL.SWEEP_OFFLINE_SELECT_SERVERS, binds: { secs: 90 } });
+  assert.equal(await repo.markSilentServersOffline(fakeConn(() => ({ rowsAffected: 2 })), 90), 2);
+  for (const s of [SQL.SWEEP_OFFLINE_SELECT_SERVERS, SQL.SWEEP_OFFLINE_UPDATE_SERVERS]) assert.match(s, /verification_status = 'VERIFIED' AND id IN \(/, 'only VERIFIED servers go OFFLINE');
+  assert.deepEqual(await repo.serverDatabaseIds(one([[7], ['8']]), 3), [7, 8]);
+});
+test('action targets: database owner, server env, owner state, SID / DSN / type, SID on server', async () => {
+  assert.deepEqual(await repo.databaseOwner(one([['7', '3', 'DEV']]), 7), { id: '7', serverId: '3', environment: 'DEV' });
+  assert.equal(await repo.databaseOwner(fakeConn(), 7), null);
+  assert.deepEqual(await repo.serverEnv(one([['3', 'DEV']]), 3), { id: '3', environment: 'DEV' });
+  assert.equal(await repo.serverEnv(fakeConn(), 3), null);
+  assert.deepEqual(await repo.ownerServerState(one([[null]]), 3), { status: null }, 'a row with no status is not "no server"');
+  assert.equal(await repo.ownerServerState(fakeConn(), 3), null);
+  const c = one([['DB7', 'h3/db7']]);
+  assert.deepEqual(await repo.databaseSidDsn(c, 7), { sid: 'DB7', connectionRef: 'h3/db7' });
+  assert.deepEqual(await repo.databaseSidType(c, 7), { sid: 'DB7', dbType: 'h3/db7' });
+  assert.deepEqual(sent(c), [[SQL.TRIGGER_ACTION_SELECT_DATABASES_2, [7]], [SQL.TRIGGER_ACTION_SELECT_DATABASES_3, [7]]]);
+  assert.equal(await repo.databaseSidDsn(fakeConn(), 7), null);
+  assert.equal(await repo.databaseSidType(fakeConn(), 7), null);
+  const s = one([[1]]);
+  assert.equal(await repo.sidRegisteredOnServer(s, 3, 'DB7'), true);
+  assert.deepEqual(s.calls[0].binds, { s: 3, x: 'DB7' });
+  assert.equal(await repo.sidRegisteredOnServer(fakeConn(), 3, 'DB7'), false);
+});
+test('live-read targets (three schema versions), PDB name, scope checks', async () => {
+  const c = one([['3', 'DEV', 'h3/db7', 'DB7', 'ATP']]);
+  const want = { serverId: '3', environment: 'DEV', connectionRef: 'h3/db7', sid: 'DB7', dbType: 'ATP' };
+  assert.deepEqual(await repo.readTargetDatabase(c, 7), want);
+  assert.deepEqual(await repo.readTargetDatabaseBase(c, 7), want);
+  assert.deepEqual(await repo.readTargetDatabaseBase2(c, 7), want);
+  assert.deepEqual(c.calls.map((x) => x.sql), [SQL.RUN_READ_SELECT_DATABASES, SQL.RUN_READ_SELECT_DATABASES_2, SQL.RUN_READ_SELECT_DATABASES_3]);
+  assert.equal(await repo.readTargetDatabase(fakeConn(), 7), null);
+  const p = one([['pdb1']]);
+  assert.equal(await repo.registeredPdbName(p, 11, '7'), 'pdb1');
+  assert.deepEqual(p.calls[0].binds, { p: 11, d: '7' }, 'binds as the caller gives them');
+  assert.equal(await repo.registeredPdbName(fakeConn(), 11, 7), null);
+  const e = one([['DEV']]);
+  assert.deepEqual(await repo.databaseScope(e, 7), { environment: 'DEV' });
+  assert.deepEqual(await repo.databaseScopeForHistory(e, 7), { environment: 'DEV' });
+  assert.deepEqual(sent(e), [[SQL.ASSERT_DB_SCOPE_SELECT_DATABASES, { id: 7 }], [SQL.ARCH_HISTORY_SELECT_DATABASES, [7]]]);
+  assert.equal(await repo.databaseScope(fakeConn(), 7), null);
+});
+test('log tables: mapping (Y / N / unknown), store with candidates cut to the column', async () => {
+  const r = one([['ALERT', 'APP', 'ALERT_LOG', 'Y', 'N', 'OK', 'A,B', 't'], ['JOB', null, null, 'N', null, 'MISSING', null, null]]);
+  assert.deepEqual(await repo.logTables(r, '7', '-'), [
+    { kind: 'ALERT', owner: 'APP', table: 'ALERT_LOG', resolved: true, hasData: false, status: 'OK', candidates: ['A', 'B'], resolvedAt: 't' },
+    { kind: 'JOB', owner: null, table: null, resolved: false, hasData: null, status: 'MISSING', candidates: [], resolvedAt: null }]);
+  assert.deepEqual(r.calls[0].binds, { d: 7, p: '-' });
+  const c = fakeConn();
+  await repo.storeLogTable(c, '7', 'PDB1', { kind: 'JOB', owner: 'A', table: 'T', resolved: false, hasData: true, status: 'OK', candidates: ['x'.repeat(500)] });
+  await repo.storeLogTable(c, 7, '-', { kind: 'JOB', owner: null, table: null, resolved: true, hasData: null, status: 'MISSING', candidates: [] });
+  assert.deepEqual(c.calls.map((x) => x.binds), [
+    { dbid: 7, pdb: 'PDB1', kind: 'JOB', own: 'A', tbl: 'T', res: 'N', hasd: 'Y', stat: 'OK', cand: 'x'.repeat(400) },
+    { dbid: 7, pdb: '-', kind: 'JOB', own: null, tbl: null, res: 'Y', hasd: null, stat: 'MISSING', cand: null }]);
+});
+test('alerts and overview: databases (new / base), servers, accounts, fleet rows, types', async () => {
+  const row = [7, 'db7', 'DEV', 'h3', 'WARN', 'OPEN', 'RW', '[config] x', T0, T0, 'PRIMARY', 12];
+  const want = { id: 7, name: 'db7', env: 'DEV', host: 'h3', status: 'WARN', instanceStatus: 'OPEN', openMode: 'RW', detail: '[config] x', downSince: T0, collectedAt: T0, role: 'PRIMARY', ageSecs: 12 };
+  const d = one([row]);
+  assert.deepEqual(await repo.alertDatabases(d), [want]);
+  assert.deepEqual(await repo.alertDatabasesBase(d), [want]);
+  assert.deepEqual(d.calls.map((x) => x.sql), [SQL.BUILD_ALERTS_SELECT_DATABASES, SQL.BUILD_ALERTS_SELECT_DATABASES_2]);
+  assert.deepEqual(await repo.alertServers(one([[3, 'h3', 'DEV', 'VERIFIED', 'OK', 90, 20, 5, 10]])), [{ id: 3, hostname: 'h3', env: 'DEV', verification: 'VERIFIED', status: 'OK', diskRoot: 90, diskU01: 20, cpu: 5, mem: 10 }]);
+  assert.match(SQL.BUILD_ALERTS_SELECT_SERVERS, /connection_method <> 'hub_direct'/, 'the ATP cloud server has no host to alert on');
+  const a = one([[7, 'db7', 'DEV', 'h3', 'DBOPS_DB_MON', 'OPEN', 1, 0, 5]]);
+  assert.deepEqual(await repo.alertAccounts(a, 14), [{ databaseId: 7, dbName: 'db7', env: 'DEV', host: 'h3', username: 'DBOPS_DB_MON', accountStatus: 'OPEN', inUse: 1, isLegacy: 0, daysLeft: 5 }]);
+  assert.deepEqual(a.calls[0].binds, { w: 14 });
+  assert.deepEqual(await repo.fleetServers(one([['3', 'h3', 'DEV', 'Linux', 'VERIFIED', 'OK', 5, 10, 20, 30, '3d']])),
+    [{ id: 3, hostname: 'h3', env: 'DEV', os: 'Linux', agent: 'VERIFIED', status: 'OK', cpu: 5, mem: 10, disk_root: 20, disk_u01: 30, uptime: '3d' }]);
+  const [fd] = await repo.fleetDatabases(one([['7', 'db7', 'DEV', '3', 'h3', 'OK', 'OPEN', 'RW', 'PRIMARY', '19c', '1', 12.5, 2, '3d', 'ARCHIVELOG', T0]]));
+  assert.deepEqual(fd, { id: 7, name: 'db7', env: 'DEV', server_id: 3, host: 'h3', status: 'OK', instance_status: 'OPEN', open_mode: 'RW', role: 'PRIMARY', version: '19c', cdb: true, size_gb: 12.5, pdbs: 2, uptime: '3d', log_mode: 'ARCHIVELOG', down_since: T0.toISOString() });
+  const [fn] = await repo.fleetDatabases(one([[8, 'x', 'DEV', 3, 'h', null, null, null, null, null, null, null, null, null, null, null]]));
+  assert.equal(fn.cdb, null); assert.equal(fn.down_since, null);
+  assert.deepEqual(await repo.fleetDatabasesBase(one([['7', 'db7', 'DEV', '3', 'h3', 'OK', 'OPEN', 'RW', '3d', 'NOARCHIVELOG']])),
+    [{ id: 7, name: 'db7', env: 'DEV', server_id: 3, host: 'h3', status: 'OK', instance_status: 'OPEN', open_mode: 'RW', uptime: '3d', log_mode: 'NOARCHIVELOG' }]);
+  assert.deepEqual(await repo.dbTypeById(one([['7', 'LOCAL'], [9, 'ATP']])), { 7: 'LOCAL', 9: 'ATP' });
+});
+test('ATP: cloud server id / create / newest, name taken, insert, new id, wallet name, list, target', async () => {
+  assert.equal(await repo.hubDirectServerId(one([['50']])), 50);
+  assert.equal(await repo.hubDirectServerId(fakeConn()), null);
+  const c = fakeConn();
+  await repo.insertHubDirectServer(c, 'Oracle ATP (cloud)', undefined);
+  await repo.insertAtpDatabase(c, { serverId: 50, name: 'atp2', version: '19', cdbMode: null, role: 'PRIMARY', environment: 'PROD', alias: 'a_low', user: 'ADMIN' });
+  await repo.setAtpWalletName(c, '9', '');
+  assert.deepEqual(sent(c), [[SQL.REGISTER_ATP_DATABASE_INSERT_SERVERS, { h: 'Oracle ATP (cloud)', u: null }],
+    [SQL.REGISTER_ATP_DATABASE_INSERT_DATABASES, { s: 50, n: 'atp2', v: '19', m: null, r: 'PRIMARY', e: 'PROD', a: 'a_low', u: 'ADMIN' }],
+    [SQL.SET_ATP_WALLET_NAME_UPDATE_DATABASES, { w: null, i: 9 }]]);
+  assert.match(SQL.REGISTER_ATP_DATABASE_INSERT_DATABASES, /'ATP', :a, :u, 0\)/, 'an ATP database is never DBOps-managed');
+  assert.equal(await repo.newestServerIdByHostname(one([['50']]), 'x'), 50);
+  await assert.rejects(repo.newestServerIdByHostname(fakeConn(), 'x'));
+  assert.equal(await repo.atpNameTaken(one([[1]]), 50, 'atp2'), true);
+  assert.equal(await repo.atpNameTaken(fakeConn(), 50, 'atp2'), false);
+  assert.equal(await repo.newAtpDatabaseId(one([['60']]), 50, 'atp2'), 60);
+  await assert.rejects(repo.newAtpDatabaseId(fakeConn(), 50, 'atp2'));
+  assert.deepEqual(await repo.atpDatabases(one([['9', 'atp9', 'PROD']])), [{ id: 9, name: 'atp9', environment: 'PROD' }]);
+  assert.deepEqual(await repo.atpTarget(one([['9', 'atp9', 'PROD', 'ATP']]), 9), { id: 9, name: 'atp9', environment: 'PROD', dbType: 'ATP' });
+  assert.equal(await repo.atpTarget(fakeConn(), 9), null);
+});
+test('database telemetry: notice facts, PDB auto-register / clear, DBOps accounts (some / none reported)', async () => {
+  assert.deepEqual(await repo.databaseNameEnvType(one([['db7', 'DEV', 'LOCAL']]), 7), { name: 'db7', environment: 'DEV', dbType: 'LOCAL' });
+  assert.equal(await repo.databaseNameEnvType(fakeConn(), 7), null);
+  const c = fakeConn();
+  await repo.registerPdbIfMissing(c, 7, 'PDB1'); await repo.deleteRegisteredPdbs(c, 7);
+  const b = { d: 7, u: 'DBOPS_DB_MON', k: 'mon' };
+  await repo.upsertDbAccount(c, b);
+  await repo.deleteDbAccountsNotReported(c, 7, ['DBOPS_DB_MON', 'DBOPS_DB_OPS']);
+  await repo.deleteDbAccountsNotReported(c, 7, []);
+  const g = SQL.deleteDbAccountsNotReported(7, ['DBOPS_DB_MON', 'DBOPS_DB_OPS']);
+  assert.deepEqual(sent(c), [[SQL.INGEST_ONE_DB_INSERT_PDBS, { d: 7, n: 'PDB1' }], [SQL.INGEST_ONE_DB_DELETE_PDBS, { d: 7 }], [SQL.SAVE_DB_ACCOUNTS_MERGE_DB_CREDENTIAL_META, b],
+    [g.sql, g.binds], [SQL.SAVE_DB_ACCOUNTS_DELETE_DB_CREDENTIAL_META, { d: 7 }]]);
+  assert.match(SQL.INGEST_ONE_DB_INSERT_PDBS, /WHERE NOT EXISTS/, 'registering a PDB twice is a no-op');
+});
+
 test('a repository never commits, rolls back or releases', async () => {
   const c = fakeConn(rowsFor(new Map([[SQL.SWEEP_ABANDONED_SETUPS_SELECT_SERVERS, [[44]]]])));
   for (const id of await repo.abandonedSetupIds(c, 90)) await repo.deleteServerRow(c, id);

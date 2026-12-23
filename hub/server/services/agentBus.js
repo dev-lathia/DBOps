@@ -9,7 +9,7 @@ import { emitNotification } from './notifications.js';
 import { agentConfig, loadSchedule } from './collectorsConfig.js';
 import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 
 // Shared credential-auth helper (Phase 1/2 pattern). Returns { conn, serverId } or
@@ -29,8 +29,7 @@ export async function authenticateAgent(credential, rawSid) {
       throw Object.assign(new Error('unauthorized'), { status: 401 });
     if (Number(cred.serverId) !== sid)                     // hard identity binding
       throw Object.assign(new Error('unauthorized'), { status: 401 });
-    const s = await conn.execute(REG_SQL.AUTHENTICATE_AGENT_SELECT_SERVERS, { sid: sid });
-    if (s.rows.length === 0) throw Object.assign(new Error('unknown server'), { status: 400 });
+    if (!(await regRepo.serverRowExists(conn, sid))) throw Object.assign(new Error('unknown server'), { status: 400 });   // D3c3
     return conn;   // caller owns + releases
   } catch (e) {
     conn.release();   // auth failed -> release before rethrowing
@@ -255,13 +254,11 @@ export async function sweepOffline() {
   const conn = await (await getPool()).getConnection();
   try {
     // D3c2: the three statements (and their shared "silent agent" sub-query) are fixed text in the catalogue
-    const flipping = await conn.execute(
-      REG_SQL.SWEEP_OFFLINE_SELECT_SERVERS, { secs: OFFLINE_SECS });
-    for (const x of flipping.rows) await emitNotification(conn, { severity: 'crit', category: 'server', title: 'Server offline: ' + x[1],
-      message: 'No agent heartbeat for over ' + OFFLINE_SECS + ' s — the server is down or the agent stopped.', env: x[2], serverId: Number(x[0]),
-      dedupeKey: 'srv-down-' + x[0], dedupeSecs: 120 });
-    const u = await conn.execute(
-      REG_SQL.SWEEP_OFFLINE_UPDATE_SERVERS, { secs: OFFLINE_SECS });
+    const flipping = await regRepo.serversGoingOffline(conn, OFFLINE_SECS);   // D3c3
+    for (const x of flipping) await emitNotification(conn, { severity: 'crit', category: 'server', title: 'Server offline: ' + x.hostname,
+      message: 'No agent heartbeat for over ' + OFFLINE_SECS + ' s — the server is down or the agent stopped.', env: x.environment, serverId: Number(x.id),
+      dedupeKey: 'srv-down-' + x.id, dedupeSecs: 120 });
+    const u = { rowsAffected: await regRepo.markSilentServersOffline(conn, OFFLINE_SECS) };
     // reflect it in current-state too, so the UI stops showing a stale 'OK'
     await curRepo.markServersOffline(conn, OFFLINE_SECS);   // D3c3
     await conn.commit();
@@ -314,24 +311,21 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     // DATABASE; the job is claimed by the SERVER that owns the target.
     let targetType, targetId, ownerServerId, targetEnv;
     if (databaseId != null) {
-      const d = await conn.execute(
-        REG_SQL.TRIGGER_ACTION_SELECT_DATABASES,
-        { id: Number(databaseId) });
-      if (d.rows.length === 0) throw Object.assign(new Error('unknown database'), { status: 404 });
-      targetType = 'DATABASE'; targetId = Number(d.rows[0][0]);
-      ownerServerId = Number(d.rows[0][1]);
-      targetEnv = d.rows[0][2];
+      const d = await regRepo.databaseOwner(conn, Number(databaseId));   // D3c3
+      if (!d) throw Object.assign(new Error('unknown database'), { status: 404 });
+      targetType = 'DATABASE'; targetId = Number(d.id);
+      ownerServerId = Number(d.serverId);
+      targetEnv = d.environment;
       // env scope: the database's environment must be one the caller is scoped to
-      if (!envScoped(user, d.rows[0][2]))
+      if (!envScoped(user, d.environment))
         throw Object.assign(new Error('not scoped to this environment'), { status: 403 });
     } else if (serverId != null) {
-      const s = await conn.execute(
-        REG_SQL.TRIGGER_ACTION_SELECT_SERVERS, { id: Number(serverId) });
-      if (s.rows.length === 0) throw Object.assign(new Error('unknown server'), { status: 404 });
-      targetType = 'SERVER'; targetId = Number(s.rows[0][0]);
-      ownerServerId = Number(s.rows[0][0]);
-      targetEnv = s.rows[0][1];
-      if (!envScoped(user, s.rows[0][1]))
+      const s = await regRepo.serverEnv(conn, Number(serverId));
+      if (!s) throw Object.assign(new Error('unknown server'), { status: 404 });
+      targetType = 'SERVER'; targetId = Number(s.id);
+      ownerServerId = Number(s.id);
+      targetEnv = s.environment;
+      if (!envScoped(user, s.environment))
         throw Object.assign(new Error('not scoped to this environment'), { status: 403 });
     } else {
       throw Object.assign(new Error('server_id or database_id required'), { status: 400 });
@@ -358,32 +352,30 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     if (targetType === 'DATABASE' && DB_AWARE_ACTIONS.has(String(actionName).toLowerCase())) {
       // this database's own write account + connect string, from the registry (validated; not user input)
       try {
-        const dr = await conn.execute(REG_SQL.TRIGGER_ACTION_SELECT_DATABASES_2, [targetId]);
-        const dsid = dr.rows[0] && dr.rows[0][0], ddsn = dr.rows[0] && dr.rows[0][1] && String(dr.rows[0][1]).trim();
+        const dr = await regRepo.databaseSidDsn(conn, targetId);
+        const dsid = dr && dr.sid, ddsn = dr && dr.connectionRef && String(dr.connectionRef).trim();
         parameters = { ...parameters };
         if (dsid && SID_RE.test(dsid)) parameters.dbsid = dsid;
         if (ddsn && DSN_RE.test(ddsn)) parameters.dsn = ddsn;
       } catch (_) { /* registry columns not migrated yet: per-box credential behaviour */ }
     }
     if (REDO_ACTIONS.has(lcName)) {
-      const dr = await conn.execute(REG_SQL.TRIGGER_ACTION_SELECT_DATABASES_3, [targetId]);
-      if (dr.rows[0] && String(dr.rows[0][1] || '') === 'ATP') throw Object.assign(new Error('not available for an ATP database (Oracle manages redo and archiving)'), { status: 400 });
-      const dsid = dr.rows[0] && dr.rows[0][0] ? String(dr.rows[0][0]) : '';
+      const dr = await regRepo.databaseSidType(conn, targetId);
+      if (dr && String(dr.dbType || '') === 'ATP') throw Object.assign(new Error('not available for an ATP database (Oracle manages redo and archiving)'), { status: 400 });
+      const dsid = dr && dr.sid ? String(dr.sid) : '';
       if (!SID_RE.test(dsid)) throw Object.assign(new Error('this database has no SID in the registry yet — set it first (Admin → Registry)'), { status: 409 });
       parameters = { ...parameters, dbsid: dsid };      // overrides anything the caller sent
     }
     if (String(actionName).toLowerCase() === 'startup_database') {
       // only an instance REGISTERED on this very server can be started (the SID never comes from free text)
       const sidp = String((parameters && parameters.dbsid) || '');
-      const ok = SID_RE.test(sidp) && (await conn.execute(
-        REG_SQL.TRIGGER_ACTION_SELECT_DATABASES_4, { s: ownerServerId, x: sidp })).rows.length > 0;
+      const ok = SID_RE.test(sidp) && (await regRepo.sidRegisteredOnServer(conn, ownerServerId, sidp));
       if (!ok) throw Object.assign(new Error('dbsid is not a database registered on this server'), { status: 400 });
       if (parameters.mode != null && !['open', 'mount', 'nomount'].includes(String(parameters.mode))) throw Object.assign(new Error('mode must be open, mount or nomount'), { status: 400 });
     }
     // the owner server must be VERIFIED (agent enrolled) before a job can be queued
-    const sv = await conn.execute(
-      REG_SQL.TRIGGER_ACTION_SELECT_SERVERS_2, { id: ownerServerId });
-    if (sv.rows.length === 0 || sv.rows[0][0] !== 'VERIFIED')
+    const sv = await regRepo.ownerServerState(conn, ownerServerId);
+    if (!sv || sv.status !== 'VERIFIED')
       throw Object.assign(new Error('owner server not verified (agent not enrolled)'), { status: 409 });
 
     // WRITE-lane serialization guard at queue time too (defense in depth): reject

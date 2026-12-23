@@ -9,7 +9,7 @@ import { envScoped, runLogClientIp } from './agentBus.js';
 import { ingestOneDb } from './ingest.js';
 import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 
 export async function registerAtpDatabase({ name, environment, alias, user, identity, createdBy }) {
   const env = ENVIRONMENTS.includes(String(environment || '').toUpperCase()) ? String(environment).toUpperCase() : 'RND';
@@ -17,22 +17,17 @@ export async function registerAtpDatabase({ name, environment, alias, user, iden
   if (!label) throw httpErr('a database name is required', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    let sv = await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_SERVERS).catch((e) => { throw e; });
-    let serverId;
-    if (sv.rows.length) serverId = Number(sv.rows[0][0]);
-    else {
-      await conn.execute(
-        REG_SQL.REGISTER_ATP_DATABASE_INSERT_SERVERS, { h: CLOUD_SERVER, u: createdBy || null });
-      serverId = Number((await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_SERVERS_2, { h: CLOUD_SERVER })).rows[0][0]);
+    let serverId = await regRepo.hubDirectServerId(conn);   // D3c3
+    if (serverId == null) {
+      await regRepo.insertHubDirectServer(conn, CLOUD_SERVER, createdBy);
+      serverId = await regRepo.newestServerIdByHostname(conn, CLOUD_SERVER);
     }
-    const dup = await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_DATABASES, { s: serverId, n: label });
-    if (dup.rows.length) throw httpErr('an ATP database with this name is already registered', 409);
-    await conn.execute(
-      REG_SQL.REGISTER_ATP_DATABASE_INSERT_DATABASES,
-      { s: serverId, n: label, v: identity ? String(identity.version || '').slice(0, 32) || null : null,
-        m: identity && TYPE_LABEL[identity.type] ? TYPE_LABEL[identity.type] : null, r: identity ? String(identity.role || '').slice(0, 32) || null : null,
-        e: env, a: String(alias).slice(0, 128), u: String(user).slice(0, 128) });
-    const id = Number((await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_DATABASES_2, { s: serverId, n: label })).rows[0][0]);
+    if (await regRepo.atpNameTaken(conn, serverId, label)) throw httpErr('an ATP database with this name is already registered', 409);
+    await regRepo.insertAtpDatabase(conn,
+      { serverId, name: label, version: identity ? String(identity.version || '').slice(0, 32) || null : null,
+        cdbMode: identity && TYPE_LABEL[identity.type] ? TYPE_LABEL[identity.type] : null, role: identity ? String(identity.role || '').slice(0, 32) || null : null,
+        environment: env, alias: String(alias).slice(0, 128), user: String(user).slice(0, 128) });
+    const id = await regRepo.newAtpDatabaseId(conn, serverId, label);
     await conn.commit();
     return { id, serverId, name: label, environment: env };
   } catch (e) {
@@ -43,12 +38,12 @@ export async function registerAtpDatabase({ name, environment, alias, user, iden
 }
 export async function setAtpWalletName(dbId, walletName) {
   const conn = await (await getPool()).getConnection();
-  try { await conn.execute(REG_SQL.SET_ATP_WALLET_NAME_UPDATE_DATABASES, { w: walletName || null, i: Number(dbId) }); await conn.commit(); }
+  try { await regRepo.setAtpWalletName(conn, dbId, walletName); await conn.commit(); }   // D3c3
   catch (_) { /* cosmetic */ } finally { conn.release(); }
 }
 export async function listAtpDatabases() {
   const conn = await (await getPool()).getConnection();
-  try { return (await conn.execute(REG_SQL.LIST_ATP_DATABASES_SELECT_DATABASES)).rows.map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2] })); }
+  try { return await regRepo.atpDatabases(conn); }   // D3c3
   catch (_) { return []; }          // migration 023 not applied: no ATP databases can exist
   finally { conn.release(); }
 }
@@ -131,8 +126,7 @@ export async function listAtpBuckets(user) {
       if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500);
       throw e;
     }
-    const databases = (await conn.execute(REG_SQL.LIST_ATP_DATABASES_SELECT_DATABASES)).rows
-      .map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2] })).filter((d) => envScoped(user, d.environment));
+    const databases = (await regRepo.atpDatabases(conn)).filter((d) => envScoped(user, d.environment));
     return { buckets, databases };
   } finally { conn.release(); }
 }
@@ -145,11 +139,11 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
   const conn = await (await getPool()).getConnection();
   let jobId, bucket, dbRow;
   try {
-    const d = await conn.execute(REG_SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: dbId });
-    if (!d.rows.length) throw httpErr('unknown database', 404);
-    dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
+    const d = await regRepo.atpTarget(conn, dbId);   // D3c3
+    if (!d) throw httpErr('unknown database', 404);
+    dbRow = { id: d.id, name: d.name, environment: d.environment };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
-    if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
+    if (String(d.dbType || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
     try { bucket = await cfgRepo.getActiveBucket(conn, bucketId); }   // D3c3
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
     if (!bucket) throw httpErr('unknown bucket', 404);
@@ -181,11 +175,11 @@ export async function readAtpBucketsAll(dbId, user) {
   if (!Number.isInteger(dbId) || dbId <= 0) throw httpErr('database_id is required', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(REG_SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: dbId });
-    if (!d.rows.length) throw httpErr('unknown database', 404);
-    const dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
+    const d = await regRepo.atpTarget(conn, dbId);   // D3c3
+    if (!d) throw httpErr('unknown database', 404);
+    const dbRow = { id: d.id, name: d.name, environment: d.environment };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
-    if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
+    if (String(d.dbType || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
     let buckets;
     try { buckets = await cfgRepo.listActiveBucketsFull(conn); }   // D3c3
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
@@ -223,11 +217,11 @@ export async function readAtpPack(dbId, pack, user) {
   if (!ATP_PACKS.has(pack)) throw httpErr('unknown monitoring pack', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(REG_SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: dbId });
-    if (!d.rows.length) throw httpErr('unknown database', 404);
-    const dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
+    const d = await regRepo.atpTarget(conn, dbId);   // D3c3
+    if (!d) throw httpErr('unknown database', 404);
+    const dbRow = { id: d.id, name: d.name, environment: d.environment };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
-    if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('these checks run through an ATP database — this one is not an ATP database', 400);
+    if (String(d.dbType || '') !== 'ATP') throw httpErr('these checks run through an ATP database — this one is not an ATP database', 400);
     const action = 'read_atp_' + pack;
     const ac = await actRepo.atpPackAction(conn, action);   // D3c3
     if (!ac) throw httpErr(`read action not in catalog: ${action} (apply migration 042)`, 500);

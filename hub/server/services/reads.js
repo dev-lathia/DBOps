@@ -9,7 +9,7 @@ import { runReadAtp } from './atpHub.js';
 import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 
 // Generic READ-lane runner. target = {type:'DATABASE'|'SERVER', id}. Returns parsed JSON.
 export async function runRead(actionName, target, user, opts = {}) {
@@ -18,22 +18,21 @@ export async function runRead(actionName, target, user, opts = {}) {
   try {
     let env;
     if (target.type === 'DATABASE') {
-      let d;
-      try { d = await conn.execute(REG_SQL.RUN_READ_SELECT_DATABASES, { id: target.id }); }
+      let d;   // D3c3: the three schema versions are in the repository; the fallback order stays here
+      try { d = await regRepo.readTargetDatabase(conn, target.id); }
       catch (_) {
-        try { d = await conn.execute(REG_SQL.RUN_READ_SELECT_DATABASES_2, { id: target.id }); }
-        catch (_2) { d = await conn.execute(REG_SQL.RUN_READ_SELECT_DATABASES_3, { id: target.id }); }
+        try { d = await regRepo.readTargetDatabaseBase(conn, target.id); }
+        catch (_2) { d = await regRepo.readTargetDatabaseBase2(conn, target.id); }
       }
-      if (!d.rows.length) throw httpErr('unknown database', 404);
-      ownerServer = Number(d.rows[0][0]); env = d.rows[0][1];
-      isAtp = String(d.rows[0][4] || '') === 'ATP';
-      dbSid = d.rows[0][3] && SID_RE.test(String(d.rows[0][3])) ? String(d.rows[0][3]) : null;
-      dbDsn = d.rows[0][2] && DSN_RE.test(String(d.rows[0][2]).trim()) ? String(d.rows[0][2]).trim() : null;   // per-database connect string (host must be the server itself — the agent enforces it)
+      if (!d) throw httpErr('unknown database', 404);
+      ownerServer = Number(d.serverId); env = d.environment;
+      isAtp = String(d.dbType || '') === 'ATP';
+      dbSid = d.sid && SID_RE.test(String(d.sid)) ? String(d.sid) : null;
+      dbDsn = d.connectionRef && DSN_RE.test(String(d.connectionRef).trim()) ? String(d.connectionRef).trim() : null;   // per-database connect string (host must be the server itself — the agent enforces it)
     } else {
-      const s = await conn.execute(
-        REG_SQL.TRIGGER_ACTION_SELECT_SERVERS, { id: target.id });
-      if (!s.rows.length) throw httpErr('unknown server', 404);
-      ownerServer = Number(s.rows[0][0]); env = s.rows[0][1];
+      const s = await regRepo.serverEnv(conn, target.id);
+      if (!s) throw httpErr('unknown server', 404);
+      ownerServer = Number(s.id); env = s.environment;
     }
     if (!envScoped(user, env)) throw httpErr('not scoped to this environment', 403);
     if (ROOT_ONLY_READS.has(actionName)) {
@@ -59,20 +58,17 @@ export async function runRead(actionName, target, user, opts = {}) {
     if (target.params) Object.assign(pobj, target.params);
     let paramsJson = '{}';
     if (target.pdbId) {
-      const pr = await conn.execute(
-        REG_SQL.RUN_READ_SELECT_PDBS,
-        { p: Number(target.pdbId), d: target.id });
-      if (!pr.rows.length) throw httpErr('unknown PDB for this database', 404);
-      const nm = String(pr.rows[0][0]).toUpperCase();
+      const pn = await regRepo.registeredPdbName(conn, Number(target.pdbId), target.id);
+      if (pn == null) throw httpErr('unknown PDB for this database', 404);
+      const nm = String(pn).toUpperCase();
       if (!/^[A-Z][A-Z0-9_$#]{0,127}$/.test(nm)) throw httpErr('PDB name is not usable', 400);
       pobj.pdb = nm;
     }
     paramsJson = JSON.stringify(pobj);
 
-    const sv = await conn.execute(
-      REG_SQL.TRIGGER_ACTION_SELECT_SERVERS_2, { id: ownerServer });
-    if (!sv.rows.length || sv.rows[0][0] !== 'VERIFIED')
-      throw httpErr('no live agent on the owning server (status: ' + (sv.rows[0] ? sv.rows[0][0] : 'unknown') + ')', 409);
+    const sv = await regRepo.ownerServerState(conn, ownerServer);
+    if (!sv || sv.status !== 'VERIFIED')
+      throw httpErr('no live agent on the owning server (status: ' + (sv ? sv.status : 'unknown') + ')', 409);
 
     const a = await actRepo.latestReadAction(conn, actionName);   // D3c3
     if (!a) throw httpErr('read action not in catalog: ' + actionName + ' (apply migration 013)', 404);
@@ -122,37 +118,31 @@ export async function runRead(actionName, target, user, opts = {}) {
 export async function assertDbScope(id, user) {
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(REG_SQL.ASSERT_DB_SCOPE_SELECT_DATABASES, { id });
-    if (!d.rows.length) throw httpErr('unknown database', 404);
-    if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
+    const d = await regRepo.databaseScope(conn, id);   // D3c3
+    if (!d) throw httpErr('unknown database', 404);
+    if (!envScoped(user, d.environment)) throw httpErr('not scoped to this environment', 403);
   } finally { conn.release(); }
 }
 export async function pdbNameOf(dbId, pdbId) {
   if (!pdbId) return '-';
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(REG_SQL.RUN_READ_SELECT_PDBS, { p: Number(pdbId), d: Number(dbId) });
-    if (!r.rows.length) throw httpErr('unknown PDB for this database', 404);
-    return pdbKey(r.rows[0][0]);
+    const pn = await regRepo.registeredPdbName(conn, Number(pdbId), Number(dbId));   // D3c3
+    if (pn == null) throw httpErr('unknown PDB for this database', 404);
+    return pdbKey(pn);
   } finally { conn.release(); }
 }
 export async function getLogTables(dbId, pdbName) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      REG_SQL.GET_LOG_TABLES_SELECT_DB_LOGTABLES, { d: Number(dbId), p: pdbName });
-    return r.rows.map((x) => ({ kind: x[0], owner: x[1], table: x[2], resolved: x[3] === 'Y', hasData: x[4] === 'Y' ? true : x[4] === 'N' ? false : null,
-      status: x[5], candidates: x[6] ? String(x[6]).split(',') : [], resolvedAt: x[7] }));
+    return await regRepo.logTables(conn, dbId, pdbName);   // D3c3
   } finally { conn.release(); }
 }
 export async function storeLogTables(dbId, pdbName, tables) {
   const conn = await (await getPool()).getConnection();
   try {
     for (const t of tables) {
-      await conn.execute(
-        REG_SQL.STORE_LOG_TABLES_MERGE_DB_LOGTABLES,
-        { dbid: Number(dbId), pdb: pdbName, kind: t.kind, own: t.owner, tbl: t.table, res: t.resolved ? 'Y' : 'N',
-          hasd: t.hasData === true ? 'Y' : t.hasData === false ? 'N' : null, stat: t.status, cand: t.candidates.join(',').slice(0, 400) || null });
+      await regRepo.storeLogTable(conn, dbId, pdbName, t);   // D3c3
     }
     await conn.commit();
   } catch (e) { try { await conn.rollback(); } catch (_) {} throw e; }
@@ -243,9 +233,9 @@ export async function archHistory(dbId, days, user) {
   const nd = Math.min(90, Math.max(1, parseInt(days, 10) || 7));
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(REG_SQL.ARCH_HISTORY_SELECT_DATABASES, [id]);
-    if (!d.rows.length) throw httpErr('unknown database', 404);
-    if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
+    const d = await regRepo.databaseScopeForHistory(conn, id);   // D3c3
+    if (!d) throw httpErr('unknown database', 404);
+    if (!envScoped(user, d.environment)) throw httpErr('not scoped to this environment', 403);
     let rows = [], cur = null;
     try {
       rows = await metRepo.archHistory(conn, id, nd);   // D3c3: already mapped to points
@@ -263,9 +253,9 @@ export async function backupHistory(dbId, days, user) {
   const nd = Math.min(365, Math.max(1, parseInt(days, 10) || 30));
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(REG_SQL.ARCH_HISTORY_SELECT_DATABASES, [id]);
-    if (!d.rows.length) throw httpErr('unknown database', 404);
-    if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
+    const d = await regRepo.databaseScopeForHistory(conn, id);   // D3c3
+    if (!d) throw httpErr('unknown database', 404);
+    if (!envScoped(user, d.environment)) throw httpErr('not scoped to this environment', 403);
     let rows = [], cur = null;
     try {
       rows = await metRepo.rmanJobHistory(conn, id, nd);   // D3c3: already mapped to jobs

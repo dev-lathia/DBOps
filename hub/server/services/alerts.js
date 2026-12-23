@@ -9,7 +9,7 @@ import { listRecentJobs } from './agentBus.js';
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 import * as secRepo from '../db/repositories/sec.js';   // D3c3: repository
 
 // Batch 54: every threshold comes from t (Admin > Settings; defaults = the old constants), every alert has a stable key
@@ -24,15 +24,13 @@ export async function evaluateLive(conn, t) {
   const iso = (d) => (d ? new Date(d).toISOString() : null);
   let dbs = [];
   try {
-    dbs = (await conn.execute(
-      REG_SQL.BUILD_ALERTS_SELECT_DATABASES)).rows;
+    dbs = await regRepo.alertDatabases(conn);   // D3c3
   } catch (_) {   // migration 020 not applied yet
-    dbs = (await conn.execute(
-      REG_SQL.BUILD_ALERTS_SELECT_DATABASES_2)).rows;
+    dbs = await regRepo.alertDatabasesBase(conn);
   }
-  evaluated.add('db'); known.DATABASE = new Set(dbs.map((r) => Number(r[0])));
+  evaluated.add('db'); known.DATABASE = new Set(dbs.map((r) => Number(r.id)));
   for (const r of dbs) {
-    const [id, name, env, host, st, ist, om, det, down, , role, age] = r;
+    const { id, name, env, host, status: st, instanceStatus: ist, openMode: om, detail: det, downSince: down, role, ageSecs: age } = r;
     const base = { source: name, host, env, db_id: Number(id), key: 'dbstate:db:' + Number(id) };
     if (st == null) { alerts.push({ ...base, sev: 'info', kind: 'no_data', msg: 'No telemetry received yet', since: null }); continue; }
     if (DOWNISH.has(String(ist || '').toUpperCase())) {
@@ -84,10 +82,9 @@ export async function evaluateLive(conn, t) {
         alerts.push({ ...base, key: k('archbackup_stale'), sev: archAge >= t.backup_arch_crit_h ? 'crit' : 'warn', kind: 'archbackup_stale', msg: `Last successful archivelog backup was ${hoursAgo(archAge)} ago` });
     }
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 030 not applied yet */ }
-  const srv = (await conn.execute(
-    REG_SQL.BUILD_ALERTS_SELECT_SERVERS)).rows;
-  evaluated.add('server'); known.SERVER = new Set(srv.map((r) => Number(r[0])));
-  for (const [id, host, env, vs, , d1, d2, cpu, mem] of srv) {
+  const srv = await regRepo.alertServers(conn);   // D3c3
+  evaluated.add('server'); known.SERVER = new Set(srv.map((r) => Number(r.id)));
+  for (const { id, hostname: host, env, verification: vs, diskRoot: d1, diskU01: d2, cpu, mem } of srv) {
     const base = { source: host, host, env, server_id: Number(id) };
     if (vs === 'OFFLINE') alerts.push({ ...base, key: 'server_offline:srv:' + Number(id), sev: 'crit', kind: 'server_offline', msg: 'Agent heartbeat lost — server offline or agent stopped', since: null });
     else if (vs === 'VERIFIED') {
@@ -100,10 +97,9 @@ export async function evaluateLive(conn, t) {
   try {   // Phase C1 (migration 045, agent 1.21.0): DBOps database accounts expiring, expired or locked
     let warnDays = 14;
     try { const w = await cfgRepo.readWarnDays(conn); if (w != null) warnDays = w; } catch (_) {}   // D3c3
-    const ac = (await conn.execute(
-      REG_SQL.BUILD_ALERTS_SELECT_DB_CREDENTIAL_META, { w: warnDays })).rows;
+    const ac = await regRepo.alertAccounts(conn, warnDays);   // D3c3
     evaluated.add('account');
-    for (const [id, name, env, host, user, st, inUse, legacy, days] of ac) {
+    for (const { databaseId: id, dbName: name, env, host, username: user, accountStatus: st, inUse, isLegacy: legacy, daysLeft: days } of ac) {
       if (Number(legacy) === 1 && Number(inUse) !== 1) continue;          // an unused legacy account is retired in C2, not an alarm
       const base = { source: name, host, env, db_id: Number(id), kind: 'db_account', key: 'db_account:db:' + Number(id) + ':' + user };
       const used = Number(inUse) === 1 ? ' (used by the agent)' : '';
@@ -151,23 +147,16 @@ export async function fleetOverview() {
   try {
     const alerts = (await withLifecycle(conn, await buildAlerts(conn), null)).alerts;   // Batch 54: + first seen / since
     const iso = (d) => (d ? new Date(d).toISOString() : null);
-    const servers = (await conn.execute(
-      REG_SQL.FLEET_OVERVIEW_SELECT_SERVERS)).rows
-      .map((r) => ({ id: Number(r[0]), hostname: r[1], env: r[2], os: r[3], agent: r[4], status: r[5], cpu: r[6], mem: r[7], disk_root: r[8], disk_u01: r[9], uptime: r[10] }));
+    const servers = await regRepo.fleetServers(conn);   // D3c3
     try {   // fullest real partition per server (batch 18) — the Servers list shows the worst disk, not just / and /u01
       const mx = await curRepo.fullestFilesystemByServer(conn);   // D3c3
       servers.forEach((x) => { x.disk_max = mx.has(x.id) ? mx.get(x.id) : null; });
     } catch (_) { /* migration 025 not applied yet */ }
     let databases;
     try {
-      databases = (await conn.execute(
-        REG_SQL.FLEET_OVERVIEW_SELECT_DATABASES)).rows
-        .map((r) => ({ id: Number(r[0]), name: r[1], env: r[2], server_id: Number(r[3]), host: r[4], status: r[5], instance_status: r[6], open_mode: r[7],
-                       role: r[8], version: r[9], cdb: r[10] == null ? null : Number(r[10]) === 1, size_gb: r[11], pdbs: r[12], uptime: r[13], log_mode: r[14], down_since: iso(r[15]) }));
+      databases = await regRepo.fleetDatabases(conn);
     } catch (_) {
-      databases = (await conn.execute(
-        REG_SQL.FLEET_OVERVIEW_SELECT_DATABASES_2)).rows
-        .map((r) => ({ id: Number(r[0]), name: r[1], env: r[2], server_id: Number(r[3]), host: r[4], status: r[5], instance_status: r[6], open_mode: r[7], uptime: r[8], log_mode: r[9] }));
+      databases = await regRepo.fleetDatabasesBase(conn);
     }
     // ONE source for PDBs: CUR_PDB_STATUS (filled by the agent's sysdba discovery). The tree, counts, headers and
     // the PDBs tab all read this same list; REG_PDBS is only the id/anchor created from it.
@@ -178,8 +167,7 @@ export async function fleetOverview() {
       }
     } catch (_) { /* migration 020 not applied */ }
     try {   // access type (migration 023); absent = every database is reached through an agent
-      const ty = (await conn.execute(REG_SQL.FLEET_OVERVIEW_SELECT_DATABASES_3)).rows;
-      const m = Object.fromEntries(ty.map((r) => [Number(r[0]), r[1]]));
+      const m = await regRepo.dbTypeById(conn);
       for (const d of databases) d.db_type = m[d.id] || 'LOCAL';
     } catch (_) { for (const d of databases) d.db_type = 'LOCAL'; }
     for (const d of databases) if (d.cdb === true && d.pdbs != null && !d.pdb_list) d.pdb_list = [];   // discovered, none present
