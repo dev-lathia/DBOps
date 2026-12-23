@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { Layers, RotateCcw, X } from 'lucide-react';
+import { Bot, Layers, RotateCcw, X } from 'lucide-react';
 import { DEMO_SCENARIOS, getDemoScenario, setDemoScenario } from './mockFetch';
+import { AskDevModal } from './AskDevModal';
 
 export function DemoBar() {
   const [open, setOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   const current = getDemoScenario();
   const active = DEMO_SCENARIOS.find((s) => s.id === current) || DEMO_SCENARIOS[0];
 
@@ -84,28 +86,44 @@ export function DemoBar() {
           </button>
         </div>
       )}
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '7px 12px',
-          borderRadius: 999,
-          background: 'rgba(15, 19, 24, 0.9)',
-          border: '1px solid rgba(184, 242, 74, 0.35)',
-          boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
-          backdropFilter: 'blur(8px)',
-          color: '#ECEFF2',
-          fontSize: 12,
-          fontWeight: 500,
-          cursor: 'pointer',
-        }}
-      >
-        <Layers size={14} style={{ color: '#B8F24A' }} />
-        <span>Demo: <strong style={{ color: '#B8F24A' }}>{active.label}</strong></span>
-      </button>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <button
+          type="button"
+          onClick={() => { setOpen(false); setAskOpen(true); }}
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 7, padding: '7px 12px', borderRadius: 999,
+            background: 'rgba(15, 19, 24, 0.9)', border: '1px solid rgba(45, 212, 191, 0.4)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)', backdropFilter: 'blur(8px)',
+            color: '#ECEFF2', fontSize: 12, fontWeight: 500, cursor: 'pointer',
+          }}
+        >
+          <Bot size={14} style={{ color: '#2DD4BF' }} />
+          <span>Ask Dev <strong style={{ color: '#2DD4BF' }}>AI</strong></span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            padding: '7px 12px',
+            borderRadius: 999,
+            background: 'rgba(15, 19, 24, 0.9)',
+            border: '1px solid rgba(184, 242, 74, 0.35)',
+            boxShadow: '0 8px 24px rgba(0,0,0,0.45)',
+            backdropFilter: 'blur(8px)',
+            color: '#ECEFF2',
+            fontSize: 12,
+            fontWeight: 500,
+            cursor: 'pointer',
+          }}
+        >
+          <Layers size={14} style={{ color: '#B8F24A' }} />
+          <span>Demo: <strong style={{ color: '#B8F24A' }}>{active.label}</strong></span>
+        </button>
+      </div>
+      <AskDevModal open={askOpen} onClose={() => setAskOpen(false)} />
     </div>
   );
 }

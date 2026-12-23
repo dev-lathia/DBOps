@@ -6,6 +6,7 @@ export const DEMO_SCENARIOS = [
   { id: 'healthy', label: 'All Clear', desc: 'Every database & server online with zero active alerts' },
   { id: 'incident', label: 'Critical Incident', desc: 'PROD tablespace critical, Data Guard lag, and DOWN instance' },
   { id: 'atp_spike', label: 'ATP Auto-Scale', desc: 'OCI ATP burst to 10 ECPUs with queued sessions & backups' },
+  { id: 'future_mysql', label: 'Future: MySQL 5.0', desc: 'Roadmap preview: MySQL 8.4 primary + replica alongside Oracle' },
 ];
 
 export function getDemoScenario() {
@@ -94,13 +95,15 @@ function createScenarioState(scenario) {
   const isHealthy = scenario === 'healthy';
   const isIncident = scenario === 'incident';
   const isAtp = scenario === 'atp_spike';
+  const isMysql = scenario === 'future_mysql';
 
   const servers = [
     { id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', os: 'Oracle Linux 8.9', environment: 'PROD', status: isIncident ? 'warn' : 'ok', agent: 'VERIFIED', cpu: isIncident ? 82 : 34, mem: 62, disk_root: 42, disk_u01: isIncident ? 94 : 68, cpu_pct: isIncident ? 82 : 34, mem_pct: 62, load_1m: 1.42, disk_max: isIncident ? 94 : 68, uptime_sec: 3888000, updated_at: isoAgo(1) },
     { id: 2, hostname: 'ora-prod-02.example.com', ip: '10.0.10.12', os: 'Oracle Linux 8.9', environment: 'PROD', status: isIncident ? 'warn' : 'ok', agent: 'VERIFIED', cpu: 18, mem: 54, disk_root: 38, disk_u01: 64, cpu_pct: 18, mem_pct: 54, load_1m: 0.71, disk_max: 64, uptime_sec: 3888000, updated_at: isoAgo(1) },
     { id: 3, hostname: 'ora-test-01.example.com', ip: '10.0.20.11', os: 'Oracle Linux 9.2', environment: 'TEST', status: isHealthy ? 'ok' : 'warn', agent: 'VERIFIED', cpu: 48, mem: 76, disk_root: 51, disk_u01: isHealthy ? 61 : 86, cpu_pct: 48, mem_pct: 76, load_1m: 2.15, disk_max: isHealthy ? 61 : 86, uptime_sec: 1296000, updated_at: isoAgo(2) },
     { id: 4, hostname: 'ora-dev-01.example.com', ip: '10.0.30.11', os: 'Oracle Linux 9.2', environment: 'DEV', status: 'ok', agent: 'VERIFIED', cpu: 22, mem: 49, disk_root: 31, disk_u01: 52, cpu_pct: 22, mem_pct: 49, load_1m: 0.88, disk_max: 52, uptime_sec: 864000, updated_at: isoAgo(1) },
-    { id: 5, hostname: 'ora-rnd-01.example.com', ip: '10.0.40.11', os: 'Oracle Linux 9.2', environment: 'RND', status: isHealthy || isAtp ? 'ok' : 'warn', agent: 'VERIFIED', cpu: 44, mem: 68, disk_root: 45, disk_u01: 74, cpu_pct: 44, mem_pct: 68, load_1m: 1.95, disk_max: 74, uptime_sec: 432000, updated_at: isoAgo(3) },
+    { id: 5, hostname: 'ora-rnd-01.example.com', ip: '10.0.40.11', os: 'Oracle Linux 9.2', environment: 'RND', status: isHealthy || isAtp || isMysql ? 'ok' : 'warn', agent: 'VERIFIED', cpu: 44, mem: 68, disk_root: 45, disk_u01: 74, cpu_pct: 44, mem_pct: 68, load_1m: 1.95, disk_max: 74, uptime_sec: 432000, updated_at: isoAgo(3) },
+    ...(isMysql ? [{ id: 7, hostname: 'mysql-prod-01.example.com', ip: '10.0.50.11', os: 'Ubuntu 24.04 LTS', environment: 'PROD', status: 'warn', agent: 'VERIFIED', cpu: 52, mem: 71, disk_root: 41, disk_u01: 66, cpu_pct: 52, mem_pct: 71, load_1m: 2.30, disk_max: 66, uptime_sec: 1728000, updated_at: isoAgo(1) }] : []),
   ];
 
   const databases = [
@@ -156,6 +159,10 @@ function createScenarioState(scenario) {
       instance_status: 'OPEN', open_mode: 'READ WRITE', status: isAtp ? 'warn' : 'ok', size_gb: 412.8, uptime: '90d 00h', sessions_active: isAtp ? 64 : 19, sessions_total: isAtp ? 120 : 52, fra_pct: 0, dg_lag_sec: null,
       pdb_list: [],
     },
+    ...(isMysql ? [
+      { id: 30, name: 'MYSQL_ORDERS', db_unique_name: 'MYSQL_ORDERS', server_id: 7, host: 'mysql-prod-01.example.com', hostname: 'mysql-prod-01.example.com', env: 'PROD', environment: 'PROD', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'PRIMARY', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 380.4, uptime: '20d 04h', sessions_active: 38, sessions_total: 128, fra_pct: 0, dg_lag_sec: 0, pdb_list: [] },
+      { id: 31, name: 'MYSQL_ORDERS_REPLICA', db_unique_name: 'MYSQL_ORDERS_REPLICA', server_id: 7, host: 'mysql-prod-01.example.com', hostname: 'mysql-prod-01.example.com', env: 'PROD', environment: 'PROD', db_type: 'MYSQL', engine: 'MYSQL', cdb: false, pdbs: 0, role: 'REPLICA', version: '8.4.3', instance_status: 'OPEN', open_mode: 'READ ONLY', status: 'warn', size_gb: 380.4, uptime: '20d 04h', sessions_active: 14, sessions_total: 42, fra_pct: 0, dg_lag_sec: 12, pdb_list: [] },
+    ] : []),
   ];
 
   const alerts = isHealthy
@@ -167,6 +174,10 @@ function createScenarioState(scenario) {
           { id: 505, kind: 'dg_lag', sev: 'crit', severity: 'CRITICAL', status: 'OPEN', env: 'PROD', target_type: 'DATABASE', target_id: 11, db_id: 11, source: 'PRODDB1_DR', host: 'ora-prod-02.example.com', msg: 'Data Guard apply lag 18 min on PRODDB1_DR.', since: isoAgo(12), first_seen: isoAgo(12), last_seen: isoAgo(1), ack_by: null },
           { id: 502, kind: 'tablespace_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, db_id: 12, source: 'TESTDB26', host: 'ora-test-01.example.com', msg: 'Tablespace USERS at 86% · projected full in ~12 days.', since: isoAgo(140), first_seen: isoAgo(140), last_seen: isoAgo(2), ack_by: null },
         ]
+      : isMysql
+        ? [
+            { id: 507, kind: 'mysql_repl_lag', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'PROD', target_type: 'DATABASE', target_id: 31, db_id: 31, source: 'MYSQL_ORDERS_REPLICA', host: 'mysql-prod-01.example.com', msg: 'MySQL replica lag 12 s behind MYSQL_ORDERS (DBOps 5.0 Preview).', since: isoAgo(6), first_seen: isoAgo(6), last_seen: isoAgo(1), ack_by: null },
+          ]
       : isAtp
         ? [
             { id: 506, kind: 'atp_load', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'PROD', target_type: 'DATABASE', target_id: 20, db_id: 20, source: 'ATP_ANALYTICS', host: 'OCI Autonomous', msg: 'Auto-scaling at 10/12 ECPUs with 6 queued sessions.', since: isoAgo(14), first_seen: isoAgo(14), last_seen: isoAgo(1), ack_by: null },
@@ -267,7 +278,23 @@ function handleDemoApi(url, opts = {}) {
   }
 
   // Registry & Overview
-  if (p === '/api/registry/servers') return jsonRes({ servers: REG_SERVERS, latestAgentVersion: '1.32.0' });
+  if (p === '/api/registry/servers') {
+    const srvs = st._sc === 'future_mysql'
+      ? [
+          ...REG_SERVERS,
+          {
+            id: 7, hostname: 'mysql-prod-01.example.com', ip: '10.0.50.11', os: 'Ubuntu 24.04 LTS',
+            environment: 'PROD', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
+            agent: { status: 'ONLINE', reported_version: '2.0.0-preview', last_seen: isoAgo(1) },
+            databases: [
+              { id: 30, name: 'MYSQL_ORDERS', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'PRIMARY', version: '8.4.3', sid: 'MYSQL_ORDERS', environment: 'PROD', pdbs: [] },
+              { id: 31, name: 'MYSQL_ORDERS_REPLICA', dbType: 'MYSQL', engine: 'MYSQL', cdbMode: 'NONCDB', role: 'REPLICA', version: '8.4.3', sid: 'MYSQL_ORDERS_REPLICA', environment: 'PROD', pdbs: [] },
+            ],
+          },
+        ]
+      : REG_SERVERS;
+    return jsonRes({ servers: srvs, latestAgentVersion: '1.32.0' });
+  }
   if (p === '/api/overview') {
     const total_gb = Math.round(st.databases.reduce((a, d) => a + d.size_gb, 0) * 10) / 10;
     const down = st.databases.filter((d) => d.instance_status === 'DOWN').length;
