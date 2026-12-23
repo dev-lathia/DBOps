@@ -100,6 +100,8 @@ const GLOBAL_STYLE = `
   .breathe-ring { animation: breathe-ring 2.6s ease-in-out infinite; }
   @keyframes log-in { from { opacity: 0; transform: translateX(-6px); background-color: rgba(184,242,74,0.10); } to { opacity: 1; transform: none; } }
   .log-in { animation: log-in 700ms var(--ease-out); }
+  @keyframes dg-flow { to { stroke-dashoffset: -28; } }
+  .dg-flow { animation: dg-flow 0.9s linear infinite; } .dg-flow.slow { animation-duration: 2.2s; }
   .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation: none !important; transition: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; } }
   .tbl-scroll { max-height: 460px; overflow: auto; }
@@ -1662,6 +1664,153 @@ function SidGapBanner({ c, db, dbId, text, canAdmin, onSaved }) {
   );
 }
 
+// ===========================================================================
+// Batch 37 — per-tab designs, part 2 (design doc §13): Data Guard flow, backup RPO + run timeline, PDB cards,
+// instance memory composition, availability. Same rules as Batch 36: status keeps its meaning, magnitude = lime scale,
+// categories = CAT_HUES, motion only on live data (here: the Data Guard redo flow).
+// ===========================================================================
+const fmtLagS = (s) => (s == null ? '—' : s < 60 ? Math.round(s) + 's' : s < 3600 ? Math.round(s / 60) + 'm' : fmtNum(s / 3600, 1) + 'h');
+const lagToneS = (s) => (s == null ? 'unknown' : s >= 900 ? 'crit' : s >= 300 ? 'warn' : 'ok');   // = the Data Guard thresholds (warn 5 m · crit 15 m)
+const worstTone = (...ts) => (ts.includes('crit') ? 'crit' : ts.includes('warn') ? 'warn' : ts.includes('ok') ? 'ok' : 'unknown');
+const toneCol = (c, t) => (t === 'crit' ? c.crit : t === 'warn' ? c.warn : t === 'ok' ? c.ok : c.textTertiary);
+
+// ---- Data Guard: primary → standby redo flow (live). The link animates only while transport is ACTIVE; its speed and colour follow the lag. ----
+function DgTopology({ c, p, stbys }) {
+  const wrap = useRef(null); const [w, setW] = useState(300);
+  useEffect(() => { const el = wrap.current; if (!el) return undefined; const ro = new ResizeObserver(() => setW(el.clientWidth || 300)); ro.observe(el); setW(el.clientWidth || 300); return () => ro.disconnect(); }, []);
+  const rowH = 92; const n = Math.max(1, stbys.length); const h = n * rowH; const mid = h / 2;
+  const links = stbys.map((sb, i) => {
+    const y = rowH * i + rowH / 2; const tt = lagToneS(sb.transport_lag_s), at = lagToneS(sb.apply_lag_s);
+    const flowing = sb.transport_state === 'ACTIVE'; const tone = flowing ? worstTone(tt, at, sb.tone === 'crit' ? 'crit' : 'ok') : (/MOUNTED/i.test(String(sb.open_mode || '')) ? 'warn' : 'crit');
+    return { sb, y, tone, flowing, tt, at };
+  });
+  const node = (title, sub, lines, tone, primary) => (
+    <div className="rounded-xl px-4 py-3 min-w-0" style={{ backgroundColor: primary ? hexToRgba(c.signal, c.mode === 'light' ? 0.1 : 0.07) : c.raised, border: `1px solid ${primary ? hexToRgba(c.signal, 0.45) : tone === 'crit' ? hexToRgba(c.crit, 0.5) : tone === 'warn' ? hexToRgba(c.warn, 0.45) : c.hairline}` }}>
+      <div className="flex items-center gap-2 min-w-0"><StatusDot status={primary ? 'ok' : tone} c={c} size={7} /><span className="mono text-[13px] font-semibold truncate">{title}</span></div>
+      <div className="text-[10px] font-semibold tracking-wider mt-1" style={{ color: primary ? c.signal : c.textTertiary }}>{sub}</div>
+      <div className="text-[11px] mono mt-1" style={{ color: c.textSecondary }}>{lines}</div>
+    </div>);
+  return (
+    <div className="rounded-xl px-5 py-4 fade-up" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
+      <div className="flex items-center justify-between mb-3"><span className="eyebrow" style={{ color: c.textTertiary }}>Redo flow</span><span className="text-[11px]" style={{ color: c.textTertiary }}>primary → standby · moving line = redo shipping now · warn 5 m · crit 15 m</span></div>
+      <div className="grid items-center gap-0" style={{ gridTemplateColumns: 'minmax(170px, 220px) minmax(120px, 1fr) minmax(190px, 260px)', minHeight: h }}>
+        <div style={{ alignSelf: 'center' }}>{node(p.name || 'primary', 'PRIMARY', <>seq <span style={{ color: c.textPrimary }}>#{p.seq ?? '—'}</span>{p.protection ? ' · ' + String(p.protection).replace('MAXIMUM ', 'MAX ') : ''}</>, 'ok', true)}</div>
+        <div ref={wrap} className="relative" style={{ height: h }}>
+          <svg width={w} height={h} className="absolute inset-0" aria-hidden="true">
+            {links.map((l, i) => { const d = `M 0 ${mid} C ${w * 0.5} ${mid}, ${w * 0.5} ${l.y}, ${w} ${l.y}`; const col = toneCol(c, l.tone); return (
+              <g key={i}>
+                <path d={d} fill="none" stroke={c.hairline} strokeWidth="2" />
+                {l.flowing ? <path d={d} fill="none" stroke={col} strokeWidth="2.5" strokeLinecap="round" strokeDasharray="3 11" className={'dg-flow' + (l.tone === 'warn' ? ' slow' : '')} />
+                  : <path d={d} fill="none" stroke={col} strokeWidth="2" strokeDasharray="2 6" opacity="0.8" />}
+              </g>); })}
+          </svg>
+          {links.map((l, i) => (
+            <span key={i} className="absolute -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 text-[10px] mono px-2 py-0.5 rounded-full whitespace-nowrap" style={{ left: '50%', top: (mid + l.y) / 2, backgroundColor: c.surface, border: `1px solid ${hexToRgba(toneCol(c, l.tone), 0.5)}`, color: toneCol(c, l.tone) }}
+              title={`transport ${l.sb.transport_state || '—'} · transport lag ${fmtLagS(l.sb.transport_lag_s)} · apply lag ${fmtLagS(l.sb.apply_lag_s)}`}>
+              {l.flowing ? <>⇢ {fmtLagS(l.sb.transport_lag_s)} · apply {fmtLagS(l.sb.apply_lag_s)}</> : <>{l.sb.transport_state || 'NO TRANSPORT'}</>}
+            </span>))}
+        </div>
+        <div className="flex flex-col" style={{ height: h }}>{links.map((l, i) => (
+          <div key={i} className="flex items-center" style={{ height: rowH }}>{node(l.sb.db_unique_name || l.sb.name || 'standby', [String(l.sb.role || 'STANDBY').replace('PHYSICAL ', ''), l.sb.open_mode].filter(Boolean).join(' · '),
+            <>recv <span style={{ color: c.textPrimary }}>#{l.sb.received_seq ?? '—'}</span> · applied <span style={{ color: l.sb.applied_seq != null && p.seq != null && p.seq - l.sb.applied_seq > 3 ? c.warn : c.textPrimary }}>#{l.sb.applied_seq ?? '—'}</span></>, l.tone, false)}</div>))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---- Backups: recovery point meter (age of the last good DB backup vs the 36 h / 72 h alert thresholds) + 14-day run timeline ----
+function BackupRpo({ c, sm, jobs }) {
+  const age = sm.db_ok_h; const scale = 96; const pos = age == null ? null : Math.min(100, (age / scale) * 100);
+  const tone = age == null ? 'crit' : age >= 72 ? 'crit' : age >= 36 ? 'warn' : 'ok';
+  const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (13 - i)); const k = d.getFullYear() + '-' + _pad2(d.getMonth() + 1) + '-' + _pad2(d.getDate()); return { k, d, runs: [] }; });
+  const byK = Object.fromEntries(days.map((x) => [x.k, x]));
+  for (const j of jobs || []) { const k = String(j.start || '').slice(0, 10); if (byK[k]) byK[k].runs.push(j); }
+  const maxRuns = Math.max(1, ...days.map((x) => x.runs.length));
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+      <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${tone === 'ok' ? c.hairline : hexToRgba(toneCol(c, tone), 0.45)}`, boxShadow: c.shadow }}>
+        <div className="flex items-baseline justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>Recovery point</span><span className="text-[11px]" style={{ color: c.textTertiary }}>warn 36 h · crit 72 h</span></div>
+        <p className="text-[26px] mono font-medium mt-1" style={{ color: toneCol(c, tone) }}>{age == null ? 'no backup' : fmtAgeH(age)}</p>
+        <p className="text-xs" style={{ color: c.textTertiary }}>{age == null ? 'No successful database backup in 90 days.' : 'since the last good database backup'}</p>
+        <div className="relative mt-4 h-2 rounded-full" style={{ background: `linear-gradient(90deg, ${hexToRgba(c.ok, 0.35)} 0 37.5%, ${hexToRgba(c.warn, 0.35)} 37.5% 75%, ${hexToRgba(c.crit, 0.35)} 75% 100%)` }}>
+          {pos != null && <span className="absolute -top-1 h-4 w-1 rounded-full" style={{ left: `calc(${pos}% - 2px)`, backgroundColor: toneCol(c, tone), boxShadow: `0 0 0 2px ${c.surface}`, transition: 'left 700ms cubic-bezier(.2,.8,.2,1)' }} />}
+        </div>
+        <div className="relative h-3 text-[10px] mono mt-1.5" style={{ color: c.textTertiary }}><span className="absolute left-0">0 h</span><span className="absolute -translate-x-1/2" style={{ left: '37.5%' }}>36 h</span><span className="absolute -translate-x-1/2" style={{ left: '75%' }}>72 h</span><span className="absolute right-0">96 h+</span></div>
+      </div>
+      <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
+        <div className="flex items-baseline justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>RMAN runs · last 14 days</span><span className="text-[11px]" style={{ color: c.textTertiary }}>one block per job, coloured by result</span></div>
+        <div className="flex items-end gap-[3px] mt-3" style={{ height: 64 }}>{days.map((x) => (
+          <div key={x.k} className="flex-1 min-w-0 flex flex-col-reverse gap-[2px] h-full" title={`${fmtDate(x.d)} · ${x.runs.length} job${x.runs.length === 1 ? '' : 's'}`}>
+            {x.runs.length === 0 ? <span className="rounded-sm" style={{ height: 3, backgroundColor: c.raised }} /> : x.runs.slice(0, 8).map((r, i) => <span key={i} className="rounded-sm" title={`${r.type || ''} ${r.status || ''} · ${r.start || ''}`} style={{ height: Math.max(5, 56 / Math.min(8, maxRuns) - 2), backgroundColor: bkTone(c, r.status) }} />)}
+          </div>))}</div>
+        <div className="flex justify-between text-[10px] mono mt-1.5" style={{ color: c.textTertiary }}><span>{fmtDate(days[0].d).slice(0, 5)}</span><span>today</span></div>
+      </div>
+    </div>
+  );
+}
+
+// ---- PDBs: a card per pluggable database — open state, restricted flag, size and its share of the CDB ----
+function PdbCard({ c, p, totalGb, onOpenPdb, onMap }) {
+  const okm = String(p.open_mode || '').startsWith('READ'); const tone = !okm ? 'warn' : p.restricted === 'YES' ? 'warn' : 'ok';
+  const share = totalGb > 0 && p.size_gb != null ? Number(p.size_gb) / totalGb : null;
+  return (
+    <div role="button" tabIndex={0} onClick={() => p.registered_id && onOpenPdb(p.registered_id)} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && p.registered_id) { e.preventDefault(); onOpenPdb(p.registered_id); } }}
+      className={'focusable rounded-xl p-4 text-left fade-up' + (p.registered_id ? ' lift cursor-pointer' : '')} style={{ backgroundColor: c.surface, border: `1px solid ${tone === 'warn' ? hexToRgba(c.warn, 0.4) : c.hairline}`, boxShadow: c.shadow }}>
+      <div className="flex items-center gap-2 min-w-0"><StatusDot status={tone} c={c} size={7} /><span className="mono text-[15px] font-semibold truncate">{p.name}</span>{onMap && <MapButton c={c} title="Show this PDB's relations" onClick={() => onMap(p)} disabled={!p.registered_id} />}<span className="ml-auto text-[11px] mono" style={{ color: c.textTertiary }}>con {p.con_id}</span></div>
+      <div className="flex items-center gap-1.5 flex-wrap mt-2.5"><ToneChip c={c} tone={okm ? 'ok' : 'warn'}>{p.open_mode || '—'}</ToneChip>{p.restricted === 'YES' && <ToneChip c={c} tone="warn">RESTRICTED</ToneChip>}{!p.registered_id && <span className="text-[11px]" style={{ color: c.textTertiary }}>adding to tree…</span>}</div>
+      <div className="flex items-baseline justify-between mt-4"><span className="text-[22px] mono font-medium">{p.size_gb != null ? fmtNum(p.size_gb, 1) : '—'}<span className="text-xs ml-1" style={{ color: c.textTertiary }}>GB</span></span><span className="text-[11px] mono" style={{ color: c.textTertiary }}>{share != null ? fmtNum(share * 100, 1) + '% of PDB data' : ''}</span></div>
+      <div className="h-1.5 rounded-full mt-1.5 overflow-hidden" style={{ backgroundColor: c.raised }}><span className="block h-full rounded-full" style={{ width: (share != null ? Math.max(2, share * 100) : 0) + '%', backgroundColor: seqFill(c, 0.35 + 0.5 * (share || 0)), transition: 'width 700ms cubic-bezier(.2,.8,.2,1)' }} /></div>
+      <div className="text-[11px] mt-3 flex items-center justify-between gap-2" style={{ color: c.textTertiary }}><span className="truncate">{p.open_since ? 'open since ' + fmtSince(p.open_since) : 'not open'}</span>{p.recovery_status && <span className="mono">{p.recovery_status}</span>}</div>
+    </div>
+  );
+}
+
+// ---- Instance: what the planned memory takes out of the server's RAM, against the resize procedure's limits ----
+function MemPlanBar({ c, sga, pga, rc }) {
+  const ram = Number(rc.ram_bytes) || 0; if (!ram) return null;
+  const s = Number(sga.max || sga.target) || 0, g = Number(pga.target) || 0; const hues = CAT_HUES(c);
+  const pct = (b) => Math.min(100, (b / ram) * 100); const tone = rc.level === 'crit' ? c.crit : rc.level === 'warn' ? c.warn : null;
+  return (
+    <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${tone ? hexToRgba(tone, 0.45) : c.hairline}`, boxShadow: c.shadow }}>
+      <div className="flex items-baseline justify-between"><span className="eyebrow" style={{ color: c.textTertiary }}>Server RAM plan</span><span className="text-[11px] mono" style={{ color: tone || c.textSecondary }}>{rc.pct != null ? rc.pct + '% planned' : ''} · {fmtB(ram)} RAM</span></div>
+      <div className="relative flex h-3 rounded-full overflow-hidden mt-3" style={{ backgroundColor: c.raised }}>
+        <span title={`SGA ${fmtB(s)}`} style={{ width: pct(s) + '%', backgroundColor: hues[1] }} /><span title={`PGA target ${fmtB(g)}`} style={{ width: pct(g) + '%', backgroundColor: hues[0] }} />
+        {[rc.warn_pct, rc.crit_pct].filter((x) => x != null).map((x, i) => <span key={i} className="absolute inset-y-0" style={{ left: x + '%', width: 1.5, backgroundColor: i ? c.crit : c.warn }} />)}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5 text-[11px]" style={{ color: c.textSecondary }}>
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block rounded-sm" style={{ width: 8, height: 8, backgroundColor: hues[1] }} />SGA <span className="mono">{fmtB(s)}</span></span>
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block rounded-sm" style={{ width: 8, height: 8, backgroundColor: hues[0] }} />PGA target <span className="mono">{fmtB(g)}</span></span>
+        <span className="inline-flex items-center gap-1.5"><span className="inline-block rounded-sm" style={{ width: 8, height: 8, backgroundColor: c.raised, boxShadow: `inset 0 0 0 1px ${c.hairline}` }} />left for the OS</span>
+        {rc.warn_pct != null && <span className="ml-auto" style={{ color: c.textTertiary }}>ticks: warn {rc.warn_pct}% · crit {rc.crit_pct}%</span>}
+      </div>
+    </div>
+  );
+}
+function SgaComposition({ c, breakdown }) {
+  const list = (breakdown || []).filter((b) => Number(b.bytes) > 0).sort((a, b) => b.bytes - a.bytes); const tot = list.reduce((a, b) => a + Number(b.bytes), 0); const hues = CAT_HUES(c);
+  if (!list.length) return <p className="p-5 text-xs" style={{ color: c.textTertiary }}>No breakdown returned.</p>;
+  return (
+    <div className="p-5 flex flex-col gap-4">
+      <div className="flex h-4 rounded-lg overflow-hidden gap-[2px]">{list.map((b, i) => <span key={b.label} title={`${b.label} · ${fmtB(b.bytes)}`} style={{ flexGrow: Number(b.bytes), flexBasis: 0, minWidth: 3, backgroundColor: i < hues.length ? hues[i] : c.hairline }} />)}</div>
+      <div className="flex flex-col gap-1.5">{list.map((b, i) => (
+        <div key={b.label} className="flex items-center gap-2 text-xs"><span className="inline-block rounded-sm shrink-0" style={{ width: 9, height: 9, backgroundColor: i < hues.length ? hues[i] : c.hairline }} /><span style={{ color: c.textSecondary }}>{b.label}</span><span className="ml-auto mono">{fmtB(b.bytes)}</span><span className="mono w-12 text-right" style={{ color: c.textTertiary }}>{fmtNum((b.bytes / tot) * 100, 1)}%</span></div>))}</div>
+    </div>
+  );
+}
+// ---- Downtime: availability as the headline number ----
+function AvailabilityTiles({ c, sm }) {
+  const a30 = sm.downtime_min_30d != null ? Math.max(0, 1 - Number(sm.downtime_min_30d) / (30 * 1440)) * 100 : null;
+  const a365 = sm.downtime_min_365d != null ? Math.max(0, 1 - Number(sm.downtime_min_365d) / (365 * 1440)) * 100 : null;
+  const tile = (label, v, down) => { const tone = v == null ? null : v < 99 ? c.crit : v < 99.9 ? c.warn : null; return (
+    <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${tone ? hexToRgba(tone, 0.4) : c.hairline}`, boxShadow: c.shadow }}>
+      <span className="eyebrow" style={{ color: c.textTertiary }}>{label}</span>
+      <p className="text-[32px] leading-tight mono font-medium mt-1" style={{ color: tone || c.textPrimary }}>{v == null ? '—' : (v >= 99.995 ? '100' : v.toFixed(v >= 99 ? 3 : 2)) + '%'}</p>
+      <p className="text-xs" style={{ color: c.textTertiary }}>{fmtMin(down)} of logged downtime</p>
+    </div>); };
+  return <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tile('Availability · 30 days', a30, sm.downtime_min_30d)}{tile('Availability · 12 months', a365, sm.downtime_min_365d)}</div>;
+}
+
 function PdbsTab({ c, pdbs, loading, onOpenPdb, cdbSizeGb, onMap }) {
   const list = (pdbs || []).filter((p) => !p.is_seed);
   const seed = (pdbs || []).find((p) => p.is_seed);
@@ -1672,32 +1821,16 @@ function PdbsTab({ c, pdbs, loading, onOpenPdb, cdbSizeGb, onMap }) {
   const chart = list.filter((p) => p.size_gb != null).map((p) => ({ name: p.name, gb: Number(p.size_gb) }));
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-4 gap-4">
-        {[['PDBs', list.length], ['Open', `${open} / ${list.length}`], ['PDB data', fmtNum(totalGb, 2) + ' GB'], ['Whole CDB', cdbSizeGb != null ? fmtNum(cdbSizeGb, 2) + ' GB' : '—']].map(([l, v]) => (
-          <div key={l} className="rounded-lg p-4" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><p className="text-xs" style={{ color: c.textTertiary }}>{l}</p><p className="text-2xl mono mt-1">{v}</p></div>))}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiTile c={c} label="PDBs" value={list.length} sub={seed ? 'plus PDB$SEED (template)' : ''} />
+        <KpiTile c={c} label="Open" value={`${open} / ${list.length}`} sub={open < list.length ? `${list.length - open} not open` : 'all open'} tone={open < list.length ? 'warn' : undefined} />
+        <KpiTile c={c} label="PDB data" value={fmtNum(totalGb, 1) + ' GB'} sub="sum of the PDBs" />
+        <KpiTile c={c} label="Whole CDB" value={cdbSizeGb != null ? fmtNum(cdbSizeGb, 1) + ' GB' : '—'} sub="root + PDBs + seed" />
       </div>
-      <SectionCard c={c} title={`Pluggable databases (${list.length})`}>
-        <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['', 'PDB', 'CON_ID', 'Open mode', 'Restricted', 'Open since', 'Size (GB)', 'Recovery', 'In tree'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
-          <tbody>{list.map((p) => { const okm = String(p.open_mode || '').startsWith('READ'); return (
-            <tr key={p.name} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => p.registered_id && onOpenPdb(p.registered_id)}>
-              <td className="px-5 py-2.5"><StatusDot status={okm ? (p.restricted === 'YES' ? 'warn' : 'ok') : 'warn'} c={c} /></td>
-              <td className="px-5 py-2.5 mono">{p.name}{onMap && <MapButton c={c} title="Show this PDB's relations" onClick={() => onMap(p)} disabled={!p.registered_id} />}</td><td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{p.con_id}</td>
-              <td className="px-5 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: hexToRgba(okm ? c.ok : c.warn, 0.12), color: okm ? c.ok : c.warn }}>{p.open_mode || '—'}</span></td>
-              <td className="px-5 py-2.5 mono" style={{ color: p.restricted === 'YES' ? c.warn : c.textSecondary }}>{p.restricted || '—'}</td>
-              <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{p.open_since ? fmtSince(p.open_since) : '—'}</td>
-              <td className="px-5 py-2.5 mono text-right">{p.size_gb != null ? fmtNum(p.size_gb, 2) : '—'}</td>
-              <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{p.recovery_status || '—'}</td>
-              <td className="px-5 py-2.5 text-xs" style={{ color: p.registered_id ? c.ok : c.textTertiary }}>{p.registered_id ? 'yes' : 'adding…'}</td>
-            </tr>); })}
-          </tbody></table>
-        {seed && <p className="px-5 py-2 text-[11px]" style={{ color: c.textTertiary, borderTop: `1px solid ${c.hairline}` }}>PDB$SEED ({seed.size_gb != null ? fmtNum(seed.size_gb, 2) + ' GB' : '—'}) is Oracle's template and is not listed.</p>}
-      </SectionCard>
-      {chart.length > 1 && (
-        <SectionCard c={c} title="Size by PDB (GB)"><div className="p-4" style={{ height: Math.max(140, chart.length * 34 + 40) }}>
-          <ResponsiveContainer width="100%" height="100%"><BarChart data={chart} layout="vertical" margin={{ left: 10, right: 20 }}>
-            <XAxis type="number" stroke={c.textTertiary} fontSize={11} /><YAxis type="category" dataKey="name" stroke={c.textTertiary} fontSize={11} width={90} />
-            <Tooltip cursor={{ fill: hexToRgba(c.signal, 0.08) }} contentStyle={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, fontSize: 12 }} formatter={(v) => [v + ' GB', 'size']} />
-            <Bar dataKey="gb" radius={[0, 4, 4, 0]}>{chart.map((e, i) => <Cell key={i} fill={c.signal} />)}</Bar></BarChart></ResponsiveContainer></div></SectionCard>)}
+      <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
+        {[...list].sort((x, y) => (Number(y.size_gb) || 0) - (Number(x.size_gb) || 0)).map((p) => <PdbCard key={p.name} c={c} p={p} totalGb={totalGb} onOpenPdb={onOpenPdb} onMap={onMap} />)}
+      </div>
+      {seed && <p className="text-[11px]" style={{ color: c.textTertiary }}>PDB$SEED ({seed.size_gb != null ? fmtNum(seed.size_gb, 2) + ' GB' : '—'}) is Oracle's template and is not listed. Cards are sorted by size; click one to open that PDB.</p>}
     </div>
   );
 }
@@ -2977,6 +3110,8 @@ function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh }) {
         </div>
       )}
 
+      {stbys.length > 0 && <DgTopology c={c} p={p} stbys={stbys} />}
+
       {/* standby grid: one standby gets the full width; two or more split the row */}
       <div className={stbys.length <= 1 ? 'grid grid-cols-1 gap-4' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
         {stbys.map((sb, i) => <DgStandbyCard key={i} c={c} p={p} sb={sb} />)}
@@ -3784,13 +3919,10 @@ function InstanceTab({ c, data, loading, error, onRefresh }) {
         <KpiTile c={c} label="Planned vs server RAM" value={rc.pct != null ? rc.pct + '%' : '—'} sub={`${fmtB(rc.planned_bytes)} of ${fmtB(rc.ram_bytes)}`} tone={tone} />
         <KpiTile c={c} label="PGA cache hit" value={pga.cache_hit_pct != null ? pga.cache_hit_pct + '%' : '—'} sub={`${fmtNum(pga.processes, 0)} processes`} tone={pga.cache_hit_pct != null && pga.cache_hit_pct < 90 ? 'warn' : undefined} />
       </div>
+      <MemPlanBar c={c} sga={sga} pga={pga} rc={rc} />
       <div className="grid grid-cols-2 gap-4">
         <SectionCard c={c} title="SGA breakdown">
-          {chart.length === 0 ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>No breakdown returned.</p> : (
-            <div className="p-3" style={{ height: 40 + chart.length * 30 }}><ResponsiveContainer width="100%" height="100%"><BarChart data={chart} layout="vertical" margin={{ left: 10, right: 24 }}>
-              <XAxis type="number" tick={axis} axisLine={false} tickLine={false} unit=" GB" /><YAxis type="category" dataKey="name" tick={axis} axisLine={false} tickLine={false} width={90} />
-              <Tooltip contentStyle={tip} cursor={{ fill: hexToRgba(c.signal, 0.08) }} formatter={(v, n, p) => [fmtB(p.payload.bytes), p.payload.name]} />
-              <Bar dataKey="gb" radius={[0, 4, 4, 0]} isAnimationActive={false}>{chart.map((e, i) => <Cell key={i} fill={c.signal} />)}</Bar></BarChart></ResponsiveContainer></div>)}
+          <SgaComposition c={c} breakdown={sga.breakdown} />
         </SectionCard>
         <SectionCard c={c} title="PGA and host">
           <div className="p-4">
@@ -3823,10 +3955,18 @@ function ParametersTab({ c, data, loading, error, onRefresh }) {
     && (!f.modified || !p.default) && (!f.restart || p.restart_required) && (!f.spfile || p.in_spfile) && (!f.basic || p.basic) && (!type || p.type === type)
     && (!scope || (scope === 'session' ? p.session_modifiable : scope === 'immediate' ? p.sys_modifiable === 'IMMEDIATE' : scope === 'deferred' ? p.sys_modifiable === 'DEFERRED' : p.sys_modifiable === 'FALSE')));
   const types = [...new Set(all.map((p) => p.type))].sort();
+  const sorted = [...rows].sort((x, y) => (x.default === y.default ? 0 : x.default ? 1 : -1));   // changed-from-default first
+  const nChanged = all.filter((p) => !p.default).length, nSp = all.filter((p) => p.in_spfile).length, nStatic = all.filter((p) => p.restart_required && !p.default).length;
   const tog = (k, l) => (<button key={k} onClick={() => setF({ ...f, [k]: !f[k] })} className="focusable text-xs px-2.5 py-1 rounded-md" style={{ backgroundColor: f[k] ? hexToRgba(c.signal, 0.18) : c.raised, color: f[k] ? c.textPrimary : c.textSecondary, border: `1px solid ${c.hairline}` }}>{l}</button>);
   const selSt = { backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textPrimary };
   return (
     <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiTile c={c} label="Parameters" value={fmtNum(all.length, 0)} sub={data.truncated ? 'list capped' : 'from V$PARAMETER'} />
+        <KpiTile c={c} label="Changed from default" value={fmtNum(nChanged, 0)} sub="listed first, marked in lime" onClick={() => setF({ ...f, modified: !f.modified })} />
+        <KpiTile c={c} label="Set in spfile" value={fmtNum(nSp, 0)} sub={data.using_spfile ? 'persist across restarts' : 'no spfile in use'} />
+        <KpiTile c={c} label="Changed & static" value={fmtNum(nStatic, 0)} sub="a change needs a restart" />
+      </div>
       <SectionCard c={c}>
         <div className="p-4 flex flex-col gap-3">
           <div className="flex items-center gap-2 flex-wrap">
@@ -3840,15 +3980,15 @@ function ParametersTab({ c, data, loading, error, onRefresh }) {
         </div>
       </SectionCard>
       <SectionCard c={c}>
-        <div className="tbl-scroll"><DataTable c={c} rows={rows} rowKey={(r) => r.name} empty="No parameters match." thClass="px-4 py-2" cols={[
+        <div className="tbl-scroll"><DataTable c={c} rows={sorted} rowKey={(r) => r.name} empty="No parameters match." thClass="px-4 py-2" cols={[
           { key: 'name', label: 'Name' }, { key: 'value', label: 'Value' }, { key: 'type', label: 'Type' }, { key: '_st', label: 'State', get: (r) => (r.default ? 'default' : 'changed') }, { key: '_ch', label: 'Change', get: (r) => (r.restart_required ? 'restart' : r.sys_modifiable === 'DEFERRED' ? 'deferred' : 'now') },
           { key: '_sp', label: 'spfile', get: (r) => (r.in_spfile ? 'yes' : 'no') }, { key: 'description', label: 'Description' }]}
           renderRow={(r) => (
-            <tr style={{ borderTop: `1px solid ${c.hairline}` }}>
-              <td className="px-4 py-2 mono text-xs" style={{ whiteSpace: 'nowrap' }}>{r.name}</td>
+            <tr style={{ borderTop: `1px solid ${c.hairline}`, boxShadow: r.default ? 'none' : `inset 2px 0 0 ${c.signal}` }}>
+              <td className="px-4 py-2 mono text-xs" style={{ whiteSpace: 'nowrap', color: r.default ? c.textSecondary : c.textPrimary }}>{r.name}</td>
               <td className="px-4 py-2 mono text-xs" style={{ color: c.textSecondary, maxWidth: 320, wordBreak: 'break-all' }} title={r.value}>{r.value === '' ? <span style={{ color: c.textTertiary }}>(empty)</span> : r.value.length > 90 ? r.value.slice(0, 89) + '…' : r.value}</td>
               <td className="px-4 py-2 text-xs" style={{ color: c.textTertiary }}>{r.type}</td>
-              <td className="px-4 py-2"><span className="text-[10px] mono px-1.5 py-0.5 rounded" style={{ backgroundColor: r.default ? c.raised : hexToRgba(c.warn, 0.14), color: r.default ? c.textTertiary : c.warn }}>{r.default ? 'default' : 'changed'}</span></td>
+              <td className="px-4 py-2"><span className="text-[10px] mono px-1.5 py-0.5 rounded" style={{ backgroundColor: r.default ? c.raised : hexToRgba(c.signal, 0.16), color: r.default ? c.textTertiary : (c.mode === 'light' ? c.signal : c.signal) }}>{r.default ? 'default' : 'changed'}</span></td>
               <td className="px-4 py-2 text-xs" style={{ color: r.restart_required ? c.warn : c.textSecondary }}>{r.restart_required ? 'restart' : r.sys_modifiable === 'DEFERRED' ? 'deferred' : 'now'}{r.session_modifiable ? ' · session' : ''}</td>
               <td className="px-4 py-2 text-xs" style={{ color: c.textTertiary }}>{r.in_spfile ? 'yes' : '—'}</td>
               <td className="px-4 py-2 text-xs" style={{ color: c.textTertiary, maxWidth: 360 }} title={r.description}>{r.description && r.description.length > 80 ? r.description.slice(0, 79) + '…' : r.description}</td>
@@ -3883,6 +4023,7 @@ function PhysicalBackups({ c, data, loading, error, onRefresh, dbId }) {
         <KpiTile c={c} label="Latest job" value={last.status || '—'} sub={last.type ? `${last.type} · ${fmtAgeH(last.age_h)}` : 'no jobs'} tone={worst(['backup_failed'])} />
         <KpiTile c={c} label="Failed / warnings (7 d)" value={`${fmtNum(sm.failed_7d, 0)} / ${fmtNum(sm.warned_7d, 0)}`} sub={sm.running ? `${sm.running} running now` : `${fmtNum(sm.jobs_90d, 0)} jobs in 90 days`} tone={sm.failed_7d > 0 ? 'warn' : undefined} />
       </div>
+      <BackupRpo c={c} sm={sm} jobs={data.jobs || []} />
       <BackupTrend c={c} dbId={dbId} refreshKey={data} />
       <SectionCard c={c} title="Recent RMAN jobs">
         <div className="tbl-scroll"><DataTable c={c} rows={data.jobs || []} rowKey={(r) => r.session_key} empty="No RMAN backup jobs recorded in this database." thClass="px-4 py-2" cols={[
@@ -4211,6 +4352,7 @@ function DowntimeTab({ c, dbId, pdbId }) {
       <div className="flex items-center justify-between"><p className="text-[11px]" style={{ color: c.textTertiary }}>{d.logtable ? d.logtable.owner + '.' + d.logtable.table : ''}{sm.total_rows != null ? ' · ' + sm.total_rows + ' events logged' : ''}{st.error ? ' · refresh failed: ' + st.error : ''}</p>{refresh}</div>
       <WarnNote c={c} list={d.warnings} />
       <HeartbeatCard c={c} hb={d.heartbeat} facts={facts} />
+      <AvailabilityTiles c={c} sm={sm} />
       <div className="grid grid-cols-4 gap-4">
         <KpiTile c={c} label="Events (30 days)" value={sm.events_30d ?? 0} sub={fmtMin(sm.downtime_min_30d) + ' down'} tone={lastTone} />
         <KpiTile c={c} label="Events (12 months)" value={sm.events_365d ?? 0} sub={fmtMin(sm.downtime_min_365d) + ' down'} />
