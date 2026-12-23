@@ -6,6 +6,8 @@ import { hoursAgo } from '../lib/util.js';
 import { DOWNISH } from '../config/constants.js';
 import { evaluateAlertLifecycle, getAlertThresholds, resolvedAlerts, withLifecycle, lastEvaluation } from './alertLifecycle.js';   // Batch 54
 import { loadSchedule } from './collectorsConfig.js';
+import { corruptionRows, stopHintsMap } from './alertLogEvents.js';   // Batch 78
+import { corruptionAlert, hintApplies, hintWords } from '../lib/oraEvents.js';   // Batch 78
 import { listRecentJobs } from './agentBus.js';
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
@@ -33,12 +35,15 @@ export async function evaluateLive(conn, t) {
     dbs = await regRepo.alertDatabasesBase(conn);
   }
   evaluated.add('db'); known.DATABASE = new Set(dbs.map((r) => Number(r.id)));
+  const hints = await stopHintsMap(conn);   // Batch 78: how each instance last went down (from its alert log)
   for (const r of dbs) {
     const { id, name, env, host, status: st, instanceStatus: ist, openMode: om, detail: det, downSince: down, role, ageSecs: age } = r;
     const base = { source: name, host, env, db_id: Number(id), key: 'dbstate:db:' + Number(id) };
     if (st == null) { alerts.push({ ...base, sev: 'info', kind: 'no_data', msg: 'No telemetry received yet', since: null }); continue; }
     if (DOWNISH.has(String(ist || '').toUpperCase())) {
-      alerts.push({ ...base, sev: 'crit', kind: 'db_down', msg: `Database is ${String(ist).toUpperCase().replace('_', ' ')}${det ? ' — ' + det : ''}`, since: iso(down), action: 'startup' });
+      const h = hints.get(Number(id)); const hw = h && hintApplies(h, down || new Date()) ? hintWords(h) : null;   // Batch 78
+      alerts.push({ ...base, sev: 'crit', kind: 'db_down', msg: `Database is ${String(ist).toUpperCase().replace('_', ' ')}${hw ? ' — ' + hw.short : ''}${det ? ' — ' + det : ''}`, since: iso(down), action: 'startup',
+        ...(hw ? { stop_hint: { ...h, planned: hw.planned } } : {}) });
     } else if (String(st).toUpperCase() === 'CRIT' && !(String(ist || '').toUpperCase() === 'MOUNTED' && /STANDBY/i.test(role || ''))) {
       alerts.push({ ...base, sev: 'crit', kind: 'db_crit', msg: det || `Database state ${ist || ''} ${om || ''}`.trim(), since: null });
     } else if (String(st).toUpperCase() === 'WARN') {
@@ -88,6 +93,10 @@ export async function evaluateLive(conn, t) {
         alerts.push({ ...base, key: k('archbackup_stale'), sev: archAge >= te.backup_arch_crit_h ? 'crit' : 'warn', kind: 'archbackup_stale', msg: `Last successful archivelog backup was ${hoursAgo(archAge)} ago` });
     }
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 030 not applied yet */ }
+  try {   // Batch 78 (migration 053, agent 1.30.0): block corruption the database knows about — critical until V$DATABASE_BLOCK_CORRUPTION is empty
+    const cr = await corruptionRows(conn);
+    if (cr.ready) { evaluated.add('corruption'); for (const r of cr.rows) { const a = corruptionAlert(r); if (a) alerts.push(a); } }
+  } catch (e) { console.warn('[alerts] corruption check skipped: ' + String(e.message).split(/\r?\n/)[0]); }
   const srv = await regRepo.alertServers(conn);   // D3c3
   evaluated.add('server'); known.SERVER = new Set(srv.map((r) => Number(r.id)));
   for (const { id, hostname: host, env, verification: vs, diskRoot: d1, diskU01: d2, cpu, mem } of srv) {

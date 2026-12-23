@@ -77,3 +77,25 @@ export async function addEvent(conn, id, user, action, text) { await conn.execut
 export async function events(conn, id) {
   return (await conn.execute(SQL.SELECT_ALERT_EVENTS, { id })).rows.map(([at, by, a, t]) => ({ at: iso(at), by: by || null, action: a, text: t || null }));
 }
+
+// ---- Batch 78 (migration 053): event alerts from the alert log. Callers treat ORA-00904 / ORA-00942 as "not yet migrated".
+// Map(key -> { id, occurrences, first_seen, sev, peak_sev }) of one database's open ora_error alerts
+export async function openEventsForDb(conn, dbId) {
+  const m = new Map();
+  for (const [id, k, n, first, sev, peak] of (await conn.execute(SQL.SELECT_OPEN_EVENTS_FOR_DB, { d: dbId })).rows)
+    m.set(k, { id: Number(id), occurrences: Number(n || 1), first_seen: iso(first), sev, peak_sev: peak });
+  return m;
+}
+// x = { key, kind, sev, msg, n } + the target { db_id, source, host, env } -> the new id
+export async function insertEventAlert(conn, x, t) {
+  const r = await conn.execute(SQL.INSERT_EVENT_ALERT, { k: clip(x.key, 300), kind: clip(x.kind, 40), sev: x.sev, peak: x.sev, eid: t.db_id, src: clip(t.source, 200), host: clip(t.host, 200),
+    env: clip(t.env, 30), msg: clip(x.msg, 1000), n: x.n, id: { dir: 3003, type: 2010 } });   // oracledb.BIND_OUT / NUMBER (kept numeric: this repository has no driver import)
+  return Number(r.outBinds.id[0]);
+}
+export async function touchEventAlert(conn, id, sev, peak, msg, n) {
+  return (await conn.execute(SQL.UPDATE_EVENT_SEEN, { sev, peak, msg: clip(msg, 1000), n, id })).rowsAffected || 0;
+}
+export async function occurrences(conn, id) {
+  const r = (await conn.execute(SQL.SELECT_OCCURRENCES, { id })).rows[0];
+  return r ? Number(r[0] || 1) : null;
+}

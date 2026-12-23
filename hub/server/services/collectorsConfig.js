@@ -6,6 +6,7 @@ import { COLLECTOR_DEFS, DSN_RE, SCHED_CACHE_MS, SID_RE } from '../config/consta
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
+import { ignoreConfigForServer } from './alertLogEvents.js';   // Batch 78
 
 export let schedCache = { at: 0, rows: null };
 export function invalidateAgentConfig() { schedCache = { at: 0, rows: null }; cfgCache.clear(); }
@@ -35,7 +36,17 @@ export async function agentConfig(serverId) {
     let t;
     try { t = await regRepo.agentDbTargets(conn, serverId); }   // D3c3
     catch (_) { t = await regRepo.agentDbTargetsBase(conn, serverId); }
-    db_targets = t.map((x) => ({ id: x.id, dsn: x.connectionRef && DSN_RE.test(String(x.connectionRef).trim()) ? String(x.connectionRef).trim() : null, sid: x.sid && SID_RE.test(String(x.sid)) ? String(x.sid) : null }));
+    // Batch 78: for the agent's alert-log watch — the database's own ignore table (owner.table, from the log-table registry), and when it
+    // is in a Data Guard group, its primary's rules as the fallback (a mounted standby cannot read its own table)
+    let ign = { own: {}, primary: {} };
+    try { ign = await ignoreConfigForServer(conn, serverId); } catch (e) { console.warn('[agent] ignore-list configuration skipped: ' + String(e.message).split(/\r?\n/)[0]); }
+    db_targets = t.map((x) => {
+      const o = { id: x.id, dsn: x.connectionRef && DSN_RE.test(String(x.connectionRef).trim()) ? String(x.connectionRef).trim() : null, sid: x.sid && SID_RE.test(String(x.sid)) ? String(x.sid) : null };
+      if (ign.own[x.id]) o.ignore = ign.own[x.id];
+      const pr = ign.primary[x.id];
+      if (pr) { o.ignore_rules = pr.rules.map((r) => ({ code: r.code, role: r.role, enabled: r.enabled === true })); o.ignore_from = pr.from; }
+      return o;
+    });
   } finally { conn.release(); }
   const cfg = { schedule: Object.keys(schedule).length ? schedule : undefined, db_targets };
   cfgCache.set(serverId, { at: Date.now(), cfg });

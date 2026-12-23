@@ -11,6 +11,7 @@ export const KIND_FAMILY = {
   backup_failed: 'backup', no_backup: 'backup', backup_stale: 'backup', archbackup_stale: 'backup',
   server_offline: 'server', disk: 'server', cpu: 'server', mem: 'server',
   db_account: 'account', db_rotation: 'rotation',
+  block_corruption: 'corruption',   // Batch 78
 };
 // kinds that mean "we cannot see this target right now": the target's OTHER alerts are held while one of these is open
 export const BLIND_KINDS = new Set(['server_offline', 'db_down', 'no_data', 'stale']);

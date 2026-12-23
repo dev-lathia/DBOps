@@ -8,6 +8,7 @@ import * as agent from '../agent.js';
 import * as audit from '../audit.js';
 import { setAlertThresholdsEnv } from '../services/alertLifecycle.js';   // Batch 71
 import { alertAction, alertDetail } from '../services/alertActions.js';   // Batch 74
+import { alertWatch } from '../services/alertLogEvents.js';   // Batch 78
 import { NOT_HANDLED } from './notHandled.js';
 
 export async function alertRoutes({ req, res, pathname, body, sess0, send }) {
@@ -45,6 +46,12 @@ export async function alertRoutes({ req, res, pathname, body, sess0, send }) {
   }
   // Batch 74: one alert with its timeline; and what a person does with it (anyone who can see the target, D12)
   let m;
+  // Batch 78: is DBOps watching this database's alert log, whose ignore list, how it last went down, block corruption (the Alert log tab)
+  if ((m = /^\/api\/databases\/(\d{1,12})\/alert-watch$/.exec(pathname)) && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await alertWatch(m[1], guard.user)); } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
   if ((m = /^\/api\/alerts\/(\d{1,12})$/.exec(pathname)) && req.method === 'GET') {
     const guard = requirePerm(req, 'view.details');
     if (guard.err) return send(guard.err.code, guard.err);

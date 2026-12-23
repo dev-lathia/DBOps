@@ -24,3 +24,7 @@ export async function targets(conn) {
   for (const [id, env] of (await conn.execute(SQL.SERVER_TARGETS)).rows) srv[Number(id)] = { env: env || null };
   return { db, srv };
 }
+// Batch 78: running "start now" / command windows on one database or server (dbops_maint.py stop / status)
+export async function runningForScope(conn, scopeType, scopeId) {
+  return (await conn.execute(SQL.SELECT_RUNNING_FOR_SCOPE, { st: scopeType, sid: scopeId })).rows.map(rowOf);
+}

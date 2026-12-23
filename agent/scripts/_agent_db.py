@@ -241,6 +241,50 @@ def mounted_standby_record(did, probe, connect_error):
             "version": probe.get("version"), "dg_configured": True, "standby_mounted": True, "tablespaces": [], "pdbs": None, "notes": [why]}
 
 
+# ---- Batch 78 (agent 1.30.0): block corruption the database knows about (V$DATABASE_BLOCK_CORRUPTION). Read at most every 10 min per
+#      database: with the monitoring account when it has the grant, else by the local SYSDBA (collect_db). None = not known (never "0").
+_CORR_CACHE = {}
+CORR_EVERY_S = 600
+
+
+def _corruption_ro(cur, did):
+    """-> (dict | None, needs_sysdba). From the cache when fresh."""
+    c = _CORR_CACHE.get(did)
+    if c and time.time() - c[0] < CORR_EVERY_S:
+        return c[1], False
+    try:
+        r = cur.execute(_q("db_block_corruption")).fetchone()
+        v = {"ranges": int(r[0] or 0), "blocks": int(r[1] or 0), "files": int(r[2] or 0), "nologging_blocks": int(r[3] or 0), "via": "monitoring account"}
+        _CORR_CACHE[did] = (time.time(), v)
+        return v, False
+    except Exception as e:
+        return None, "ORA-00942" in str(e) or "ORA-01031" in str(e)
+
+
+def sysdba_corruption(did, sid):
+    """The same facts through `sqlplus / as sysdba` (no grant needed, works MOUNTED). Instance-guarded like the PDB read. Never raises."""
+    c = _CORR_CACHE.get(did)
+    if c and time.time() - c[0] < CORR_EVERY_S:
+        return c[1]
+    v = None
+    try:
+        if SCRIPTS_DIR not in sys.path:
+            sys.path.insert(0, SCRIPTS_DIR)
+        import _orasys
+        env, _src = _orasys.load_env(sid)
+        out = _orasys.run_sqlplus(env, _orasys.PRELUDE + _q("sysdba_block_corruption") + "\nEXIT\n", timeout=40)
+        inst = next((ln[4:].strip() for ln in out.splitlines() if ln.startswith("@@I|")), None)
+        if inst and inst.lower() == str(sid).lower():
+            for ln in out.splitlines():
+                if ln.startswith("@@B|"):
+                    f = (ln[4:].split("|") + ["0"] * 4)[:4]
+                    v = {"ranges": int(f[0] or 0), "blocks": int(f[1] or 0), "files": int(f[2] or 0), "nologging_blocks": int(f[3] or 0), "via": "local sysdba"}
+    except Exception:
+        v = None
+    _CORR_CACHE[did] = (time.time(), v)
+    return v
+
+
 def _fmt_uptime(hours):
     h = int(hours or 0)
     return "%dd %dh" % (h // 24, h % 24)
@@ -429,6 +473,11 @@ def _collect_one(conn, did):
                 if "ORA-00942" not in str(e):          # a missing view/grant (or ATP) is silent; anything else is worth a note
                     notes.append("backup: %s" % str(e).splitlines()[0][:120])
 
+        # --- block corruption (Batch 78): instance-wide, so not for a PDB connection ---
+        corruption, corr_sysdba = (None, False)
+        if container != "PDB":
+            corruption, corr_sysdba = _corruption_ro(cur, did)
+
         role_u = str(vdb[3] if vdb else "").upper()
         if instance_status == "MOUNTED" and "STANDBY" in role_u:
             db_status = "OK"                      # a mounted physical standby is its normal state, not a fault
@@ -458,6 +507,7 @@ def _collect_one(conn, did):
             "version": version, "cdb": is_cdb, "container": container, "db_unique_name": vdb[6] if vdb else None,
             "host_name": inst[6] if inst else None, "size_gb": size_gb,
             "pdbs": pdbs, "tablespaces": tablespaces,
+            "corruption": corruption, "_corr_sysdba": corr_sysdba,
             "notes": notes[:6],
         }
     finally:
@@ -528,7 +578,9 @@ def collect_db(target, db_cred=None):
         if any(c in str(e) for c in ("ORA-12528", "ORA-01033", "ORA-12514", "ORA-12505", "ORA-01219")):       # only the "not open for normal logins" family
             pr = sysdba_standby_probe(rsid)
             if pr and "PHYSICAL STANDBY" in pr["role"].upper() and pr["open_mode"].upper() == "MOUNTED":
-                return mounted_standby_record(did, pr, e)
+                rec = mounted_standby_record(did, pr, e)
+                rec["corruption"] = sysdba_corruption(did, rsid)      # Batch 78: a mounted standby can carry corrupt blocks too
+                return rec
         ist, lst, st, why = classify_connect_error(e, rsid)
         log("database id %s unreachable: %s -> %s" % (did, (str(e).splitlines() or [""])[0][:160], ist))
         return {"database_id": did, "status": st, "instance_status": ist, "open_mode": None,
@@ -542,6 +594,12 @@ def collect_db(target, db_cred=None):
         return {"database_id": did, "status": "WARN", "instance_status": "UNKNOWN", "open_mode": None,
                 "listener_status": "OK", "uptime": None, "tablespaces": [], "pdbs": None,
                 "error": "connected, but the monitoring queries failed: %s" % (str(e).splitlines() or [""])[0][:200]}
+
+    # ---- Batch 78: block corruption through the local SYSDBA when the monitoring account has no grant ----
+    if rec.pop("_corr_sysdba", False) and rec.get("corruption") is None:
+        rsid, _how = resolve_sid(sid, eff_dsn)
+        if rsid:
+            rec["corruption"] = sysdba_corruption(did, rsid)
 
     # ---- type switch (the ONLY place the type matters) ----
     if rec.get("container") == "CDB":

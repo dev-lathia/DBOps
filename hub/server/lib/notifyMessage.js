@@ -16,8 +16,8 @@ export const SEV = {
 export const CATEGORIES = [
   ['availability', 'Availability (database / server down)'], ['space', 'Space (tablespace, FRA, disk, archiving)'], ['backup', 'Backups'],
   ['performance', 'Performance (CPU, memory, redo, database warnings)'], ['dataguard', 'Data Guard'], ['accounts', 'Accounts & passwords'],
-  ['security', 'Security'], ['dbops', 'DBOps itself (agents, collectors, registry)'],
-];
+  ['security', 'Security'], ['errors', 'Database errors (alert log ORA- errors, block corruption)'], ['dbops', 'DBOps itself (agents, collectors, registry)'],
+];   // 'errors': Batch 78
 const CAT = {
   db_down: 'availability', server_offline: 'availability', no_data: 'availability', outage_review: 'availability',
   tablespace: 'space', fra: 'space', disk: 'space', archive_dest: 'space', archiver_stuck: 'space', noarchivelog: 'space',
@@ -26,6 +26,7 @@ const CAT = {
   two_primaries: 'dataguard', primary_unmonitored: 'dataguard', config_gap: 'dataguard',
   db_account: 'accounts', db_rotation: 'accounts',
   stale: 'dbops', unregistered: 'dbops',
+  ora_error: 'errors', block_corruption: 'errors',   // Batch 78
 };
 export const categoryOf = (kind) => CAT[kind] || 'dbops';
 const hm = (d) => (d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '');

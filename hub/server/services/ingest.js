@@ -5,6 +5,7 @@ import { badPayload, clip, isDbPct, isNum, isPct, round1, safeHexEqual, sha256he
 import { ACCT_TS_RE, DBOPS_ACCT_RE, DOWNISH } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { recordAgentHost } from './install.js';
+import { recordAlertLog } from './alertLogEvents.js';   // Batch 78
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
@@ -327,6 +328,10 @@ export async function ingestOneDb(conn, db) {
       }
     } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 030 not applied yet */ }
   }
+
+  // ---- Batch 78 (agent 1.30.0, migration 053): the alert-log watch (ORA- events after the ignore list), how the instance went down,
+  //      block corruption, the copy of the database's own ignore list. Best effort: never breaks the telemetry.
+  await recordAlertLog(conn, did, db);
 }
 export const archTrimmed = new Map();
 export const rmanTrimmed = new Map();

@@ -92,3 +92,23 @@ export function validateWindow(b, now = new Date()) {
   const status = String(b.status || 'CONFIRMED').toUpperCase() === 'TENTATIVE' ? 'TENTATIVE' : 'CONFIRMED';
   return { ok: true, w: { scope_type: scope, scope_id: sid, environment: env, reason, starts_at: s, ends_at: e, recur, recur_days: days.join(',') || null, recur_until: until, status } };
 }
+
+// Batch 78 (feature plan 1.3 way 3): a request from scripts/dbops_maint.py on a server, sent with that server's agent identity.
+// -> { ok, action, scope, db, minutes, reason, by } or { ok: false, error }
+export function validateCommand(b) {
+  const x = b || {};
+  const action = String(x.action || '');
+  if (!['start', 'stop', 'status'].includes(action)) return { ok: false, error: 'action: start, stop or status' };
+  const scope = x.scope == null ? null : String(x.scope).toUpperCase();
+  if (scope != null && !['DATABASE', 'SERVER'].includes(scope)) return { ok: false, error: 'say which: --db NAME or --server' };
+  if (action !== 'status' && !scope) return { ok: false, error: 'say which: --db NAME or --server' };
+  const db = scope === 'DATABASE' ? String(x.db || '').trim() : null;
+  if (scope === 'DATABASE' && !/^[A-Za-z][A-Za-z0-9_$#.-]{0,63}$/.test(db)) return { ok: false, error: '--db: not a database name' };
+  const by = String(x.by || 'unknown').replace(/[^A-Za-z0-9_.@-]/g, '').slice(0, 80) || 'unknown';
+  if (action !== 'start') return { ok: true, action, scope, db, minutes: null, reason: null, by };
+  const minutes = Number(x.minutes);
+  if (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) return { ok: false, error: '--for: 5 minutes to 24 hours' };
+  const reason = String(x.reason || '').replace(/[\x00-\x1f]+/g, ' ').trim().slice(0, 280);
+  if (reason.length < 3) return { ok: false, error: '--reason: say why (e.g. "OS patch")' };
+  return { ok: true, action, scope, db, minutes, reason, by };
+}

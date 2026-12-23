@@ -56,3 +56,14 @@ export const CLOSE_EVENT_ALERT = `UPDATE dbops_admin.alr_alerts SET resolved_at 
 export const CLEAR_WORKFLOW = `UPDATE dbops_admin.alr_alerts SET ack_by = NULL, ack_at = NULL, snoozed_until = NULL, snooze_sev = NULL WHERE id = :id`;
 export const INSERT_ALERT_EVENT = `INSERT INTO dbops_admin.alr_events (alert_id, by_user, action, text) VALUES (:id, :u, :a, :t)`;
 export const SELECT_ALERT_EVENTS = `SELECT at, by_user, action, text FROM dbops_admin.alr_events WHERE alert_id = :id ORDER BY at, id`;
+
+// ---- Batch 78 (migration 053): events from the alert log (kind B, one OPEN row per database and error code, repeats counted)
+// the open event alerts of one database (to add repeats to them)
+export const SELECT_OPEN_EVENTS_FOR_DB = `SELECT id, alert_key, occurrences, first_seen, sev, peak_sev FROM dbops_admin.alr_alerts
+       WHERE resolved_at IS NULL AND entity_type = 'DATABASE' AND entity_id = :d AND kind = 'ora_error'`;
+export const INSERT_EVENT_ALERT = `INSERT INTO dbops_admin.alr_alerts (alert_key, kind, sev, peak_sev, entity_type, entity_id, source, host, environment, msg, alert_class, occurrences)
+       VALUES (:k, :kind, :sev, :peak, 'DATABASE', :eid, :src, :host, :env, :msg, 'B', :n) RETURNING id INTO :id`;
+export const UPDATE_EVENT_SEEN = `UPDATE dbops_admin.alr_alerts SET sev = :sev, peak_sev = :peak, msg = :msg, last_seen = SYSTIMESTAMP, occurrences = occurrences + :n
+       WHERE id = :id AND resolved_at IS NULL`;
+// the outage review with what the alert log says (replaces INSERT_REVIEW once 053 is there: same columns, the message carries the hint)
+export const SELECT_OCCURRENCES = `SELECT occurrences FROM dbops_admin.alr_alerts WHERE id = :id`;

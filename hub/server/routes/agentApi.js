@@ -3,6 +3,7 @@
 // Called by agents: enroll, telemetry, DB telemetry.
 import * as agent from '../agent.js';
 import { NOT_HANDLED } from './notHandled.js';
+import { commandWindow } from '../services/maintenance.js';   // Batch 78
 
 export async function agentApiRoutes({ req, res, pathname, body, sess0, send }) {
   // (2) enroll — public (agent self-auth via bootstrap token; no session).
@@ -40,6 +41,12 @@ export async function agentApiRoutes({ req, res, pathname, body, sess0, send }) 
       const code = e.status === 401 ? 401 : (e.status === 400 ? 400 : 500);
       return send(code, { error: e.message });
     }
+  }
+
+  // (5) Batch 78: scripts/dbops_maint.py — planned downtime from the server itself (agent self-auth, like telemetry). Audited.
+  if (pathname === '/api/agent/maintenance' && req.method === 'POST') {
+    try { return send(200, await commandWindow(body || {})); }
+    catch (e) { const code = [400, 401, 404, 409].includes(e.status) ? e.status : 500; return send(code, { error: e.message }); }
   }
 
   return NOT_HANDLED;

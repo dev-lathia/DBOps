@@ -12,3 +12,6 @@ export const END_WINDOW = `UPDATE dbops_admin.mnt_windows SET ended_at = SYSTIME
 // which server and environment each database belongs to (a server / environment window covers its databases)
 export const DATABASE_TARGETS = `SELECT d.id, d.server_id, NVL(d.environment, s.environment) FROM dbops_admin.reg_databases d LEFT JOIN dbops_admin.reg_servers s ON s.id = d.server_id`;
 export const SERVER_TARGETS = `SELECT id, environment FROM dbops_admin.reg_servers`;
+// Batch 78 (dbops_maint.py stop): one-off windows on this target that are running now, opened by the command or "start now"
+export const SELECT_RUNNING_FOR_SCOPE = `SELECT ${COLS} FROM dbops_admin.mnt_windows WHERE scope_type = :st AND scope_id = :sid AND recur = 'NONE' AND ended_at IS NULL
+  AND status = 'CONFIRMED' AND source IN ('COMMAND', 'NOW') AND starts_at <= SYSTIMESTAMP AND ends_at > SYSTIMESTAMP ORDER BY id`;

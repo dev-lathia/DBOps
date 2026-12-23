@@ -12,7 +12,7 @@ import { AvatarStack, ChoiceChips, OptionTiles, NumberStepper, RecipientInput, S
 import { envHue, hexToRgba } from '../../design/tokens';
 import { Btn, GroupPicker, peopleOf, reach, resultChip, useStyles } from './notifyParts';   // Batch 77: shared with the Reports tab
 import { ReportsTab } from './ReportsTab';                                                    // Batch 77
-import { Archive, Bell, BellRing, Check as CheckIcon, CircleCheck, Gauge, HardDrive, KeyRound, Layers, Mail, MessageSquare, Plus, Power, Radar, ShieldCheck, TrendingUp, Users, Webhook } from 'lucide-react';
+import { Archive, Bell, BellRing, Check as CheckIcon, CircleCheck, FileWarning, Gauge, HardDrive, KeyRound, Layers, Mail, MessageSquare, Plus, Power, Radar, ShieldCheck, TrendingUp, Users, Webhook } from 'lucide-react';
 
 const TABS = [['channels', 'Channels'], ['groups', 'Groups'], ['rules', 'Rules'], ['reports', 'Reports'], ['log', 'Delivery log'], ['preview', 'Preview']];   // reports: Batch 77
 const VIA_LABEL = { EMAIL: 'Email', GCHAT: 'Google Chat', WEBHOOK: 'Webhook' };
@@ -124,7 +124,7 @@ function DestForm({ c, open, dest, onClose, call }) {
 }
 
 // ---- Groups: people (email) + the Chat spaces / webhooks that belong to the team
-const CAT_ICON = { availability: Power, space: HardDrive, backup: Archive, performance: Gauge, dataguard: Layers, accounts: KeyRound, security: ShieldCheck, dbops: Radar };
+const CAT_ICON = { availability: Power, space: HardDrive, backup: Archive, performance: Gauge, dataguard: Layers, accounts: KeyRound, security: ShieldCheck, errors: FileWarning, dbops: Radar };   // errors: Batch 78
 const shortCat = (label) => label.replace(/ \(.*$/, '');
 function SpaceTag({ c, x }) {
   const Icon = x.dtype === 'GCHAT' ? MessageSquare : Webhook;

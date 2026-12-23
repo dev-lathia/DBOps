@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.29.0"   # 72: Data Guard read adds DBID, PRIMARY_DB_UNIQUE_NAME and V$DATAGUARD_CONFIG members; broker check fixed; 69: a CDB refusing common users gets its accounts in each PDB (not the root), removal drops them there; 66: sessions OS user + login time, ATP mode of _syssql without a hard-coded path; 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
+__version__ = "1.30.0"   # 78: alert-log watch (ORA- events after the ignore list, how the instance went down), block corruption, dbops_maint.py command; 72: Data Guard read adds DBID, PRIMARY_DB_UNIQUE_NAME and V$DATAGUARD_CONFIG members; broker check fixed; 69: a CDB refusing common users gets its accounts in each PDB (not the root), removal drops them there; 66: sessions OS user + login time, ATP mode of _syssql without a hard-coded path; 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
 
 # ---- code reform D4c (1.25.0): parts of this file moved VERBATIM to modules under scripts/ — the folder the updater already on
 #      every server installs. They are imported back here (the same objects), so every name below still exists in this module.
@@ -104,8 +104,19 @@ def apply_hub_config(payload):
         for t in tg:
             try:
                 sid = t.get("sid")
-                clean.append({"id": int(t.get("id")), "dsn": (t.get("dsn") or None),
-                              "sid": sid if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_+#.$\-]{1,64}", sid) and sid not in (".", "..") else None})
+                one = {"id": int(t.get("id")), "dsn": (t.get("dsn") or None),
+                       "sid": sid if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_+#.$\-]{1,64}", sid) and sid not in (".", "..") else None}
+                # Batch 78: where this database's ORA ignore list lives (owner.table, validated again before use), or the hub's copy of
+                # another member's list (a standby uses its primary's) — for the alert-log watch (scripts/_alertwatch.py)
+                ig = t.get("ignore")
+                if isinstance(ig, dict) and all(isinstance(ig.get(k), str) and re.fullmatch(r"[A-Z][A-Z0-9_$#]{0,127}", ig.get(k)) for k in ("owner", "table")):
+                    one["ignore"] = {"owner": ig["owner"], "table": ig["table"]}
+                rules = t.get("ignore_rules")
+                if isinstance(rules, list):
+                    one["ignore_rules"] = [{"code": str(r.get("code"))[:40], "role": str(r.get("role") or "COMMON")[:12].upper(), "enabled": r.get("enabled") is True}
+                                           for r in rules[:500] if isinstance(r, dict) and r.get("code")]
+                    one["ignore_from"] = str(t.get("ignore_from") or "")[:80]
+                clean.append(one)
             except Exception:
                 continue
         DB_TARGETS = clean
@@ -539,6 +550,12 @@ def main():
         print("FAIL %s" % {None: "hub unreachable from this host", 401: "credential rejected (revoked or re-keyed) — regenerate the package"}.get(code, "hub answered HTTP %s" % code))
         raise SystemExit(1)
 
+    # Batch 78: the hub address for scripts/dbops_maint.py (planned downtime from a patch script). Not a secret; refreshed every start.
+    try:
+        _sec().write_atomic(os.path.join(AGENT_HOME, "agent_hub.json"), {"hub": hub, "agent": __version__})
+    except Exception as e:
+        log("agent_hub.json not written (dbops_maint.py needs --hub): %s" % e)
+
     # Phase 2: DB telemetry setup (independent of OS telemetry).
     # db_ids empty => pure-OS box, never connect to a DB.
     db_ids = load_expected_db_ids()
@@ -602,8 +619,16 @@ def main():
             last_db = now
             try:
                 databases = collect_all_db(targets)  # one collect_db() per target, one shared cadence
+                watched = []
+                try:                                     # Batch 78: alert-log watch (ORA- events, how it went down) — never breaks telemetry
+                    import _alertwatch
+                    watched = _alertwatch.annotate(databases, targets)
+                except Exception as e:
+                    log("alert-log watch skipped this cycle: %s" % e)
                 if databases:
                     db_code = push_db(hub, server_id, credential, databases)
+                    if db_code == 200 and watched:
+                        _alertwatch.ack(watched)          # only now: a refused push keeps them for the next one
                     if db_code != 200:
                         log("db-telemetry rejected/unreachable (code=%s) this cycle" % db_code)
             except Exception as e:

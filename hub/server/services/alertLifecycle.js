@@ -21,6 +21,8 @@ export { SEV_RANK, worseSev, KIND_FAMILY, BLIND_KINDS, identify, plan } from '..
 import { worseSev, plan } from '../lib/alertPlan.js';
 import { REVIEW_EXPIRE_DAYS, isSnoozed, outageReview, snoozeBroken } from '../lib/alertWorkflow.js';   // Batch 74
 import { annotateMaintenance, wasPlanned } from './maintenance.js';   // Batch 75: planned downtime
+import { stopHintsMap } from './alertLogEvents.js';   // Batch 78
+import { hintApplies, hintWords } from '../lib/oraEvents.js';   // Batch 78
 // Batch 74: the workflow columns arrive with migration 050; before it these statements fail and are simply skipped.
 const notMigrated = (e) => /ORA-00904|ORA-00942/.test(String(e && e.message));
 
@@ -130,13 +132,15 @@ export async function evaluateAlertLifecycle(evaluateLive) {
     for (const id of p.clearing) await alrRepo.markClearing(conn, id);
     let resolved = 0;
     const openById = new Map(open.map((r) => [r.id, r]));
+    const hints = p.resolve.length && wf ? await stopHintsMap(conn) : new Map();   // Batch 78: how each instance went down
     for (const id of p.resolve) {
       const n = await alrRepo.resolveIfClear(conn, id, t.resolve_after_min); resolved += n;
       if (!n || !wf) continue;
       // Batch 74 (D3): an unplanned database-down that just closed leaves one "please review" record (class B).
       // Batch 75: no review when the outage was (mostly) inside a planned downtime window.
       const row0 = openById.get(id); const now0 = new Date();
-      const rv = outageReview(row0, now0);
+      const h0 = row0 && row0.entity_type === 'DATABASE' ? hints.get(Number(row0.entity_id)) : null;
+      const rv = outageReview(row0, now0, h0 && row0.first_seen && hintApplies(h0, row0.first_seen, now0) ? hintWords(h0) : null);
       if (rv && row0.first_seen && (await wasPlanned(row0, new Date(row0.first_seen), now0))) continue;
       if (rv) { try { await alrRepo.insertReview(conn, rv); reviews++; } catch (e) { if (!dup(e) && !notMigrated(e)) throw e; } }
     }

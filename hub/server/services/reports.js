@@ -14,6 +14,7 @@ import * as curRepo from '../db/repositories/cur.js';
 import { ENVIRONMENTS } from '../config/constants.js';
 import { DEFAULTS, KINDS, KIND_LABEL, buildReport, isDue, nextRun, periodKey, periodOf, validateReportSettings } from '../lib/reportBuild.js';
 import { reportEmail } from '../lib/reportEmail.js';
+import { classOfKind } from '../lib/oraEvents.js';   // Batch 78
 import { listCapacityTablespaces } from './capacity.js';
 import { annotateMaintenance, listWindows, wasPlanned } from './maintenance.js';
 import { notifyConfig, reportLinkBase, saveSettingValue, sendReport } from './notifyOut.js';
@@ -39,7 +40,7 @@ export async function gatherFacts(days, now = new Date(), plannedDays = 1) {
     const servers = (await regRepo.fleetServers(conn)).map((x) => ({ id: x.id, hostname: x.hostname, env: x.env, status: x.agent }));
     let alerts = await rptRepo.alertsInPeriod(conn, days);
     const wf = await opt('alert workflow (migration 050)', () => rptRepo.workflowInPeriod(conn, days), new Map());
-    alerts = alerts.map((a) => ({ ...a, alert_class: (wf.get(a.id) || {}).alert_class || (a.kind === 'outage_review' ? 'B' : 'A'), ack_by: (wf.get(a.id) || {}).ack_by || null }));
+    alerts = alerts.map((a) => ({ ...a, alert_class: (wf.get(a.id) || {}).alert_class || classOfKind(a.kind), ack_by: (wf.get(a.id) || {}).ack_by || null }));
     const accounts = await opt('accounts', () => regRepo.alertAccounts(conn, 14), []);
     const rman = await opt('backups (current)', async () => (await curRepo.alertRmanStatus(conn)).map((r) => ({ db_id: Number(r.db_id), name: r.name, env: r.env, db_age_h: r.db_age_h == null ? null : Number(r.db_age_h), role: r.role })), []);
     const rmanJobs = await opt('backup jobs', () => rptRepo.rmanJobsInPeriod(conn, days / 2), []);

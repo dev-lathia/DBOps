@@ -44,11 +44,12 @@ export function validateAction(action, body, row) {
 }
 // When an unplanned "database down" alert closes, one class B record asks a person to review it (D3).
 // row = the resolved db_down row; now = when it resolved. Planned windows (Batch 75) skip this.
-export function outageReview(row, now = new Date()) {
+// Batch 78: hw = lib/oraEvents hintWords() of how it went down (from the alert log), when it belongs to this outage.
+export function outageReview(row, now = new Date(), hw = null) {
   if (!row || row.kind !== 'db_down' || row.entity_type !== 'DATABASE' || row.entity_id == null) return null;
   const from = row.first_seen ? new Date(row.first_seen) : null;
   const mins = from ? Math.max(1, Math.round((now - from) / 60000)) : null;
   const span = from ? (dm(from) === dm(now) ? `${dm(from)} ${hm(from)}–${hm(now)}` : `${dm(from)} ${hm(from)} – ${dm(now)} ${hm(now)}`) : 'just now';
   return { key: `outage_review:db:${row.entity_id}:${row.id}`, entity_type: 'DATABASE', entity_id: row.entity_id, source: row.source, host: row.host, env: row.env,
-    msg: `Unplanned outage ${span}${mins ? ` (${mins} min)` : ''} — please review: what caused it?` };
+    msg: `Unplanned outage ${span}${mins ? ` (${mins} min)` : ''} — ${hw ? hw.review : 'please review: what caused it?'}`, cause_hint: hw ? hw.cause : null };
 }

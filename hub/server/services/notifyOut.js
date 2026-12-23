@@ -11,6 +11,7 @@ import * as secRepo from '../db/repositories/sec.js';
 import { sendMail } from '../mailer.js';
 import { ENVIRONMENTS } from '../config/constants.js';
 import { isSnoozed } from '../lib/alertWorkflow.js';
+import { classOfKind } from '../lib/oraEvents.js';   // Batch 78: events (ora_error) are class B too
 import { CATEGORIES, chatFor, emailFor, sampleEvent, titleOf, webhookFor } from '../lib/notifyMessage.js';
 import { RESOLVED_LOOKBACK_MIN, deliveriesFor, eventForRule, maskUrl, planDispatch, validateDest, validateGroup, validateRule, validateSettings } from '../lib/notifyPlan.js';
 import { annotateMaintenance } from './maintenance.js';
@@ -153,9 +154,9 @@ export async function notifyTick(now = new Date()) {
     const { open, resolved, state, hadState } = await withConn(async (conn) => {
       const rows = await alrRepo.listOpen(conn);
       let wf = new Map(); try { wf = await alrRepo.openWorkflow(conn); } catch (e) { if (!notMigrated(e)) throw e; }
-      const withWf = rows.map((r) => { const w = wf.get(r.id) || {}; return { ...r, alert_class: w.alert_class || (r.kind === 'outage_review' ? 'B' : 'A'), ack_by: w.ack_by || null,
+      const withWf = rows.map((r) => { const w = wf.get(r.id) || {}; return { ...r, alert_class: w.alert_class || classOfKind(r.kind), ack_by: w.ack_by || null,
         assigned_to: w.assigned_to || null, snoozed: isSnoozed(w, now) }; });
-      const res = (await alrRepo.listRecentlyResolved(conn, RESOLVED_LOOKBACK_MIN)).map((r) => ({ ...r, alert_class: r.kind === 'outage_review' ? 'B' : 'A' }));
+      const res = (await alrRepo.listRecentlyResolved(conn, RESOLVED_LOOKBACK_MIN)).map((r) => ({ ...r, alert_class: classOfKind(r.kind) }));
       const st = await ntoRepo.states(conn);
       return { open: await annotateMaintenance(withWf, now), resolved: res, state: st, hadState: st.size > 0 };
     });

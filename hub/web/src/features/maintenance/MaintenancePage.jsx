@@ -51,7 +51,7 @@ export function MaintenancePage({ c, servers, canManage }) {
         <div className="w-32 shrink-0"><p className="text-xs mono">{dayLabel(o.start)}</p><p className="text-[11px] mono" style={{ color: c.textTertiary }}>{hm(o.start)}–{hm(o.end)}</p></div>
         <div className="flex-1 min-w-0">
           <p className="text-sm">{names.label(o.w)}</p>
-          <p className="text-[11px]" style={{ color: c.textTertiary }}>{o.w.reason}{o.w.recur !== 'NONE' ? ' · repeats ' + (o.w.recur === 'DAILY' ? 'daily' : 'weekly on ' + (o.w.recur_days || '')) : ''}{o.w.source === 'AFTERWARDS' ? ' · marked planned afterwards' : o.w.source === 'NOW' ? ' · started on the spot' : ''}{o.w.created_by ? ' · by ' + o.w.created_by : ''}</p>
+          <p className="text-[11px]" style={{ color: c.textTertiary }}>{o.w.reason}{o.w.recur !== 'NONE' ? ' · repeats ' + (o.w.recur === 'DAILY' ? 'daily' : 'weekly on ' + (o.w.recur_days || '')) : ''}{o.w.source === 'AFTERWARDS' ? ' · marked planned afterwards' : o.w.source === 'NOW' ? ' · started on the spot' : o.w.source === 'COMMAND' ? ' · from the server (dbops_maint.py)' : ''}{o.w.created_by ? ' · by ' + o.w.created_by : ''}</p>
         </div>
         <span className="text-[10px] px-1.5 py-0.5 rounded shrink-0" style={tent ? { border: `1px dashed ${c.textTertiary}`, color: c.textSecondary } : { backgroundColor: hexToRgba(active ? c.warn : c.signal, 0.14), color: active ? c.warn : c.signal }}>
           {tent ? 'tentative' : active ? 'in progress' : o.w.ended_at ? 'ended' : 'planned'}</span>
@@ -144,12 +144,14 @@ export function MaintenanceBar({ c, scope, id, canManage }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl px-4 py-2.5 text-xs" style={active ? { backgroundColor: hexToRgba(c.warn, 0.1), border: `1px solid ${hexToRgba(c.warn, 0.4)}` } : { backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
       <Wrench size={14} style={{ color: active ? c.warn : c.textTertiary }} />
-      {active ? <span><b>Planned downtime until {hm(active.end)}</b> — {active.w.reason}. Alerts here are marked "in maintenance".</span>
+      {active ? <span><b>Planned downtime until {hm(active.end)}</b> — {active.w.reason}{active.w.source === 'COMMAND' ? ` (started from the server${active.w.created_by ? ' by ' + active.w.created_by.replace(/^cmd:/, '') : ''})` : ''}. Alerts here are marked "in maintenance".</span>
         : next ? <span style={{ color: c.textSecondary }}>Next {next.w.status === 'TENTATIVE' ? 'tentative ' : ''}planned downtime: {fmtDateTime(next.start)} – {hm(next.end)} · {next.w.reason}</span>
           : <span style={{ color: c.textTertiary }}>No planned downtime in the next 7 days.</span>}
       {canManage && <span className="ml-auto flex items-center gap-1.5">
         {active ? <button onClick={end} className="focusable px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>End now</button>
-          : open ? <>{[30, 60, 120, 240].map((m) => <button key={m} onClick={() => start(m)} className="focusable px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>{m >= 60 ? m / 60 + ' h' : m + ' min'}</button>)}<button onClick={() => setOpen(false)} className="focusable px-2 py-1" style={{ color: c.textTertiary }}>×</button></>
+          : open ? <>{[30, 60, 120, 240].map((m) => <button key={m} onClick={() => start(m)} className="focusable px-2 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>{m >= 60 ? m / 60 + ' h' : m + ' min'}</button>)}<button onClick={() => setOpen(false)} className="focusable px-2 py-1" style={{ color: c.textTertiary }}>×</button>
+            {/* Batch 78: the same from a patch script on the server (agent 1.30.0) */}
+            <span className="mono text-[10.5px] px-2 py-1 rounded-md" title="Run on the server as the agent's user (normally oracle); the agent folder is shown on the server's page" style={{ color: c.textTertiary, border: `1px dashed ${c.hairline}` }}>or in a script: &lt;agent&gt;/scripts/dbops_maint.py start {scope === 'SERVER' ? '--server' : '--db NAME'} --for 2h --reason "OS patch"</span></>
             : <button onClick={() => setOpen(true)} className="focusable px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}>Start maintenance now</button>}
       </span>}
     </div>

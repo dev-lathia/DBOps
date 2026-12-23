@@ -6,7 +6,10 @@ import { getPool } from '../db/pool.js';
 import * as mntRepo from '../db/repositories/mnt.js';
 import * as alrRepo from '../db/repositories/alr.js';
 import { envScoped } from './agentBus.js';
-import { activeFor, covers, occurrences, overrun, plannedSpan, validateWindow } from '../lib/maintenance.js';
+import { activeFor, covers, occurrences, overrun, plannedSpan, validateCommand, validateWindow } from '../lib/maintenance.js';
+import { authenticateAgent } from './agentBus.js';   // Batch 78: dbops_maint.py
+import * as evtRepo from '../db/repositories/evt.js';   // Batch 78
+import * as audit from '../audit.js';   // Batch 78
 
 const notMigrated = (e) => /ORA-00904|ORA-00942/.test(String(e && e.message));
 const err = (msg, status) => Object.assign(new Error(msg), { status });
@@ -139,3 +142,52 @@ export async function plannedThisWeek(user) {
   try { const r = await listWindows({ from: new Date(), to: new Date(Date.now() + 7 * 86400000) }, user); return r.windows; } catch (_) { return []; }
 }
 export { activeFor };
+
+// ---- Batch 78 (feature plan 1.3 way 3): scripts/dbops_maint.py on a server ----------------------------------------------------------
+// The server's own agent identity authenticates it (the agent's credential file, readable only by the agent's OS user); only that
+// server and its registered databases can be named. start = a window from now (SOURCE 'COMMAND', confirmed); stop = end the running
+// command / "start now" windows on that target; status = what covers it now. Audited (MAINTENANCE / maintenance_command) as cmd:<user@host>.
+const pad2 = (n) => String(n).padStart(2, '0');
+const whenText = (d, now = new Date()) => (d.toDateString() === now.toDateString() ? '' : pad2(d.getDate()) + '-' + pad2(d.getMonth() + 1) + ' ') + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+export async function commandWindow(body) {
+  const v = validateCommand(body); if (!v.ok) throw err(v.error, 400);
+  const conn = await authenticateAgent(body && body.credential, body && body.server_id);   // 401 / 400 (releases the connection itself)
+  const sid = Number(body.server_id); const by = ('cmd:' + v.by).slice(0, 100);
+  try {
+    const srv = await evtRepo.server(conn, sid);
+    let scope = null, label = (srv && srv.hostname) || 'server ' + sid;
+    if (v.scope === 'DATABASE') {
+      const hits = await evtRepo.serverDatabasesByName(conn, sid, v.db);
+      if (!hits.length) throw err(`${v.db} is not a database registered on this server (${label})`, 404);
+      if (hits.length > 1) throw err(`${v.db} matches ${hits.length} databases on this server — use the name registered in DBOps`, 409);
+      scope = { scope_type: 'DATABASE', scope_id: hits[0].id }; label = hits[0].name;
+    } else if (v.scope === 'SERVER') scope = { scope_type: 'SERVER', scope_id: sid };
+    audit.annotate({ actor: by, label: (v.action + ' ' + label).slice(0, 200) });
+    if (v.action === 'start') {
+      const now = new Date();
+      const w = { ...scope, environment: null, reason: v.reason, starts_at: now, ends_at: new Date(now.getTime() + v.minutes * 60000), recur: 'NONE', status: 'CONFIRMED' };
+      const id = await mntRepo.insertWindow(conn, w, 'COMMAND', by);
+      await conn.commit(); invalidateMaintenance();
+      return { ok: true, server_id: sid, window_id: id, until: w.ends_at.toISOString(),
+        lines: [`OK planned downtime for ${label} until ${whenText(w.ends_at, now)} (window ${id}, "${v.reason}"): alerts are recorded but send no message, and an outage needs no review.`] };
+    }
+    if (v.action === 'stop') {
+      const running = await mntRepo.runningForScope(conn, scope.scope_type, scope.scope_id);
+      for (const w of running) await mntRepo.endWindow(conn, w.id, by);
+      await conn.commit(); invalidateMaintenance();
+      return { ok: true, server_id: sid, ended: running.map((w) => w.id),
+        lines: [running.length ? `OK ended ${running.length === 1 ? 'the planned downtime' : running.length + ' planned downtime windows'} for ${label} (window ${running.map((w) => w.id).join(', ')}).`
+          : `Nothing to end for ${label}: no running window started by this command or by "Start maintenance now" (planned windows end by themselves).`] };
+    }
+    // status: the target, or the server and each of its databases
+    const c = await load(); const now = new Date();
+    const one = (t, name) => { const m = activeFor(c.windows, targetOf(t, c.targets), now); return m ? `${name}: in planned downtime until ${whenText(m.end, now)} — ${m.reason} (window ${m.id})` : `${name}: not in planned downtime`; };
+    const lines = scope ? [one(scope.scope_type === 'DATABASE' ? { db_id: scope.scope_id } : { server_id: sid }, label)]
+      : [one({ server_id: sid }, label), ...Object.entries(c.targets.db).filter(([, x]) => x.server_id === sid).map(([id]) => one({ db_id: Number(id) }, 'database ' + id))];
+    return { ok: true, server_id: sid, lines };
+  } catch (e) {
+    try { await conn.rollback(); } catch (_) { /* ignore */ }
+    if (notMigrated(e)) throw err('the hub needs migration 051 (planned downtime) first', 409);
+    throw e;
+  } finally { conn.release(); }
+}

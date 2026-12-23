@@ -4,7 +4,7 @@ import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, Modal, StatusDot } from '../.
 import { SectionCard } from '../../../design/components/card';
 import { hexToRgba } from '../../../design/tokens';
 import { ArrowDown, RefreshCw, Search, X } from 'lucide-react';
-import { fmtB, fmtNum } from '../../../lib/format';
+import { ago, fmtB, fmtNum, fmtSince } from '../../../lib/format';   // ago, fmtSince: Batch 78
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../../lib/api';
 import { DataTable } from '../../../design/components/DataTable';
@@ -212,6 +212,37 @@ export function AlertLive({ c, read, rules, dbRole }) {
     </div>
   );
 }
+// ---- Batch 78: does DBOps watch this log (agent 1.30.0 turns new errors into alerts after the ignore list), how the instance last
+//      went down, block corruption. One quiet line above the views; nothing when the hub has no data yet (older agent / before 053).
+const STOP_WORDS = { clean: 'clean shutdown', abort: 'SHUTDOWN ABORT', crash: 'crash', reboot: 'server restarted without a shutdown', unknown: 'not recorded in the log' };
+export function watchSource(rf, copy) {
+  const r = String(rf || '');
+  if (r.startsWith('own:')) return { tone: 'ok', text: `its own ignore list (${r.slice(4)}${copy && copy.count != null ? ', ' + copy.count + ' rules' : ''})` };
+  if (r.startsWith('hub:')) return { tone: 'ok', text: `the ignore list of ${r.slice(4)}` };
+  return { tone: 'warn', text: 'no ignore list (every error is reported)' };
+}
+export function stopLine(s) {
+  if (!s) return null;
+  const how = s.kind === 'clean' && s.mode ? `SHUTDOWN ${String(s.mode).toUpperCase()}` : STOP_WORDS[s.kind] || s.kind;
+  return `${how}${s.at ? ' · ' + fmtSince(s.at) : ''}${s.started ? ' · up again ' + fmtSince(s.started) : ' · not started since'}`;
+}
+export function AlertWatchStrip({ c, dbId }) {
+  const [w, setW] = useState(null);
+  useEffect(() => { let live = true; api('/api/databases/' + dbId + '/alert-watch').then((d) => live && setW(d)).catch(() => live && setW(null)); return () => { live = false; }; }, [dbId]);
+  if (!w || w.ready === false || (w.watching == null && !w.stop && !w.corruption)) return null;
+  const src = watchSource(w.rules_from, w.ignore_copy);
+  const cor = w.corruption; const bad = cor && cor.blocks > 0;
+  const item = (label, value, tone) => (<span className="inline-flex items-center gap-1.5"><span style={{ color: c.textTertiary }}>{label}</span><span style={{ color: tone === 'crit' ? c.crit : tone === 'warn' ? c.warn : c.textPrimary }}>{value}</span></span>);
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 text-xs px-4 py-2.5 rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
+      <span className="inline-flex items-center gap-2 font-medium"><StatusDot c={c} status={w.watching ? 'ok' : w.error ? 'warn' : null} />{w.watching ? 'DBOps watches this log' : 'Not watched by DBOps'}</span>
+      {w.watching && item('New errors become alerts, after', src.text, src.tone === 'warn' ? 'warn' : null)}
+      {!w.watching && w.error && item('Why', w.error, 'warn')}
+      {w.stop && item('Last stop', stopLine(w.stop), w.stop.kind === 'crash' ? 'crit' : w.stop.kind === 'clean' ? null : 'warn')}
+      {cor && item('Block corruption', bad ? `${cor.blocks} corrupt block${cor.blocks === 1 ? '' : 's'} in ${cor.files} file${cor.files === 1 ? '' : 's'}` : 'none', bad ? 'crit' : null)}
+      {w.at && <span className="ml-auto" style={{ color: c.textTertiary }}>reported {ago(w.at)}</span>}
+    </div>);
+}
 export function AlertLogTab({ c, dbId, dbName, canRun }) {
   const [mode, setMode] = useState('history'); const [days, setDays] = useState(14); const [scope, setScope] = useState('this');
   const [st, setSt] = useState({ loading: true, data: null, error: null });
@@ -228,6 +259,7 @@ export function AlertLogTab({ c, dbId, dbName, canRun }) {
   const seg = (id, label) => (<button key={id} onClick={() => setMode(id)} className="focusable text-sm px-5 py-1.5 rounded-md" style={{ backgroundColor: mode === id ? c.raised : 'transparent', color: mode === id ? c.textPrimary : c.textSecondary }}>{label}</button>);
   return (
     <div className="flex flex-col gap-4">
+      <AlertWatchStrip c={c} dbId={dbId} />
       <div className="flex gap-1 rounded-lg p-1 w-fit" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>{seg('history', 'Historical')}{seg('live', 'Live')}</div>
       {mode === 'history'
         ? <AlertHistory c={c} st={st} days={days} setDays={setDays} scope={scope} setScope={setScope} dbName={dbName} onReload={() => load(true)} read={read} canRun={canRun} dbId={dbId} />
