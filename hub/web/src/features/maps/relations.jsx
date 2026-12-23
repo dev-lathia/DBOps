@@ -1,13 +1,14 @@
 // features/maps/relations.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Relation / object / tablespace maps and the map buttons.
 import { ChevronRight, RefreshCw, Share2 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { EmptyState, LiveErr, Modal, WarnNote } from '../../design/components/core';
 import { SectionCard } from '../../design/components/card';
 import { MindMap } from '../../design/components/MindMap';
 import { fmtB, fmtNum } from '../../lib/format';
 import { UnavailableCard } from '../database/states';
+import { growTree } from './growTree';
 
 // ===========================================================================
 // Batch 27 Part B — the relation Map: ONE graph for every entity (object / tablespace / database / PDB), opened by a Map button.
@@ -72,9 +73,25 @@ export function RelationMapModal({ c, dbId, start, pdbs, onClose }) {
     catch (e) { if (tok.current === my) setSt((s) => ({ loading: false, data: null, error: e.message })); }
   }, [dbId]);
   useEffect(() => { load(cur, false); }, [cur, load]);
-  const drill = (n) => { if (n && n.drill) setTrail((t) => [...t, Object.assign({}, n.drill, { pdbId: n.drill.pdbId != null ? n.drill.pdbId : cur.pdbId })]); };
+  const focusOf = (n) => Object.assign({}, n.drill, { pdbId: n.drill.pdbId != null ? n.drill.pdbId : cur.pdbId });
+  // ⋯ on a node: restart the map from it (the trail above goes back)
+  const recentre = (n) => { if (n && n.drill) setTrail((t) => [...t, focusOf(n)]); };
+  // ↗ on a node: open its relations right here, to its right (Batch 63)
+  const [grown, setGrown] = useState(() => new Map());
+  useEffect(() => { setGrown(new Map()); }, [cur]);
+  const grow = useCallback(async (n) => {
+    if (!n || !n.drill || grown.has(n.id)) return;
+    const f = focusOf(n); const k = relKey(f);
+    setGrown((g) => new Map(g).set(n.id, { state: 'loading' }));
+    try {
+      const data = cache.current[k] || (await api('/api/cur/live/relations?' + relQuery(dbId, f))).relations;
+      cache.current[k] = data;
+      setGrown((g) => new Map(g).set(n.id, data && data.available === false ? { state: 'error', msg: data.message || 'not available' } : { state: 'ok', data }));
+    } catch (e) { setGrown((g) => new Map(g).set(n.id, { state: 'error', msg: e.message })); }
+  }, [grown, dbId, cur]);   // eslint-disable-line react-hooks/exhaustive-deps
   const d = st.data;
-  const tree = d && d.found !== false && d.nodes ? relTree(d, pdbs) : null;
+  const base = d && d.found !== false && d.nodes ? relTree(d, pdbs) : null;
+  const tree = useMemo(() => (base ? growTree(base, grown, (data) => (data && data.found !== false && data.nodes ? relTree(data, pdbs) : null)) : null), [d, grown, pdbs]);   // eslint-disable-line react-hooks/exhaustive-deps
   const unavailable = d && d.available === false;
   return (
     <Modal open onClose={onClose} title="Relations" c={c} width={1040}>
@@ -90,8 +107,8 @@ export function RelationMapModal({ c, dbId, start, pdbs, onClose }) {
         {d && d.found === false && <SectionCard c={c}><EmptyState c={c} title="Nothing found" subtitle={d.message} /></SectionCard>}
         {tree && (<>
           {tree.children.length === 0 ? <SectionCard c={c}><EmptyState c={c} title="No relations found" subtitle="This entity has no dependents, grants, indexes or other neighbours in this database." /></SectionCard>
-            : <MindMap key={relKey(cur) + '|' + (d.nodes || []).length} root={tree} c={c} zoomable defaultExpanded={[tree.id, ...tree.children.map((k) => k.id)]} onNodeClick={drill} />}
-          <p className="text-[11px]" style={{ color: c.textTertiary }}>Read-only · immediate neighbours only · click a node marked ↗ to re-centre the map on it, or use the trail above to go back.
+            : <MindMap key={relKey(cur) + '|' + (d.nodes || []).length} root={tree} c={c} zoomable defaultExpanded={[tree.id, ...tree.children.map((k) => k.id)]} onNodeClick={grow} onNodeAct={recentre} />}
+          <p className="text-[11px]" style={{ color: c.textTertiary }}>Read-only · click a node marked ↗ to open its relations right here, or its ⋯ to restart the map from it (the trail above goes back) · your first click on a branch folds the others; Expand all brings them back.
             {d.hidden_sys_refs ? ` ${d.hidden_sys_refs} reference(s) to SYS objects are hidden.` : ''}{d.truncated && d.truncated.nodes ? ' Node cap reached — the map is incomplete.' : ''}</p>
           <WarnNote c={c} list={d.warnings} />
         </>)}
