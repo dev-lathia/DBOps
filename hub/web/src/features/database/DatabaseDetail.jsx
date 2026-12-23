@@ -6,7 +6,7 @@ import { actionSummary, api, runAction } from '../../lib/api';
 import { hexToRgba, prefersReducedMotion } from '../../design/tokens';
 import { AlertTriangle, Clock, Database } from 'lucide-react';
 import { fmtNum, fmtSince, timeOnly } from '../../lib/format';
-import { ConfirmDialog, EnvChip, RefreshBadge, ToneChip } from '../../design/components/core';
+import { ConfirmDialog, DataAgeBadge, EnvChip, RefreshBadge, ToneChip } from '../../design/components/core';
 import { dbHealth, isDownState } from '../../lib/health';
 import { ExportCtx } from '../../design/components/card';
 import { selStyle } from '../../design/components/DataTable';
@@ -275,6 +275,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
         <div className="pb-3 shrink-0 flex items-center gap-2">
           {isAtp && tabs.some((t) => t.disabled) && <button onClick={() => recheckAtp(true)} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, border: `1px solid ${c.hairline}` }} title="Some tabs are greyed out because their read is not available on this ATP database. Check again (for example after a grant).">Re-check tabs</button>}
           <RefreshBadge c={c} meta={d.meta(selTab)} />
+          {(() => { const m = d.meta(selTab); return m && m.at && !m.refreshing && !m.error ? <DataAgeBadge c={c} live at={m.at} /> : null; })()}
         </div>
       </div>)}
 

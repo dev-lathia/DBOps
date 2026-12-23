@@ -1,5 +1,6 @@
 // features/shell/navigation.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Breadcrumbs, search, command palette, notifications, live chip, theme toggle, fleet strip.
+import { GOTO_HINT } from '../../lib/shortcuts';   // Batch 70
 import { AlertTriangle, Bell, BellRing, CheckCircle2, ChevronRight, Circle, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, StatusDot } from '../../design/components/core';
@@ -187,7 +188,7 @@ export function paletteItems({ servers, fleet, perms, actions }) {
   const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell],
     ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
     ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
-  for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hay: label });
+  for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hint: GOTO_HINT[id], hay: label });   // hint: Batch 70
   for (const s of servers || []) {
     const env = String(s.environment || '').toUpperCase();
     out.push({ group: 'Servers', id: 'srv-' + s.id, label: s.hostname, sub: (ENV_META[env] || {}).label || env || '', env, icon: s.connectionMethod === 'hub_direct' ? Cloud : Server, mono: true, hay: s.hostname + ' ' + env + ' ' + ((ENV_META[env] || {}).label || '') });

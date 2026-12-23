@@ -120,6 +120,21 @@ export function RefreshBadge({ c, meta }) {
   const txt = meta.error ? `Couldn't refresh — showing data from ${ago || 'earlier'}` : meta.stale ? `Showing data from ${ago || 'earlier'} · refreshing…` : 'Refreshing…';
   return (<div role="status" className="flex items-center gap-2 text-[11px]" style={{ color: meta.error ? c.warn : c.textTertiary }}><StatusDot status={meta.error ? 'warn' : 'unknown'} c={c} size={6} />{txt}</div>);
 }
+// Batch 70 (E1 rule): every view says whether its numbers are LIVE (read from the server on request) or STORED (collected,
+// read from the DBOps database) and from when. live=true -> "Live · 10:42:05"; live=false -> "as of 10:41".
+export function DataAgeBadge({ c, live, at, title }) {
+  if (!at) return null;
+  const d = new Date(at); if (isNaN(d)) return null;
+  const p = (n) => String(n).padStart(2, '0');
+  const t = live ? p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) : p(d.getHours()) + ':' + p(d.getMinutes());
+  const tip = title || (live ? 'Live: read from the server just now, on request' : 'Stored: collected data, read from the DBOps database');
+  return (
+    <span title={tip} className="inline-flex items-center gap-1.5 text-[11px] mono whitespace-nowrap" style={{ color: live ? c.signal : c.textTertiary }}>
+      {live && <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: c.signal, boxShadow: `0 0 6px ${hexToRgba(c.signal, 0.8)}` }} />}
+      {live ? 'Live · ' + t : 'as of ' + t}
+    </span>
+  );
+}
 export function LiveErr({ c, msg }) {
   const f = friendlyDbError(msg);
   if (f) return (<div className="p-12 text-center"><p className="text-sm font-medium" style={{ color: c.crit }}>{f.title}</p><p className="text-xs mt-1.5 max-w-xl mx-auto" style={{ color: c.textSecondary }}>{f.hint}</p><details className="mt-3 text-[11px]" style={{ color: c.textTertiary }}><summary className="cursor-pointer">technical detail</summary><p className="mono mt-1" style={{ wordBreak: 'break-word' }}>{msg}</p></details></div>);

@@ -41,6 +41,8 @@ import { AdminCollectorsPage } from './features/admin/AdminCollectorsPage';
 import { AdminCredentialsPage } from './features/admin/AdminCredentialsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { AboutPage, WhatsNewBanner } from './features/about/AboutPage';   // Batch 67
+import { ShortcutSheet } from './features/shell/ShortcutSheet';   // Batch 70
+import { createSequence } from './lib/shortcuts';                  // Batch 70
 import { Overview } from './features/overview/Overview';
 import { AlertsPage } from './features/alerts/AlertsPage';
 import { ServersListPage } from './features/servers/ServersListPage';
@@ -234,14 +236,22 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const notif = useNotifications(toastApi);
   const [search, setSearch] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);          // Batch 70: the "?" sheet
+  const keySeq = useRef(createSequence());                  // Batch 70: "G then …"
+  const keyAct = useRef({});                                // Batch 70: latest navigate / refresh for the key handler
   // keyboard (design doc §8.2): Ctrl/⌘K palette · "/" sidebar filter · "[" fold the sidebar — ignored while typing
   useEffect(() => {
     function onKey(e) {
       if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k') { e.preventDefault(); setPaletteOpen((v) => !v); return; }
       const t = e.target; const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '/') { e.preventDefault(); setSidebarOpen(true); setTimeout(() => { const el = document.getElementById('sidebar-filter'); if (el) el.focus(); }, 60); }
-      else if (e.key === '[') { e.preventDefault(); setSidebarOpen((v) => !v); }
+      if (e.key === '/') { e.preventDefault(); setSidebarOpen(true); setTimeout(() => { const el = document.getElementById('sidebar-filter'); if (el) el.focus(); }, 60); return; }
+      if (e.key === '[') { e.preventDefault(); setSidebarOpen((v) => !v); return; }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;   // a pop-up is open: its own keys win
+      const r = keySeq.current(e.key);                                            // Batch 70 (E14)
+      if (r.type === 'goto') { e.preventDefault(); keyAct.current.go && keyAct.current.go(r.id); }
+      else if (r.type === 'help') { e.preventDefault(); setKeysOpen(true); }
+      else if (r.type === 'refresh') { e.preventDefault(); keyAct.current.refresh && keyAct.current.refresh(); }
     }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -280,6 +290,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const selectedDb = servers.flatMap((s) => (s.databases || []).map((d) => ({ ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment }))).find((d) => `db-${d.id}` === selectedId);
   const selectedPdb = (() => { if (!selectedId.startsWith('pdb-')) return null; for (const s of servers) for (const d of s.databases || []) for (const p of d.pdbs || []) if (`pdb-${p.id}` === selectedId) return { ...p, hostname: s.hostname, parentDb: d.name, parentDbId: d.id, version: d.version, role: d.role, cdbMode: 'PDB', environment: d.environment || s.environment }; return null; })();
 
+  keyAct.current = { go: (id) => navigateTo(id), refresh: () => { reload(); setTick((n) => n + 1); doRefresh(); } };   // Batch 70: read by the key handler
   let content;
   if (regLoading && servers.length === 0) content = <div className="p-20 text-center text-sm" style={{ color: c.textTertiary }}>Loading registry…</div>;
   else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /></div>);
@@ -368,9 +379,11 @@ export default function OpsConsoleV3({ user, onLogout }) {
           { id: 'theme', label: mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: mode === 'dark' ? Sun : Moon, run: () => setTheme(mode === 'dark' ? 'light' : 'dark'), keywords: 'theme dark light appearance' },
           { id: 'system', label: 'Follow the system theme', icon: Settings, run: () => setTheme('system'), keywords: 'theme auto os' },
           { id: 'side', label: sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar', icon: sidebarOpen ? ChevronLeft : ChevronRight, run: () => setSidebarOpen((v) => !v), hint: '[', keywords: 'sidebar panel fold' },
-          { id: 'refresh', label: 'Refresh now', icon: RefreshCw, run: () => { reload(); setTick((n) => n + 1); doRefresh(); }, keywords: 'reload' },
+          { id: 'refresh', label: 'Refresh now', icon: RefreshCw, run: () => { reload(); setTick((n) => n + 1); doRefresh(); }, hint: 'R', keywords: 'reload' },
+          { id: 'keys', label: 'Keyboard shortcuts', icon: Settings, run: () => setKeysOpen(true), hint: '?', keywords: 'keys shortcuts help hotkeys' },
           { id: 'logout', label: 'Sign out', icon: LogOut, run: onLogout, keywords: 'logout exit' },
         ]} />
+      <ShortcutSheet c={c} open={keysOpen} onClose={() => setKeysOpen(false)} />
       <DrPipWatch c={c} dbId={pipDb} dbLabel={pipLabel} active={pipDb != null} onClose={() => setPip(null)} onOpenTab={() => pipDb != null && navigateTo('db-' + pipDb, 'dataguard')} />
     </div>
     </PipCtx.Provider>

@@ -1,5 +1,5 @@
 // features/overview/Overview.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
-import { Bar1, CountUp, EmptyState, EnvChip, KpiCard, LiveErr, LiveSpinner, SegBar, SevChip, SplitBar, StatusDot, ToneChip } from '../../design/components/core';
+import { Bar1, CountUp, EmptyState, EnvChip, KpiCard, LiveErr, LiveSpinner, SegBar, SevChip, SplitBar, StatusDot, ToneChip, DataAgeBadge } from '../../design/components/core';
 import { dbLabel, fmtNum, fmtSince } from '../../lib/format';
 import { dbHealth, isDownState, serverHealth } from '../../lib/health';
 import { useState } from 'react';
@@ -59,6 +59,7 @@ export function Overview({ c, fleet, onNavigate }) {
   const heroText = crit ? `${crit} critical${warn ? ` · ${warn} warning${warn === 1 ? '' : 's'}` : ''} need attention` : warn ? `${warn} warning${warn === 1 ? '' : 's'} to look at` : 'All systems normal';
   return (
     <div className="flex flex-col gap-5">
+      {o.generated_at && <div className="-mb-3 flex justify-end"><DataAgeBadge c={c} live={false} at={o.generated_at} /></div>}
       <div className="flex items-center gap-4 rounded-xl px-5 py-4 fade-up" style={{ backgroundColor: heroTone === 'ok' ? c.surface : hexToRgba(heroCol, 0.06), border: `1px solid ${heroTone === 'ok' ? c.hairline : hexToRgba(heroCol, 0.35)}`, boxShadow: c.shadow }}>
         <span className="h-10 w-10 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: hexToRgba(heroCol, 0.14), color: heroCol }}><HeroIcon size={20} /></span>
         <div className="min-w-0 flex-1">

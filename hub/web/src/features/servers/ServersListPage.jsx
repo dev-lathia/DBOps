@@ -1,5 +1,5 @@
 // features/servers/ServersListPage.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
-import { Bar1, StatusDot } from '../../design/components/core';
+import { Bar1, DataAgeBadge, StatusDot } from '../../design/components/core';
 import { SectionCard } from '../../design/components/card';
 import { DataTable } from '../../design/components/DataTable';
 
@@ -9,7 +9,7 @@ export function ServersListPage({ c, servers, fleet, onNavigate }) {
   const rows = servers.map((s) => { const x = live[s.id]; const d = diskOf(x); return { ...s, _st: x ? (x.agent === 'OFFLINE' ? 'offline' : x.status) : 'unknown', _cpu: x ? x.cpu : null, _mem: x ? x.mem : null, _disk: d != null && d >= 0 ? d : null, _dbs: (s.databases || []).map((d2) => d2.name).join(', ') }; });
   const meter = (v) => (v == null ? <span style={{ color: c.textTertiary }}>—</span> : <div className="flex items-center gap-2"><span className="mono text-xs w-9">{v}%</span><Bar1 pct={v} c={c} /></div>);
   return (
-    <SectionCard c={c} title={`All servers (${servers.length})`}>
+    <SectionCard c={c} title={`All servers (${servers.length})`} action={fleet && fleet.data && fleet.data.generated_at ? <DataAgeBadge c={c} live={false} at={fleet.data.generated_at} /> : null}>
       <DataTable c={c} rows={rows} rowKey={(s) => s.id} cols={[
         { key: '_st', label: 'State' }, { key: 'hostname', label: 'Hostname' }, { key: 'ip', label: 'IP' }, { key: 'os', label: 'OS' }, { key: 'environment', label: 'Env' },
         { key: '_oci', label: 'OCI', get: (s) => (s.isOci ? 'yes' : 'no') }, { key: '_cpu', label: 'CPU', type: 'num' }, { key: '_mem', label: 'Mem', type: 'num' },
