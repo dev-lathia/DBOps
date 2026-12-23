@@ -24,6 +24,7 @@ import { Bar1, Chip, Collapse, ConfirmDialog, CountUp, EmptyState, EnvChip, Fiel
 import { ExportCtx, SectionCard, SqlCell } from './design/components/card';
 import { Donut, HeatStrip } from './design/components/charts';
 import { MindMap } from './design/components/MindMap';
+import { ErrorBoundary } from './design/components/ErrorBoundary';   // Batch 45 (D1c)
 // ---- code reform D1b (Batch 44): hooks in hooks/, pages and tabs in features/; this file is now the app shell ----
 import { useSystemDark } from './hooks/useSystemDark';
 import { useRegistry } from './hooks/useRegistry';
@@ -349,7 +350,10 @@ export default function OpsConsoleV3({ user, onLogout }) {
         <FleetStrip c={c} fleet={fleet} onNavigate={navigateTo} />
         <Modal open={!!setupFor} onClose={() => setSetupFor(null)} title="Server connected — confirm its details" c={c} width={680}><div className="p-5">{setupFor && <PostConnectForm c={c} serverId={setupFor.id} onDone={async () => { setSetupFor(null); await reload(); }} />}</div></Modal>
         <ExportCtx.Provider value={{ lines: [['Page', path.map((x) => x.label).join(' › ')], ...(selectedServer ? [['Server', selectedServer.hostname], ['Environment', selectedServer.environment || '—']] : [])] }}>
-        <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">{content}</div></div>
+        <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">
+          {/* Batch 45 (D1c): a page that throws shows a contained error card; sidebar, header and navigation keep working */}
+          <ErrorBoundary c={c} scope="page" label={pageTitle} resetKey={selectedId} onHome={selectedId === 'overview' ? null : () => navigateTo('overview')}>{content}</ErrorBoundary>
+        </div></div>
         </ExportCtx.Provider>
       </main>
       <ToastHost c={c} toasts={toasts} dismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />

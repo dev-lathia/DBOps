@@ -28,6 +28,7 @@ import { InstanceTab } from './tabs/InstanceTab';
 import { ParametersTab } from './tabs/ParametersTab';
 import { AlertLogTab } from './tabs/AlertLogTab';
 import { DowntimeTab } from './tabs/DowntimeTab';
+import { ErrorBoundary } from '../../design/components/ErrorBoundary';   // Batch 45 (D1c)
 import { RedoTab } from './tabs/RedoTab';
 import { ArchivelogTab } from './tabs/ArchivelogTab';
 import { DataGuardTabLive } from './tabs/DataGuardTab';
@@ -264,9 +265,11 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       </div>)}
 
 
+      {/* Batch 45 (D1c): a tab that throws shows a contained error card; the hero and the tab strip stay usable */}
+      <ErrorBoundary c={c} scope="tab" label={(tabs.find((t) => t.id === selTab) || {}).label || activeTab} resetKey={activeTab + ':' + dbId}>
       {activeTab === 'pdbs' && !dbDown && <PdbsTab c={c} pdbs={pdbCur} loading={live.pdbCur.loading} cdbSizeGb={info ? info.db_size_gb : null} onOpenPdb={(id) => onNavigate && onNavigate(`pdb-${id}`)} onMap={mapOk ? ((p) => setMapFocus({ mode: 'database', pdbId: p.registered_id, label: p.name })) : null} />}
 
-      {mapFocus && <RelationMapModal c={c} dbId={dbId} start={mapFocus} pdbs={(db && db.pdbs) || []} onClose={() => setMapFocus(null)} />}
+      {mapFocus && <ErrorBoundary c={c} scope="map" label={mapFocus.label} resetKey={JSON.stringify(mapFocus)} onClose={() => setMapFocus(null)}><RelationMapModal c={c} dbId={dbId} start={mapFocus} pdbs={(db && db.pdbs) || []} onClose={() => setMapFocus(null)} /></ErrorBoundary>}
       {activeTab === 'status' && mountedStandby && <StandbyMountedCard c={c} info={info} />}
       {activeTab === '__unavailable' && <UnavailableCard c={c} u={unavail} tabLabel={(tabs.find((t) => t.id === selTab) || {}).label} onRetry={() => live.reload()} />}
       {activeTab === 'health' && !dbDown && !pdbClosed && !mountedStandby && (
@@ -302,6 +305,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {activeTab === 'alertlog' && !isPdb && !isAtp && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
       {activeTab === 'downtime' && !isAtp && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
+      </ErrorBoundary>
     </div>
     </ExportCtx.Provider>
   );

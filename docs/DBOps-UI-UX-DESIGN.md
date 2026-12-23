@@ -37,6 +37,15 @@ The eye can't tell structure from status. Quiet Signal keeps the *ideas* from th
 
 ## 3. Colour
 
+> **Error state (since Batch 45):** a page, tab or map that fails to render shows `ErrorBoundary`'s card, with these parts:
+> - a rose border and a warning icon;
+> - "This page could not be shown: <name>" and one plain sentence ("the rest of DBOps keeps working; nothing was changed on any database");
+> - the error message in mono;
+> - the buttons Try again (lime, primary) · Go to Overview / Close · Copy details;
+> - "Show technical details" (stack).
+>
+> Never a blank screen.
+
 ### 3.1 Theme tokens (the `palettes` object, `c.*`)
 > **Where (since Batch 43):** `web/src/design/tokens.js` (palettes, environment hues, `hexToRgba`, `seqFill`, `CAT_HUES`, `riskTone`, `healthTint`), `design/globalStyle.js` (app-wide CSS), and the kit in `design/components/` (`core.jsx`, `card.jsx`, `toast.jsx`, `charts.jsx`, `MindMap.jsx`). Helpers: `web/src/lib/`.
 
