@@ -122,6 +122,21 @@ export function parentIds(idx) {
   return [...idx].filter(([, e]) => e.childIds.length).map(([id]) => id);
 }
 
+// Batch 64 (F-7): the kind of a node, from its Oracle object type, for the icon on its card (null = no icon: maps without types).
+const KINDS = [
+  [/^TABLE( PARTITION| SUBPARTITION)?$/, 'table'], [/^(INDEX|LOB ?INDEX)/, 'index'], [/^(MATERIALIZED )?VIEW$/, 'view'], [/^SEQUENCE$/, 'sequence'],
+  [/^CONSTRAINT$/, 'constraint'], [/^TRIGGER$/, 'trigger'], [/^(PACKAGE|PACKAGE BODY|PROCEDURE|FUNCTION|TYPE|TYPE BODY|JAVA .*|LIBRARY)$/, 'code'],
+  [/^SYNONYM$/, 'synonym'], [/^SCHEMA$/, 'schema'], [/^USER$/, 'user'], [/^ROLE$/, 'role'], [/^TABLESPACE$/, 'tablespace'], [/^DATAFILE$/, 'datafile'],
+  [/^(PDB|DATABASE)$/, 'database'], [/^PARTITIONS$/, 'partitions'], [/^PROFILE$/, 'profile'], [/^LISTENER$/, 'listener'], [/^PEER$/, 'peer'],
+  [/^LOBSEGMENT$/, 'table'],
+];
+export function nodeKind(type) {
+  const t = String(type || '').trim().toUpperCase();
+  if (!t) return null;
+  for (const [re, k] of KINDS) if (re.test(t)) return k;
+  return 'object';
+}
+
 // The expanded set with every ancestor of `id` opened (search and keyboard reveal a node in a collapsed branch).
 export function reveal(idx, expanded, id) {
   const next = new Set(expanded);

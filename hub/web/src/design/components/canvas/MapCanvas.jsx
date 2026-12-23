@@ -8,12 +8,19 @@
 // and "reset layout". Read-only: the canvas never changes data, it only shows the tree it is given.
 import '@xyflow/react/dist/style.css';
 import { Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow } from '@xyflow/react';
-import { Crosshair, FoldHorizontal, Maximize2, RotateCcw, Search, UnfoldHorizontal, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Box, Braces, Copy, Crosshair, Database, Eye, File, Folder, FoldHorizontal, HardDrive, Hash, Layers, Link, ListOrdered, Lock, Maximize2, Radio, RotateCcw, Search,
+  Shield, Table2, UnfoldHorizontal, User, Users, X, Zap, ZoomIn, ZoomOut } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hexToRgba, prefersReducedMotion, statusColor } from '../../tokens';
-import { NODE_H, NODE_W, descendantsOf, findNodes, focusBranch, focusSet, indexTree, keyMove, layoutGraph, parentIds, reveal, visibleGraph } from './graph';
+import { NODE_H, NODE_W, descendantsOf, findNodes, focusBranch, nodeKind, focusSet, indexTree, keyMove, layoutGraph, parentIds, reveal, visibleGraph } from './graph';
 
 const ANIM_MS = 300;
+// Batch 64 (F-7): one icon per kind of object (graph.js nodeKind)
+const KIND_ICON = { table: Table2, index: ListOrdered, view: Eye, sequence: Hash, constraint: Lock, trigger: Zap, code: Braces, synonym: Link, schema: Folder,
+  user: User, role: Users, tablespace: HardDrive, datafile: File, database: Database, partitions: Layers, profile: Shield, listener: Radio, peer: Copy, object: Box };
+const KIND_LABEL = { table: 'Table', index: 'Index', view: 'View', sequence: 'Sequence', constraint: 'Constraint', trigger: 'Trigger', code: 'Code', synonym: 'Synonym',
+  schema: 'Schema', user: 'User', role: 'Role', tablespace: 'Tablespace', datafile: 'Data file', database: 'Database', partitions: 'Partitions', profile: 'Profile',
+  listener: 'Listener', peer: 'Data Guard peer', object: 'Object' };
 const short = (s, n) => (s && s.length > n ? s.slice(0, n - 1) + '…' : s);
 
 // ---- one node: a small card (label, sublabel, status edge) with its buttons
@@ -23,13 +30,16 @@ const CardNode = memo(function CardNode({ data }) {
   const edge = root ? c.signal : node.status ? statusColor(c, node.status) : c.hairline;
   const ring = selected ? `0 0 0 2px ${c.signal}` : match ? `0 0 0 2px ${c.warn}` : 'none';
   const click = (e) => { e.stopPropagation(); data.onSelect(node.id); if (hasKids) onToggle(node.id); else if (node.drill && onDrill) onDrill(node); };
-  const title = node.label + (node.sublabel ? ' — ' + node.sublabel : '');
+  const kind = nodeKind(node.type);
+  const Icon = kind ? KIND_ICON[kind] : null;
+  const title = (kind ? KIND_LABEL[kind] + ': ' : '') + node.label + (node.sublabel ? ' — ' + node.sublabel : '');
   return (
     <div onClick={click} title={title} role="button" aria-label={title + (hasKids ? (isOpen ? ' (open)' : ' (closed)') : '')}
       style={{ width: NODE_W, height: NODE_H, borderRadius: 8, border: `1.3px solid ${edge}`, boxShadow: ring, opacity: dim ? 0.22 : 1,
         backgroundColor: root ? hexToRgba(c.signal, 0.16) : c.surface, color: c.textPrimary, display: 'flex', alignItems: 'center', gap: 6, padding: '0 8px 0 10px',
         cursor: hasKids || (node.drill && onDrill) ? 'pointer' : 'default', transition: 'opacity 200ms ease' }}>
       <Handle type="target" position={Position.Left} isConnectable={false} style={{ opacity: 0, pointerEvents: 'none' }} />
+      {Icon && <Icon size={13} aria-label={KIND_LABEL[kind]} style={{ color: root ? c.signal : node.status ? statusColor(c, node.status) : c.textTertiary, flexShrink: 0 }} />}
       <div style={{ flex: 1, minWidth: 0, lineHeight: 1.15 }}>
         <div style={{ fontSize: 11.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{short(node.label, 30)}</div>
         {node.sublabel && <div style={{ fontSize: 9.5, color: c.textTertiary, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.sublabel}</div>}

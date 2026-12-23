@@ -5,7 +5,11 @@ Batch 27 Part B. ONE shared read behind every "Map" button: the IMMEDIATE neighb
 graph {nodes, edges}. The UI re-calls it with a neighbour as the new focus to "drill" — that is the lazy expand; nothing is ever walked recursively here.
 
   object     : a table / view / package / ... — depends on, used by (DBA_DEPENDENCIES), granted to (DBA_TAB_PRIVS: users + roles), schema + tablespace
-               it lives in, indexes, partition count, FK parents / children (DBA_CONSTRAINTS).
+               it lives in, indexes (with their columns and kind), partition count, FK parents / children (DBA_CONSTRAINTS).
+               1.26.0 (Batch 64, roadmap F-7): + its primary key / unique / check constraints (DBA_CONSTRAINTS; the NOT NULL checks Oracle
+               names itself are left out) with their columns and state, the triggers ON it (DBA_TRIGGERS; listed once, here, not again under
+               "used by"), and the sequences behind its identity columns (DBA_TAB_IDENTITY_COLS, 12c+; on an older release that one query is
+               skipped silently).
   tablespace : its datafiles (DBA_DATA_FILES / DBA_TEMP_FILES), the schemas that own segments in it (top 15 by size) and its 10 largest segments.
   principal  : a user or role — default / temporary tablespace and profile, quotas, roles granted, what it owns (by type + its 10 largest tables),
                privilege counts and, for a role, who holds it (users + roles).
@@ -65,6 +69,32 @@ def oid(owner, name):
     return "OBJ:%s.%s" % (owner, name)
 
 
+CONS_KIND = {"P": "PRIMARY KEY", "U": "UNIQUE", "C": "CHECK"}
+
+
+def _at(r, i):
+    """Field i of a parsed row, or None (a row from an older script / a blank value)."""
+    return r[i] if len(r) > i and r[i] not in ("", None) else None
+
+
+def _drop_identity_gap(out, errs):
+    """1.26.0: DBA_TAB_IDENTITY_COLS does not exist before 12c. Its query is bracketed by @@MK1 / @@MK2; an ORA-00942 printed between
+    the two markers is that missing view (an older release), not a problem worth a warning — every other error is kept."""
+    a, b = out.find("@@MK1"), out.find("@@MK2")
+    if a < 0 or b < a or "ORA-00942" not in out[a:b]:
+        return errs
+    dropped = False
+    keep = []
+    for e in errs:
+        if not dropped and e.startswith("ORA-00942"):
+            seg = out[a:b]
+            if e[:60] in seg:
+                dropped = True
+                continue
+        keep.append(e)
+    return keep
+
+
 def do_object(env, sid, pdb, g):
     owner, name = ident_arg("--owner"), ident_arg("--object")
     o, n = owner, name
@@ -79,6 +109,11 @@ SELECT %(dsys)s FROM dba_dependencies WHERE owner = '%(O)s' AND name = '%(N)s' A
 SELECT %(pc)s FROM dba_tab_partitions WHERE table_owner = '%(O)s' AND table_name = '%(N)s';
 %(fp)s;
 %(fc)s;
+%(cn)s;
+%(tr)s;
+SELECT '@@MK1' FROM dual;
+SELECT %(sq)s FROM dba_tab_identity_cols WHERE owner = '%(O)s' AND table_name = '%(N)s';
+SELECT '@@MK2' FROM dual;
 """ % {
         "O": o, "N": n,
         "o": row("O", "object_type", "status", "TO_CHAR(last_ddl_time,'YYYY-MM-DD HH24:MI:SS')"),
@@ -90,17 +125,29 @@ SELECT %(pc)s FROM dba_tab_partitions WHERE table_owner = '%(O)s' AND table_name
              capped("SELECT DISTINCT owner, name, type FROM dba_dependencies WHERE referenced_owner = '%s' AND referenced_name = '%s' AND NOT (owner = '%s' AND name = '%s') ORDER BY 1, 2" % (o, n, o, n))),
         "gr": "SELECT %s FROM (%s)" % (row("G", "grantee", "privilege", "grantable", "kind"),
               capped("SELECT p.grantee, p.privilege, p.grantable, CASE WHEN r.role IS NOT NULL THEN 'ROLE' ELSE 'USER' END kind FROM dba_tab_privs p LEFT JOIN dba_roles r ON r.role = p.grantee WHERE p.owner = '%s' AND p.table_name = '%s' ORDER BY 1, 2" % (o, n), cap=2000)),
-        "ix": "SELECT %s FROM (%s)" % (row("I", "owner", "index_name", "status", "uniqueness"),
-              capped("SELECT owner, index_name, status, uniqueness FROM dba_indexes WHERE table_owner = '%s' AND table_name = '%s' ORDER BY 2" % (o, n))),
+        "ix": "SELECT %s FROM (%s)" % (row("I", "owner", "index_name", "status", "uniqueness", "index_type", "cols"),
+              capped("SELECT i.owner, i.index_name, i.status, i.uniqueness, i.index_type, (SELECT LISTAGG(ic.column_name, ', ') WITHIN GROUP (ORDER BY ic.column_position) "
+                     "FROM dba_ind_columns ic WHERE ic.index_owner = i.owner AND ic.index_name = i.index_name AND ic.column_position <= 8) cols "
+                     "FROM dba_indexes i WHERE i.table_owner = '%s' AND i.table_name = '%s' ORDER BY 2" % (o, n))),
         "pc": row("P", "COUNT(*)"),
         "fp": "SELECT %s FROM (%s)" % (row("FP", "powner", "ptable", "cname"),
               capped("SELECT DISTINCT p.owner powner, p.table_name ptable, c.constraint_name cname FROM dba_constraints c JOIN dba_constraints p ON p.owner = c.r_owner AND p.constraint_name = c.r_constraint_name WHERE c.constraint_type = 'R' AND c.owner = '%s' AND c.table_name = '%s'" % (o, n))),
         "fc": "SELECT %s FROM (%s)" % (row("FC", "cowner", "ctable", "cname"),
               capped("SELECT DISTINCT c.owner cowner, c.table_name ctable, c.constraint_name cname FROM dba_constraints c WHERE c.constraint_type = 'R' AND (c.r_owner, c.r_constraint_name) IN (SELECT owner, constraint_name FROM dba_constraints WHERE owner = '%s' AND table_name = '%s' AND constraint_type IN ('P','U'))" % (o, n))),
+        # 1.26.0 (F-7): constraints (P / U / named checks), triggers on it, identity sequences
+        "cn": "SELECT %s FROM (%s)" % (row("C", "constraint_name", "constraint_type", "status", "validated", "cols"),
+              capped("SELECT c.constraint_name, c.constraint_type, c.status, c.validated, (SELECT LISTAGG(cc.column_name, ', ') WITHIN GROUP (ORDER BY cc.position) "
+                     "FROM dba_cons_columns cc WHERE cc.owner = c.owner AND cc.constraint_name = c.constraint_name AND NVL(cc.position, 1) <= 8) cols "
+                     "FROM dba_constraints c WHERE c.owner = '%s' AND c.table_name = '%s' AND (c.constraint_type IN ('P','U') OR (c.constraint_type = 'C' AND c.generated = 'USER NAME')) "
+                     "ORDER BY DECODE(c.constraint_type, 'P', 1, 'U', 2, 3), 1" % (o, n))),
+        "tr": "SELECT %s FROM (%s)" % (row("TR", "owner", "trigger_name", "trigger_type", "triggering_event", "status"),
+              capped("SELECT owner, trigger_name, trigger_type, triggering_event, status FROM dba_triggers WHERE table_owner = '%s' AND table_name = '%s' ORDER BY 2" % (o, n))),
+        "sq": row("S", "column_name", "sequence_name"),
     }
     out = sql_run(env, sid, body, container=pdb, timeout=90)
     need_instance(out)
     rows, errs = parse(out)
+    errs = _drop_identity_gap(out, errs)
     info = (rows.get("O") or [None])[0]
     focus = oid(owner, name)
     if not info:
@@ -119,7 +166,9 @@ SELECT %(pc)s FROM dba_tab_partitions WHERE table_owner = '%(O)s' AND table_name
         g.node("PDB:" + pdb, "PDB", pdb); g.edge("SCHEMA:" + owner, "PDB:" + pdb, "part_of")
     # depends on / used by
     g.group("depends_on", has("D"), lambda r: (oid(r[0], r[1]) if g.node(oid(r[0], r[1]), (r[2] or "OBJECT").upper(), "%s.%s" % (r[0], r[1])) else None), lambda nid, r: g.edge(focus, nid, "depends_on"))
-    g.group("used_by", has("U"), lambda r: (oid(r[0], r[1]) if g.node(oid(r[0], r[1]), (r[2] or "OBJECT").upper(), "%s.%s" % (r[0], r[1])) else None), lambda nid, r: g.edge(nid, focus, "used_by"))
+    trig = {(r[0], r[1]) for r in has("TR")}     # 1.26.0: a trigger ON this object is listed once, under "trigger"
+    g.group("used_by", [r for r in has("U") if not ((r[2] or "").upper() == "TRIGGER" and (r[0], r[1]) in trig)],
+            lambda r: (oid(r[0], r[1]) if g.node(oid(r[0], r[1]), (r[2] or "OBJECT").upper(), "%s.%s" % (r[0], r[1])) else None), lambda nid, r: g.edge(nid, focus, "used_by"))
     sysn = num((has("Y") or [[0]])[0][0]) or 0
     # granted to: one node per grantee, privileges aggregated
     by_grantee = {}
@@ -133,7 +182,15 @@ SELECT %(pc)s FROM dba_tab_partitions WHERE table_owner = '%(O)s' AND table_name
         nid = "%s:%s" % (d["kind"], gname)
         if g.node(nid, d["kind"], gname, privileges=", ".join(sorted(d["privs"]))[:200]):
             g.edge(focus, nid, "granted_to")
-    g.group("index", has("I"), lambda r: ("OBJ:%s.%s" % (r[0], r[1]) if g.node("OBJ:%s.%s" % (r[0], r[1]), "INDEX", "%s.%s" % (r[0], r[1]), status=r[2], unique=r[3]) else None), lambda nid, r: g.edge(focus, nid, "index"))
+    g.group("index", has("I"), lambda r: ("OBJ:%s.%s" % (r[0], r[1]) if g.node("OBJ:%s.%s" % (r[0], r[1]), "INDEX", "%s.%s" % (r[0], r[1]), status=r[2], unique=r[3],
+                                                                             index_type=_at(r, 4), columns=_at(r, 5)) else None), lambda nid, r: g.edge(focus, nid, "index"))
+    # 1.26.0 (F-7): constraints, triggers, identity sequences
+    g.group("constraint", has("C"), lambda r: ("CONS:%s.%s" % (owner, r[0]) if g.node("CONS:%s.%s" % (owner, r[0]), "CONSTRAINT", r[0], kind=CONS_KIND.get(r[1], r[1]),
+                                                                                         status=r[2], validated=r[3], columns=_at(r, 4)) else None), lambda nid, r: g.edge(focus, nid, "constraint"))
+    g.group("trigger", has("TR"), lambda r: (oid(r[0], r[1]) if g.node(oid(r[0], r[1]), "TRIGGER", "%s.%s" % (r[0], r[1]), timing=r[2], event=r[3], status=r[4]) else None),
+            lambda nid, r: g.edge(focus, nid, "trigger"))
+    g.group("sequence", has("S"), lambda r: (oid(owner, r[1]) if r[1] and g.node(oid(owner, r[1]), "SEQUENCE", "%s.%s" % (owner, r[1]), column=r[0], identity="YES") else None),
+            lambda nid, r: g.edge(focus, nid, "sequence"))
     pc = num((has("P") or [[0]])[0][0]) or 0
     if pc:
         g.node("PARTS:" + focus, "PARTITIONS", "%d partition%s" % (pc, "" if pc == 1 else "s")); g.edge(focus, "PARTS:" + focus, "partitions")

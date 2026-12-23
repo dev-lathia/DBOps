@@ -9,52 +9,14 @@ import { MindMap } from '../../design/components/MindMap';
 import { fmtB, fmtNum } from '../../lib/format';
 import { UnavailableCard } from '../database/states';
 import { growTree } from './growTree';
+import { relKey, relQuery, relTree } from './relGraph';
 
 // ===========================================================================
 // Batch 27 Part B — the relation Map: ONE graph for every entity (object / tablespace / database / PDB), opened by a Map button.
 // Shows the IMMEDIATE neighbourhood of one focus (read-only, capped); clicking a neighbour re-focuses on it (lazy expand, nothing walked recursively).
 // Built on MindMap — there is no second graph component.
 // ===========================================================================
-export const REL_IDENT = /^[A-Z][A-Z0-9_$#]{0,127}$/;
-export const REL_GROUPS = [
-  ['part_of', 'Lives in'], ['depends_on', 'Depends on'], ['used_by', 'Used by'], ['granted_to', 'Granted to'], ['index', 'Indexes'], ['partitions', 'Partitions'],
-  ['fk_parent', 'FK parents'], ['fk_child', 'FK children'], ['contains', 'Contains'], ['holds', 'Schemas with data'], ['largest', 'Largest segments'],
-  ['peer', 'Data Guard peers'], ['listener', 'Listeners'],
-  ['storage', 'Storage & profile'], ['has_role', 'Roles granted'], ['quota', 'Quotas'], ['owns', 'Owns'], ['owns_largest', 'Largest tables owned'], ['privs', 'Privileges'], ['held_by', 'Held by'],
-];
-// a map focus descriptor -> the query string of the read
-export function relQuery(dbId, f) {
-  const q = ['database_id=' + dbId, 'mode=' + f.mode];
-  if (f.mode === 'object') q.push('owner=' + encodeURIComponent(f.owner), 'object=' + encodeURIComponent(f.object));
-  if (f.mode === 'tablespace') q.push('tablespace=' + encodeURIComponent(f.tablespace));
-  if (f.mode === 'principal') q.push('principal=' + encodeURIComponent(f.principal));
-  if (f.pdbId) q.push('pdb_id=' + f.pdbId);
-  return q.join('&');
-}
-export const relKey = (f) => [f.mode, f.owner || '', f.object || '', f.tablespace || '', f.principal || '', f.pdbId || ''].join('|');
-// the graph (nodes + edges around one focus) -> the tree MindMap draws; neighbours that can be re-focused are marked `drill`
-export function relTree(g, pdbs) {
-  const byId = Object.fromEntries((g.nodes || []).map((n) => [n.id, n]));
-  const focus = byId[g.focus && g.focus.id]; if (!focus) return null;
-  const sub = (n) => [n.type, n.status, n.privileges, n.gb != null ? n.gb + ' GB' : null, n.contents, n.open_mode, n.role, n.recovery].filter(Boolean).join(' · ');
-  const tone = (n) => (/INVALID|UNUSABLE|ERROR|CLOSED|MOUNTED/i.test(n.status || '') ? 'crit' : undefined);
-  const drillOf = (n) => {
-    if (n.id.startsWith('OBJ:')) { const [o, ...r] = n.id.slice(4).split('.'); const nm = r.join('.'); return REL_IDENT.test(o) && REL_IDENT.test(nm) ? { mode: 'object', owner: o, object: nm, label: n.name } : null; }
-    if (n.id.startsWith('USER:') || n.id.startsWith('ROLE:')) return REL_IDENT.test(n.name) ? { mode: 'principal', principal: n.name, label: n.name } : null;
-    if (n.id.startsWith('TS:')) return REL_IDENT.test(n.name) ? { mode: 'tablespace', tablespace: n.name, label: n.name } : null;
-    if (n.id.startsWith('PDB:')) { const p = (pdbs || []).find((x) => String(x.name).toUpperCase() === n.name.toUpperCase()); return p ? { mode: 'database', pdbId: p.id, label: n.name } : null; }
-    return null;
-  };
-  const kids = [];
-  for (const [kind, label] of REL_GROUPS) {
-    const ns = (g.edges || []).filter((e) => e.kind === kind && (e.from === focus.id || e.to === focus.id)).map((e) => byId[e.from === focus.id ? e.to : e.from]).filter(Boolean);
-    if (!ns.length) continue;
-    const more = g.truncated && g.truncated[kind];
-    kids.push({ id: 'grp-' + kind, label: `${label} (${ns.length}${more ? '+' : ''})`, sublabel: more ? 'more not shown' : undefined,
-      children: ns.map((n) => ({ id: n.id, label: n.name, sublabel: sub(n), status: tone(n), drill: drillOf(n) })) });
-  }
-  return { id: focus.id, label: focus.name, sublabel: sub(focus), children: kids };
-}
+export { REL_IDENT, REL_GROUPS, relKey, relQuery, relTree } from './relGraph';   // Batch 64: the pure part moved to relGraph.js
 export function MapButton({ c, onClick, title = 'Show relations', disabled }) {
   return (<button onClick={(e) => { e.stopPropagation(); if (!disabled) onClick(); }} title={disabled ? 'Names with lower-case or special characters are not supported by the map yet' : title} aria-label={title} disabled={disabled}
     className="focusable inline-flex items-center align-middle ml-2 p-0.5 rounded" style={{ color: disabled ? c.hairline : c.signal, opacity: disabled ? 0.6 : 1 }}><Share2 size={12} /></button>);

@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.25.0"   # 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
+__version__ = "1.26.0"   # 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
 
 # ---- code reform D4c (1.25.0): parts of this file moved VERBATIM to modules under scripts/ — the folder the updater already on
 #      every server installs. They are imported back here (the same objects), so every name below still exists in this module.
