@@ -75,3 +75,36 @@ export async function upsertAlertThreshold(conn, key, value, by) {
 export async function deleteAlertThreshold(conn, key) {
   await conn.execute(SQL.DELETE_ALERT_THRESHOLD, { k: key });
 }
+
+// ---- Batch 71: per-environment threshold overrides. { env: { key: { value, updated_at, updated_by } } }
+export async function readThresholdEnv(conn) {
+  const r = await conn.execute(SQL.SELECT_THRESHOLD_ENV);
+  const out = {};
+  for (const [k, e, v, at, by] of r.rows) {
+    const env = String(e || '').toUpperCase(); if (!env) continue;
+    (out[env] = out[env] || {})[k] = { value: Number(v), updated_at: at ? new Date(at).toISOString() : null, updated_by: by || null };
+  }
+  return out;
+}
+export async function upsertThresholdEnv(conn, key, env, value, by) {
+  await conn.execute(SQL.MERGE_THRESHOLD_ENV, { k: key, e: env, v: value, byu: by, k2: key, e2: env, v2: value, byu2: by });
+}
+export async function deleteThresholdEnv(conn, key, env) {
+  await conn.execute(SQL.DELETE_THRESHOLD_ENV, { k: key, e: env });
+}
+// ---- Batch 71: data retention. Rules joined with the space each table uses and the last cleanup run.
+export async function readRetention(conn) {
+  const rules = (await conn.execute(SQL.SELECT_RETENTION)).rows.map(([t, ac, tc, kd, act, note, at]) => ({
+    table: String(t), action: String(ac), time_column: String(tc), keep_days: Number(kd), active: Number(act) === 1, note: note || null,
+    updated_at: at ? new Date(at).toISOString() : null }));
+  let space = {}; let runs = {};
+  try { for (const [t, mb, n] of (await conn.execute(SQL.SELECT_RETENTION_SPACE)).rows) space[String(t)] = { size_mb: mb == null ? null : Number(mb), num_rows: n == null ? null : Number(n) }; }
+  catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; space = null; }          // before migration 048
+  try { for (const [t, st, at, rows7] of (await conn.execute(SQL.SELECT_RETENTION_LAST_RUN)).rows) runs[String(t) + '|' + String(st)] = { last_run_at: at ? new Date(at).toISOString() : null, rows_7d: rows7 == null ? 0 : Number(rows7) }; }
+  catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; runs = {}; }
+  return rules.map((r) => ({ ...r, ...(space && space[r.table] ? space[r.table] : { size_mb: null, num_rows: null }), ...(runs[r.table + '|' + r.action] || { last_run_at: null, rows_7d: null }), space_known: !!space }));
+}
+export async function updateRetention(conn, table, action, keepDays, active) {
+  const r = await conn.execute(SQL.UPDATE_RETENTION, { d: keepDays, a: active ? 1 : 0, t: table, ac: action });
+  return r.rowsAffected || 0;
+}

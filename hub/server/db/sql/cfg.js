@@ -37,3 +37,16 @@ export const MERGE_ALERT_THRESHOLD = `MERGE INTO dbops_admin.cfg_alert_threshold
        WHEN MATCHED THEN UPDATE SET setting_value = :v, updated_at = SYSTIMESTAMP, updated_by = :byu
        WHEN NOT MATCHED THEN INSERT (setting_key, setting_value, updated_by) VALUES (:k2, :v2, :byu2)`;
 export const DELETE_ALERT_THRESHOLD = `DELETE FROM dbops_admin.cfg_alert_thresholds WHERE setting_key = :k`;
+
+// ---- Batch 71 (migration 048): per-environment threshold overrides (CFG_THRESHOLD_ENV)
+export const SELECT_THRESHOLD_ENV = `SELECT setting_key, environment, setting_value, updated_at, updated_by FROM dbops_admin.cfg_threshold_env`;
+export const MERGE_THRESHOLD_ENV = `MERGE INTO dbops_admin.cfg_threshold_env t USING (SELECT :k k, :e e FROM dual) s ON (t.setting_key = s.k AND t.environment = s.e)
+       WHEN MATCHED THEN UPDATE SET setting_value = :v, updated_at = SYSTIMESTAMP, updated_by = :byu
+       WHEN NOT MATCHED THEN INSERT (setting_key, environment, setting_value, updated_by) VALUES (:k2, :e2, :v2, :byu2)`;
+export const DELETE_THRESHOLD_ENV = `DELETE FROM dbops_admin.cfg_threshold_env WHERE setting_key = :k AND environment = :e`;
+// ---- Batch 71 (migrations 044 + 048): the data-retention screen (CFG_RETENTION, CFG_RETENTION_SPACE_V, DBOPS_MAINT_LOG)
+export const SELECT_RETENTION = `SELECT table_name, action, time_column, keep_days, is_active, note, updated_at FROM dbops_admin.cfg_retention ORDER BY table_name, action`;
+export const SELECT_RETENTION_SPACE = `SELECT table_name, size_mb, num_rows FROM dbops_admin.cfg_retention_space_v`;
+export const SELECT_RETENTION_LAST_RUN = `SELECT table_name, step, MAX(logged_at), SUM(CASE WHEN logged_at > SYSTIMESTAMP - INTERVAL '7' DAY AND dry_run = 0 AND outcome = 'OK' THEN rows_affected END)
+  FROM dbops_admin.dbops_maint_log WHERE table_name IS NOT NULL AND step IN ('PURGE', 'TRIM_READ_OUTPUT') GROUP BY table_name, step`;
+export const UPDATE_RETENTION = `UPDATE dbops_admin.cfg_retention SET keep_days = :d, is_active = :a, updated_at = SYSTIMESTAMP WHERE table_name = :t AND action = :ac`;

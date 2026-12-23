@@ -64,3 +64,45 @@ export function validateThresholdPatch(patch, current) {
   }
   return errors.length ? { ok: false, errors } : { ok: true, set, reset };
 }
+
+// ---- Batch 71 (E7 / E5): per-environment values on top of the global ones -------------------------------------------
+// Lifecycle and telemetry settings stay global (they describe DBOps itself, not a database).
+const ENV_GLOBAL_ONLY = new Set(['Alert lifecycle', 'Telemetry']);
+export const envAllowed = (key) => { const d = BY_KEY.get(key); return !!d && !ENV_GLOBAL_ONLY.has(d.group); };
+// The values for one environment: the global effective values, then that environment's overrides (unknown / global-only /
+// out-of-range keys ignored); a broken warning/critical pair falls back to the global pair.
+export function envThresholds(globalEff, envStored) {
+  const t = { ...globalEff };
+  for (const [k, v] of Object.entries(envStored || {})) { const d = BY_KEY.get(k); if (d && envAllowed(k) && inRange(d, Number(v))) t[k] = Number(v); }
+  for (const [w, c] of THRESHOLD_PAIRS) if (!(t[w] < t[c])) { t[w] = globalEff[w]; t[c] = globalEff[c]; }
+  return t;
+}
+// Check a change of one environment's overrides. patch = { key: number | null } (null = use the global value again).
+export function validateEnvPatch(patch, globalEff, envCurrentStored) {
+  const errors = []; const set = {}; const reset = [];
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return { ok: false, errors: ['send an object of { setting: value }'] };
+  for (const [k, raw] of Object.entries(patch)) {
+    const d = BY_KEY.get(k);
+    if (!d) { errors.push(`unknown setting: ${k}`); continue; }
+    if (!envAllowed(k)) { errors.push(`${d.label}: applies to every environment (no per-environment value)`); continue; }
+    if (raw === null) { reset.push(k); continue; }
+    const v = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+    if (!inRange(d, v)) { errors.push(`${d.label}: must be a number from ${d.min} to ${d.max}`); continue; }
+    if (!Number.isInteger(v * 10)) { errors.push(`${d.label}: at most one decimal`); continue; }
+    set[k] = v;
+  }
+  if (!errors.length) {
+    const after = { ...(envCurrentStored || {}) }; for (const k of reset) delete after[k]; Object.assign(after, set);
+    const merged = { ...globalEff }; for (const [k, v] of Object.entries(after)) merged[k] = v;
+    for (const [w, c] of THRESHOLD_PAIRS) if (!(merged[w] < merged[c])) errors.push(`${BY_KEY.get(w).label} must stay below ${BY_KEY.get(c).label.toLowerCase()}`);
+  }
+  return errors.length ? { ok: false, errors } : { ok: true, set, reset };
+}
+// Attach forEnv(env) and minOf(key) to a global effective set (non-enumerable, so JSON output is unchanged).
+export function withEnvironments(globalEff, envStoredByEnv) {
+  const per = {}; for (const [env, kv] of Object.entries(envStoredByEnv || {})) per[String(env).toUpperCase()] = envThresholds(globalEff, kv);
+  const out = { ...globalEff };
+  Object.defineProperty(out, 'forEnv', { enumerable: false, value: (env) => per[String(env || '').toUpperCase()] || globalEff });
+  Object.defineProperty(out, 'minOf', { enumerable: false, value: (k) => Math.min(globalEff[k], ...Object.values(per).map((x) => x[k])) });
+  return out;
+}

@@ -43,8 +43,9 @@ import { jobRoutes } from './routes/jobs.js';
 import { currentDetailRoutes } from './routes/currentDetail.js';
 import { alertRoutes } from './routes/alerts.js';   // Batch 54: alert thresholds (Admin > Settings)
 import { versionRoutes } from './routes/version.js';   // Batch 67: the About page
+import { retentionRoutes } from './routes/retention.js';   // Batch 71: data retention screen
 import { startupVersionCheck } from './services/version.js';
-const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
+const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes, retentionRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

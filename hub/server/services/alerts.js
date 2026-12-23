@@ -18,6 +18,9 @@ import * as secRepo from '../db/repositories/sec.js';   // D3c3: repository
 export async function buildAlerts(conn) { return (await evaluateLive(conn, await getAlertThresholds())).alerts; }
 export async function evaluateLive(conn, t) {
   const evaluated = new Set(); const known = {};
+  // Batch 71: per-environment limits (Admin > Settings > Thresholds & limits). t.forEnv(env) = the values for that environment.
+  const tFor = (env) => (t && typeof t.forEnv === 'function' ? t.forEnv(env) : t);
+  const tMin = (k) => (t && typeof t.minOf === 'function' ? t.minOf(k) : t[k]);
   const sch = await loadSchedule();
   const dbIv = (sch.db && sch.db.interval) || 20;
   const alerts = [];
@@ -45,24 +48,26 @@ export async function evaluateLive(conn, t) {
     if (age != null && age > Math.max(60, t.stale_factor * dbIv))
       alerts.push({ ...base, key: 'stale:db:' + Number(id), sev: 'warn', kind: 'stale', msg: `Database telemetry is ${Math.round(age / 60)} min old (collector stopped or agent offline)`, since: null });
   }
-  const tss = await curRepo.alertTablespaces(conn, t.ts_warn_pct);   // D3c3
+  const tss = await curRepo.alertTablespaces(conn, tMin('ts_warn_pct'));   // the lowest warning level of any environment; each row is then judged by its own   // D3c3
   evaluated.add('tablespace');
-  for (const { db_id: id, name, env, host, ts, pct } of tss)
-    alerts.push({ source: name, host, env, db_id: Number(id), key: 'tablespace:db:' + Number(id) + ':' + ts, sev: pct >= t.ts_crit_pct ? 'crit' : 'warn', kind: 'tablespace', msg: `Tablespace ${ts} is ${Math.round(pct * 10) / 10}% full`, since: null });
+  for (const { db_id: id, name, env, host, ts, pct } of tss) {
+    const te = tFor(env); if (pct < te.ts_warn_pct) continue;
+    alerts.push({ source: name, host, env, db_id: Number(id), key: 'tablespace:db:' + Number(id) + ':' + ts, sev: pct >= te.ts_crit_pct ? 'crit' : 'warn', kind: 'tablespace', msg: `Tablespace ${ts} is ${Math.round(pct * 10) / 10}% full`, since: null });
+  }
   try {   // archivelog / FRA / redo health (batch 21, migration 029) — FRA thresholds fra_warn_pct / fra_crit_pct (Batch 54)
     const ar = await curRepo.alertArchStatus(conn);   // D3c3
     evaluated.add('arch');
     for (const { db_id: id, name, env, host, archiving: arch, fra_pct: pct, fra_used_gb: used, fra_limit_gb: lim, unarchived_inactive: ui, dest_errors: de, avg_interval_min: ai, switches_24h: sw, role } of ar) {
-      const base = { source: name, host, env, db_id: Number(id), since: null }; const k = (kind) => kind + ':db:' + Number(id);
-      if (pct != null && pct >= t.fra_warn_pct)
-        alerts.push({ ...base, key: k('fra'), sev: pct >= t.fra_crit_pct ? 'crit' : 'warn', kind: 'fra', msg: `Fast Recovery Area is ${Math.round(pct * 10) / 10}% full (${used} of ${lim} GB) — archiving stalls when it fills` });
+      const base = { source: name, host, env, db_id: Number(id), since: null }; const k = (kind) => kind + ':db:' + Number(id); const te = tFor(env);
+      if (pct != null && pct >= te.fra_warn_pct)
+        alerts.push({ ...base, key: k('fra'), sev: pct >= te.fra_crit_pct ? 'crit' : 'warn', kind: 'fra', msg: `Fast Recovery Area is ${Math.round(pct * 10) / 10}% full (${used} of ${lim} GB) — archiving stalls when it fills` });
       if (ui != null && ui > 0)
         alerts.push({ ...base, key: k('archiver_stuck'), sev: 'crit', kind: 'archiver_stuck', msg: `${ui} redo group${ui === 1 ? ' is' : 's are'} INACTIVE but not archived — the archiver is behind or stuck` });
       if (de != null && de > 0)
         alerts.push({ ...base, key: k('archive_dest'), sev: 'crit', kind: 'archive_dest', msg: `${de} archive destination${de === 1 ? '' : 's'} report an error` });
       if (arch === 0 && (!role || /^PRIMARY$/i.test(role)))
         alerts.push({ ...base, key: k('noarchivelog'), sev: 'info', kind: 'noarchivelog', msg: 'Database is in NOARCHIVELOG mode — no point-in-time recovery' });
-      if (ai != null && sw != null && sw >= t.redo_switch_per_day && ai < t.redo_interval_min)
+      if (ai != null && sw != null && sw >= te.redo_switch_per_day && ai < te.redo_interval_min)
         alerts.push({ ...base, key: k('redo_switch'), sev: 'warn', kind: 'redo_switch', msg: `Redo logs switch every ${ai} min on average (${sw} in 24 h) — consider larger redo logs` });
     }
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 029 not applied yet */ }
@@ -70,27 +75,27 @@ export async function evaluateLive(conn, t) {
     const rr = await curRepo.alertRmanStatus(conn);   // D3c3
     evaluated.add('backup');
     for (const { db_id: id, name, env, host, jobs_90d: jobs, db_age_h: dbAge, arch_age_h: archAge, last_type: lastType, last_status: lastStatus, last_age_h: lastAge, role } of rr) {
-      const base = { source: name, host, env, db_id: Number(id), since: null }; const k = (kind) => kind + ':db:' + Number(id);
+      const base = { source: name, host, env, db_id: Number(id), since: null }; const k = (kind) => kind + ':db:' + Number(id); const te = tFor(env);
       const primaryish = !role || /^PRIMARY$/i.test(role);
-      if (/^FAILED|^COMPLETED WITH ERRORS$/.test(lastStatus || '') && lastAge != null && lastAge <= t.backup_fail_window_h)
+      if (/^FAILED|^COMPLETED WITH ERRORS$/.test(lastStatus || '') && lastAge != null && lastAge <= te.backup_fail_window_h)
         alerts.push({ ...base, key: k('backup_failed'), sev: 'crit', kind: 'backup_failed', msg: `Latest RMAN job (${lastType}) ${String(lastStatus).toLowerCase()} ${hoursAgo(lastAge)} ago` });
       if (!primaryish) continue;        // a standby is not expected to carry the backup schedule
       if (!Number(jobs)) alerts.push({ ...base, key: k('dbbackup'), sev: 'warn', kind: 'no_backup', msg: 'No RMAN backup recorded in the last 90 days' });
       else if (dbAge == null) alerts.push({ ...base, key: k('dbbackup'), sev: 'warn', kind: 'backup_stale', msg: 'No successful database backup (DB FULL / DB INCR) in the last 90 days' });
-      else if (dbAge >= t.backup_db_warn_h) alerts.push({ ...base, key: k('dbbackup'), sev: dbAge >= t.backup_db_crit_h ? 'crit' : 'warn', kind: 'backup_stale', msg: `Last successful database backup was ${hoursAgo(dbAge)} ago` });
-      if (archAge != null && archAge >= t.backup_arch_warn_h)       // only where archivelog backups are actually part of the routine
-        alerts.push({ ...base, key: k('archbackup_stale'), sev: archAge >= t.backup_arch_crit_h ? 'crit' : 'warn', kind: 'archbackup_stale', msg: `Last successful archivelog backup was ${hoursAgo(archAge)} ago` });
+      else if (dbAge >= te.backup_db_warn_h) alerts.push({ ...base, key: k('dbbackup'), sev: dbAge >= te.backup_db_crit_h ? 'crit' : 'warn', kind: 'backup_stale', msg: `Last successful database backup was ${hoursAgo(dbAge)} ago` });
+      if (archAge != null && archAge >= te.backup_arch_warn_h)       // only where archivelog backups are actually part of the routine
+        alerts.push({ ...base, key: k('archbackup_stale'), sev: archAge >= te.backup_arch_crit_h ? 'crit' : 'warn', kind: 'archbackup_stale', msg: `Last successful archivelog backup was ${hoursAgo(archAge)} ago` });
     }
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 030 not applied yet */ }
   const srv = await regRepo.alertServers(conn);   // D3c3
   evaluated.add('server'); known.SERVER = new Set(srv.map((r) => Number(r.id)));
   for (const { id, hostname: host, env, verification: vs, diskRoot: d1, diskU01: d2, cpu, mem } of srv) {
-    const base = { source: host, host, env, server_id: Number(id) };
+    const base = { source: host, host, env, server_id: Number(id) }; const te = tFor(env);
     if (vs === 'OFFLINE') alerts.push({ ...base, key: 'server_offline:srv:' + Number(id), sev: 'crit', kind: 'server_offline', msg: 'Agent heartbeat lost — server offline or agent stopped', since: null });
     else if (vs === 'VERIFIED') {
-      for (const [mnt, v] of [['/', d1], ['/u01', d2]]) if (v != null && v >= t.disk_warn_pct) alerts.push({ ...base, key: 'disk:srv:' + Number(id) + ':' + mnt, sev: v >= t.disk_crit_pct ? 'crit' : 'warn', kind: 'disk', msg: `Filesystem ${mnt} is ${v}% full`, since: null });
-      if (cpu != null && cpu >= t.cpu_warn_pct) alerts.push({ ...base, key: 'cpu:srv:' + Number(id), sev: 'warn', kind: 'cpu', msg: `CPU at ${cpu}%`, since: null });
-      if (mem != null && mem >= t.mem_warn_pct) alerts.push({ ...base, key: 'mem:srv:' + Number(id), sev: 'warn', kind: 'mem', msg: `Memory at ${mem}%`, since: null });
+      for (const [mnt, v] of [['/', d1], ['/u01', d2]]) if (v != null && v >= te.disk_warn_pct) alerts.push({ ...base, key: 'disk:srv:' + Number(id) + ':' + mnt, sev: v >= te.disk_crit_pct ? 'crit' : 'warn', kind: 'disk', msg: `Filesystem ${mnt} is ${v}% full`, since: null });
+      if (cpu != null && cpu >= te.cpu_warn_pct) alerts.push({ ...base, key: 'cpu:srv:' + Number(id), sev: 'warn', kind: 'cpu', msg: `CPU at ${cpu}%`, since: null });
+      if (mem != null && mem >= te.mem_warn_pct) alerts.push({ ...base, key: 'mem:srv:' + Number(id), sev: 'warn', kind: 'mem', msg: `Memory at ${mem}%`, since: null });
     }
   }
   const rank = { crit: 0, warn: 1, info: 2 };
@@ -101,13 +106,13 @@ export async function evaluateLive(conn, t) {
     evaluated.add('account');
     for (const { databaseId: id, dbName: name, env, host, username: user, accountStatus: st, inUse, isLegacy: legacy, daysLeft: days } of ac) {
       if (Number(legacy) === 1 && Number(inUse) !== 1) continue;          // an unused legacy account is retired in C2, not an alarm
-      const base = { source: name, host, env, db_id: Number(id), kind: 'db_account', key: 'db_account:db:' + Number(id) + ':' + user };
+      const base = { source: name, host, env, db_id: Number(id), kind: 'db_account', key: 'db_account:db:' + Number(id) + ':' + user }; const te = tFor(env);
       const used = Number(inUse) === 1 ? ' (used by the agent)' : '';
       if (/EXPIRED|LOCKED/.test(String(st))) {
         const hard = /LOCKED|^EXPIRED$|EXPIRED &/.test(String(st));
         alerts.push({ ...base, sev: hard && Number(inUse) === 1 ? 'crit' : 'warn', msg: `DBOps account ${user} is ${String(st).toLowerCase()}${used}`, since: null });
       } else if (days != null) {
-        alerts.push({ ...base, sev: Number(days) <= t.account_crit_days ? 'crit' : 'warn', msg: `Password of DBOps account ${user} expires in ${Math.max(0, Number(days))} day${Number(days) === 1 ? '' : 's'}${used}`, since: null });
+        alerts.push({ ...base, sev: Number(days) <= te.account_crit_days ? 'crit' : 'warn', msg: `Password of DBOps account ${user} expires in ${Math.max(0, Number(days))} day${Number(days) === 1 ? '' : 's'}${used}`, since: null });
       }
     }
   } catch (_) { /* migration 045 not applied yet */ }

@@ -14,33 +14,38 @@
 import { getPool } from '../db/pool.js';
 import * as alrRepo from '../db/repositories/alr.js';
 import * as cfgRepo from '../db/repositories/cfg.js';
-import { ALERT_THRESHOLDS, THRESHOLD_PAIRS, effectiveThresholds, validateThresholdPatch } from '../config/alertThresholds.js';
+import { ALERT_THRESHOLDS, THRESHOLD_PAIRS, effectiveThresholds, envAllowed, validateEnvPatch, validateThresholdPatch, withEnvironments } from '../config/alertThresholds.js';
+import { ENVIRONMENTS } from '../config/constants.js';   // Batch 71
 
 export { SEV_RANK, worseSev, KIND_FAMILY, BLIND_KINDS, identify, plan } from '../lib/alertPlan.js';
 import { worseSev, plan } from '../lib/alertPlan.js';
 
 // ---- thresholds (admin overrides, cached for a minute)
-let thrCache = { at: 0, stored: null, ready: false };
-export function invalidateAlertThresholds() { thrCache = { at: 0, stored: null, ready: false }; }
+let thrCache = { at: 0, stored: null, ready: false, env: {}, envReady: false };
+export function invalidateAlertThresholds() { thrCache = { at: 0, stored: null, ready: false, env: {}, envReady: false }; }
 async function storedThresholds() {
   if (thrCache.stored && Date.now() - thrCache.at < 60000) return thrCache;
   const conn = await (await getPool()).getConnection();
-  try { thrCache = { at: Date.now(), stored: await cfgRepo.readAlertThresholds(conn), ready: true }; }
-  catch (e) { if (!/ORA-00942/.test(String(e.message))) console.error('[alerts] thresholds:', e.message); thrCache = { at: Date.now(), stored: {}, ready: false }; }
+  try { thrCache = { at: Date.now(), stored: await cfgRepo.readAlertThresholds(conn), ready: true, env: {}, envReady: false }; }
+  catch (e) { if (!/ORA-00942/.test(String(e.message))) console.error('[alerts] thresholds:', e.message); thrCache = { at: Date.now(), stored: {}, ready: false, env: {}, envReady: false }; }
+  try { thrCache.env = await cfgRepo.readThresholdEnv(conn); thrCache.envReady = true; }   // Batch 71 (migration 048)
+  catch (e) { if (!/ORA-00942/.test(String(e.message))) console.error('[alerts] thresholds per environment:', e.message); thrCache.env = {}; thrCache.envReady = false; }
   finally { conn.release(); }
   return thrCache;
 }
 // The effective values { key: number } used by the alert checks.
 export async function getAlertThresholds() {
   const s = await storedThresholds();
-  return effectiveThresholds(Object.fromEntries(Object.entries(s.stored).map(([k, x]) => [k, x.value])));
+  const g = effectiveThresholds(Object.fromEntries(Object.entries(s.stored).map(([k, x]) => [k, x.value])));
+  const envVals = Object.fromEntries(Object.entries(s.env || {}).map(([env, kv]) => [env, Object.fromEntries(Object.entries(kv).map(([k, x]) => [k, x.value]))]));
+  return withEnvironments(g, envVals);   // Batch 71: .forEnv(env) / .minOf(key) for the checks; JSON is the global set
 }
 // For Admin > Settings: every setting with its definition, effective value and who changed it.
 export async function describeAlertThresholds() {
   const s = await storedThresholds();
   const eff = effectiveThresholds(Object.fromEntries(Object.entries(s.stored).map(([k, x]) => [k, x.value])));
-  return { ready: s.ready, pairs: THRESHOLD_PAIRS,
-    settings: ALERT_THRESHOLDS.map((d) => ({ key: d.key, group: d.group, label: d.label, unit: d.unit, default: d.def, min: d.min, max: d.max, value: eff[d.key],
+  return { ready: s.ready, pairs: THRESHOLD_PAIRS, env_ready: !!s.envReady, environments: ENVIRONMENTS, env_overrides: s.env || {},   // Batch 71
+    settings: ALERT_THRESHOLDS.map((d) => ({ key: d.key, group: d.group, label: d.label, unit: d.unit, default: d.def, min: d.min, max: d.max, value: eff[d.key], env_allowed: envAllowed(d.key),
       overridden: !!s.stored[d.key] && eff[d.key] !== d.def, updated_at: s.stored[d.key] ? s.stored[d.key].updated_at : null, updated_by: s.stored[d.key] ? s.stored[d.key].updated_by : null })) };
 }
 // Apply an admin change { key: number | null }. Throws { status 400 } with the reasons, or 409 before migration 047.
@@ -58,6 +63,30 @@ export async function setAlertThresholds(patch, user) {
     try { await conn.rollback(); } catch (_) { /* ignore */ }
     if (/ORA-00942/.test(String(e.message))) throw Object.assign(new Error('apply migration 047 first (alert thresholds)'), { status: 409 });
     throw e;
+  } finally { conn.release(); }
+  invalidateAlertThresholds();
+  return describeAlertThresholds();
+}
+
+// Batch 71: change one environment's overrides { key: number | null } (null = use the global value). 409 before migration 048.
+export async function setAlertThresholdsEnv(env, patch, user) {
+  const e = String(env || '').toUpperCase();
+  if (!ENVIRONMENTS.includes(e)) throw Object.assign(new Error('unknown environment: ' + env), { status: 400 });
+  const s = await storedThresholds();
+  const g = effectiveThresholds(Object.fromEntries(Object.entries(s.stored).map(([k, x]) => [k, x.value])));
+  const cur = Object.fromEntries(Object.entries((s.env || {})[e] || {}).map(([k, x]) => [k, x.value]));
+  const v = validateEnvPatch(patch, g, cur);
+  if (!v.ok) throw Object.assign(new Error(v.errors.join('; ')), { status: 400, errors: v.errors });
+  const by = String((user && (user.username || user.userId)) || 'unknown').slice(0, 100);
+  const conn = await (await getPool()).getConnection();
+  try {
+    for (const [k, val] of Object.entries(v.set)) await cfgRepo.upsertThresholdEnv(conn, k, e, val, by);
+    for (const k of v.reset) await cfgRepo.deleteThresholdEnv(conn, k, e);
+    await conn.commit();
+  } catch (err) {
+    try { await conn.rollback(); } catch (_) { /* ignore */ }
+    if (/ORA-00942/.test(String(err.message))) throw Object.assign(new Error('apply migration 048 first (thresholds per environment)'), { status: 409 });
+    throw err;
   } finally { conn.release(); }
   invalidateAlertThresholds();
   return describeAlertThresholds();
