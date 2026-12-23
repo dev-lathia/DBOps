@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*dbops_env.sh
+_atp/
+atp_wallet/
+*.sso
+*.p12
+*.pem
+*.key
+*wallet*.zip
+*credential*
+
+# Logs & backups
+*.log
+*.bak*
+*.orig
+*.rej
+.DS_Store
+Thumbs.db
