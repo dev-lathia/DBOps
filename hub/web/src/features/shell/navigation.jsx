@@ -30,6 +30,7 @@ export function getPath(selectedId, dbTab, servers) {
   if (selectedId === 'admin-registry') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-registry', label: 'Registry' }];
   if (selectedId === 'admin-collectors') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-collectors', label: 'Collectors' }];
   if (selectedId === 'admin-settings') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-settings', label: 'System settings' }];
+  if (selectedId === 'admin-notify') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-notify', label: 'External notifications' }];   // Batch 76
   if (selectedId === 'admin-credentials') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-credentials', label: 'Database accounts' }];
   const tabLabelMap = { health: 'Health', pdbs: 'PDBs', info: null, tablespaces: 'Tablespaces', sessions: 'Sessions', objects: 'Objects', users: 'Users', dataguard: 'Data Guard', archivelog: 'Archivelog', redo: 'Redo', backups: 'Backups', alertlog: 'Alert log', downtime: 'Downtime', resources: 'Resources', analysis: 'Analysis' };
   if (typeof selectedId === 'string' && selectedId.startsWith('bucket-')) {
@@ -81,7 +82,7 @@ export function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
   function clear() { setQ(''); }
   const items = [];
   servers.forEach((s) => { items.push({ id: `srv-${s.id}`, label: s.hostname, sub: 'Server' }); (s.databases || []).forEach((d) => items.push({ id: `db-${d.id}`, label: d.name + ' (' + s.hostname + ')', sub: 'Database' })); });
-  items.push({ id: 'admin-users', label: 'Users & roles', sub: 'Admin' }, { id: 'admin-registry', label: 'Registry', sub: 'Admin' }, { id: 'admin-collectors', label: 'Collectors', sub: 'Admin' }, { id: 'admin-credentials', label: 'Database accounts', sub: 'Admin' }, { id: 'admin-settings', label: 'System settings', sub: 'Admin' });
+  items.push({ id: 'admin-users', label: 'Users & roles', sub: 'Admin' }, { id: 'admin-registry', label: 'Registry', sub: 'Admin' }, { id: 'admin-collectors', label: 'Collectors', sub: 'Admin' }, { id: 'admin-credentials', label: 'Database accounts', sub: 'Admin' }, { id: 'admin-settings', label: 'System settings', sub: 'Admin' }, { id: 'admin-notify', label: 'External notifications', sub: 'Admin' });
   const matches = q ? items.filter((i) => i.label.toLowerCase().includes(q.toLowerCase())).slice(0, 8) : [];
   return (
     <div className="relative flex-1 max-w-md mx-6">
@@ -188,7 +189,7 @@ export function paletteItems({ servers, fleet, perms, actions }) {
   const out = [];
   const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell], ['maintenance', 'Planned downtime', Clock],
     ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
-    ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
+    ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['admin-notify', 'External notifications — email, Google Chat, webhooks', BellRing], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
   for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hint: GOTO_HINT[id], hay: label });   // hint: Batch 70
   for (const s of servers || []) {
     const env = String(s.environment || '').toUpperCase();

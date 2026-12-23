@@ -179,7 +179,7 @@ export function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSele
       sc.scrollTo({ top: sc.scrollTop + el.getBoundingClientRect().top - sc.getBoundingClientRect().top - off, behavior: smooth && !prefersReducedMotion() ? 'smooth' : 'auto' }); };
     requestAnimationFrame(() => { setFlash(e.id); go(true); setTimeout(() => go(true), 230); flashT.current = setTimeout(() => setFlash(null), 1200); });
   }
-  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-credentials', 'Database accounts', kindIcon['admin-credentials']], ['admin-settings', 'System settings', kindIcon['admin-settings']], ['about', 'About DBOps', Info]];   // about: Batch 67
+  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-credentials', 'Database accounts', kindIcon['admin-credentials']], ['admin-settings', 'System settings', kindIcon['admin-settings']], ['admin-notify', 'External notifications', Bell], ['about', 'About DBOps', Info]];   // about: Batch 67
   const inAdmin = String(selectedId || '').startsWith('admin-');
   return (
     <div className="flex-1 min-h-0 flex flex-col">

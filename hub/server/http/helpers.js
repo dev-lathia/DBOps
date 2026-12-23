@@ -1,6 +1,7 @@
 // http/helpers.js — moved verbatim from index.js (Batch 48, code reform D3b). Only `export` was added.
 // Request helpers shared by the routes: session cookie, permission guard, parameter cleaners, the hub's public URL, link delivery.
 import * as mailer from '../mailer.js';
+import { mailIdentity } from '../services/notifyOut.js';   // Batch 76
 import * as agent from '../agent.js';
 import * as auth from '../auth.js';
 
@@ -32,7 +33,7 @@ export async function deliverLink({ name, email, token, purpose, expiresHours, i
   const link = `${hubBase()}/set-password?token=${token}`;
   if (!mailer.validEmail(email)) return { emailed: false, reason: 'no valid email address on the account', inviteLink: link };
   const msg = mailer.buildInviteMessage({ name, link, kind: purpose, expiresHours, invitedBy });
-  const r = await mailer.sendMail({ to: email, ...msg });
+  const r = await mailer.sendMail({ to: email, ...msg, ...(await mailIdentity()) });   // Batch 76: the sender set in Admin › External notifications
   if (r.ok) {
     console.log(`[invite] ${purpose} link emailed to ${email} for ${name}`);
     agent.notifyEvent({ severity: 'info', category: 'admin', title: (purpose === 'reset' ? 'Password link emailed to ' : 'Invitation emailed to ') + name,

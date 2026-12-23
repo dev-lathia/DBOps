@@ -37,6 +37,7 @@ import { PipCtx } from './hooks/usePip';
 import { PostConnectForm, RegistryPage, SetupBanner } from './features/registry/RegistryPage';
 import { AdminUsersPage } from './features/admin/AdminUsersPage';
 import { AdminSettingsPage } from './features/admin/AdminSettingsPage';
+import { NotificationsPage } from './features/admin/NotificationsPage';   // Batch 76
 import { AdminCollectorsPage } from './features/admin/AdminCollectorsPage';
 import { AdminCredentialsPage } from './features/admin/AdminCredentialsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
@@ -305,6 +306,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   else if (selectedId === 'admin-registry') content = <RegistryPage c={c} servers={servers} reload={reload} canAdmin={(user && user.perms || []).includes('manage.settings')} onOpenSetup={setSetupFor} />;
   else if (selectedId === 'admin-collectors') content = <AdminCollectorsPage c={c} />;
   else if (selectedId === 'admin-credentials') content = <AdminCredentialsPage c={c} perms={(user && user.perms) || []} />;
+  else if (selectedId === 'admin-notify') content = (user && user.perms || []).includes('manage.settings') ? <NotificationsPage c={c} /> : <p className="text-xs" style={{ color: c.textTertiary }}>External notifications are managed by admins.</p>;   // Batch 76
   else if (selectedId === 'admin-settings') content = <AdminSettingsPage c={c} theme={theme} setTheme={setTheme} refreshInterval={refreshInterval} setRefreshInterval={setRefreshInterval} canEdit={(user && user.perms || []).includes('manage.settings')} />;
   else if (selectedId === 'capacity') content = <CapacityPage c={c} servers={servers} onNavigate={navigateTo} />;
   else if (selectedId === 'audit') content = <AuditLogPage c={c} />;

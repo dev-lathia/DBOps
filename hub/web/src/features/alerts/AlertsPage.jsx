@@ -20,7 +20,10 @@ const ACT_LABEL = { note: 'note', ack: "I'm on it", unack: 'no longer on it', as
 
 export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {   // canAct = ack.alerts (Batch 74)
   const [st, setSt] = useState({ loading: true, error: null, alerts: [], pending: [], reviews: [], resolved: [], history: [], thresholds: null, lifecycle: null });
-  const [f, setF] = useState('all'); const [tab, setTab] = useState('open'); const [openId, setOpenId] = useState(null);
+  const [f, setF] = useState('all'); const [tab, setTab] = useState('open');
+  // Batch 76: "Open in DBOps" in an email / Chat message links to /alerts?alert=<id> and opens that alert's panel
+  const [openId, setOpenId0] = useState(() => { try { const v = Number(new URLSearchParams(window.location.search).get('alert')); return v > 0 ? v : null; } catch (_) { return null; } });
+  const setOpenId = (id) => { setOpenId0(id); if (id == null) { try { if (window.location.search) window.history.replaceState(window.history.state, '', window.location.pathname); } catch (_) { /* ignore */ } } };
   const load = useCallback(() => { api('/api/alerts').then((d) => setSt({ loading: false, error: null, alerts: d.alerts || [], pending: d.pending || [], reviews: d.reviews || [], resolved: d.resolved || [], history: d.history || [], thresholds: d.thresholds || null, lifecycle: d.lifecycle || null })).catch((e) => setSt((p) => ({ ...p, loading: false, error: e.message }))); }, []);
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, [load]);
   if (st.loading) return <LiveSpinner c={c} />;

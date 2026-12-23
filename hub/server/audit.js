@@ -80,6 +80,18 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/alerts\/\d+\/planned$/, cat: 'ALERTS', action: 'outage_marked_planned', fields: ['text'] },   // Batch 75
   { m: 'POST', re: /^\/api\/maintenance(\/now)?$/, cat: 'MAINTENANCE', action: 'maintenance_planned', fields: ['scope_type', 'scope_id', 'environment', 'reason', 'starts_at', 'ends_at', 'recur', 'recur_days', 'recur_until', 'minutes', 'status'] },   // Batch 75
   { m: 'POST', re: /^\/api\/maintenance\/\d+\/(confirm|end)$/, cat: 'MAINTENANCE', action: 'maintenance_changed', fields: [] },   // Batch 75
+  // Batch 76: external notifications. Never the webhook address or a header value (they are secrets).
+  { m: 'PUT', re: /^\/api\/admin\/notify\/settings$/, cat: 'SETTINGS', action: 'notify_settings_changed', fields: ['email_from', 'email_name', 'reply_to', 'link_base', 'group_min'] },
+  { m: 'POST', re: /^\/api\/admin\/notify\/destinations$/, cat: 'SETTINGS', action: 'notify_destination_added', label: (b) => b && b.name, fields: ['dtype', 'name', 'header_name'] },
+  { m: 'PUT', re: /^\/api\/admin\/notify\/destinations\/\d+$/, cat: 'SETTINGS', action: 'notify_destination_changed', label: (b) => b && b.name, fields: ['name', 'header_name', 'active'] },
+  { m: 'DELETE', re: /^\/api\/admin\/notify\/destinations\/\d+$/, cat: 'SETTINGS', action: 'notify_destination_removed', fields: [] },
+  { m: 'POST', re: /^\/api\/admin\/notify\/(destinations\/\d+\/test|test-email)$/, cat: 'SETTINGS', action: 'notify_test_sent', fields: ['to'] },
+  { m: 'POST', re: /^\/api\/admin\/notify\/groups$/, cat: 'SETTINGS', action: 'notify_group_added', label: (b) => b && b.name, fields: ['name', 'note', 'emails', 'dest_ids'] },
+  { m: 'PUT', re: /^\/api\/admin\/notify\/groups\/\d+$/, cat: 'SETTINGS', action: 'notify_group_changed', label: (b) => b && b.name, fields: ['name', 'note', 'emails', 'dest_ids'] },
+  { m: 'DELETE', re: /^\/api\/admin\/notify\/groups\/\d+$/, cat: 'SETTINGS', action: 'notify_group_removed', fields: [] },
+  { m: 'POST', re: /^\/api\/admin\/notify\/rules$/, cat: 'SETTINGS', action: 'notify_rule_added', label: (b) => b && b.name, fields: ['name', 'environments', 'min_sev', 'categories', 'group_ids', 'via', 'on_raise', 'on_worse', 'on_resolve', 'remind_min', 'remind_max', 'active', 'position'] },
+  { m: 'PUT', re: /^\/api\/admin\/notify\/rules\/\d+$/, cat: 'SETTINGS', action: 'notify_rule_changed', label: (b) => b && b.name, fields: ['name', 'environments', 'min_sev', 'categories', 'group_ids', 'via', 'on_raise', 'on_worse', 'on_resolve', 'remind_min', 'remind_max', 'active', 'position'] },
+  { m: 'DELETE', re: /^\/api\/admin\/notify\/rules\/\d+$/, cat: 'SETTINGS', action: 'notify_rule_removed', fields: [] },
   { m: 'PUT', re: /^\/api\/admin\/collectors\/([a-z]+)$/, cat: 'SETTINGS', action: 'collector_changed', label: (b, o, m) => m && m[1], fields: ['key', 'enabled', 'interval', 'interval_sec', 'preset'] },
   // ---- actions: ACT_RUN_LOG already records every queued job; here we record only the ones refused BEFORE a job existed
   { m: 'POST', re: /^\/api\/actions\/trigger$/, cat: 'ACTION', action: 'action_refused', tt: 'ACTION', label: (b) => b && b.action_name, failOnly: true, fields: ['action_name', 'server_id', 'database_id'] },

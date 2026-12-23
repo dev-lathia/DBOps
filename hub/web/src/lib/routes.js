@@ -11,7 +11,7 @@
 const STATIC = {
   overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about', maintenance: '/maintenance',   // about: Batch 67; maintenance: Batch 75
   'admin-users': '/admin/users', 'admin-registry': '/admin/registry', 'admin-collectors': '/admin/collectors',
-  'admin-credentials': '/admin/credentials', 'admin-settings': '/admin/settings',
+  'admin-credentials': '/admin/credentials', 'admin-settings': '/admin/settings', 'admin-notify': '/admin/notifications',   // admin-notify: Batch 76
 };
 const BY_PATH = Object.fromEntries(Object.entries(STATIC).map(([id, p]) => [p, id]));
 const TAB_RE = /^[a-z_]{2,24}$/;
