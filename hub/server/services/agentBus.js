@@ -11,6 +11,7 @@ import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
 import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
+import * as evtRepo from '../db/repositories/evt.js';   // Batch 78b: the ORA ignore table of a database
 
 // Shared credential-auth helper (Phase 1/2 pattern). Returns { conn, serverId } or
 // throws with .status (401/400). Caller owns the connection (release in finally).
@@ -281,7 +282,9 @@ export function validateParams(schemaJson, params, actionName) {
     if (def.type === 'integer') {
       if (!Number.isInteger(v) || v <= 0 || v > 2147483647) throw bad(k + ' must be a positive integer');
     } else if (def.type === 'string') {
-      if (typeof v !== 'string' || v.length > 1000) throw bad(k + ' must be a string (max 1000 chars)');
+      // Batch 78b: a schema may allow a longer string with "max" (capped at 30000; ora_ignore_write's change list), default 1000
+      const max = Number.isInteger(def.max) && def.max > 0 ? Math.min(def.max, 30000) : 1000;
+      if (typeof v !== 'string' || v.length > max) throw bad(k + ' must be a string (max ' + max + ' chars)');
       if (/[\x00-\x08\x0a-\x1f\x7f]/.test(v)) throw bad(k + ' contains control characters');
     } else if (def.type === 'boolean') {
       if (typeof v !== 'boolean') throw bad(k + ' must be true or false');
@@ -365,6 +368,18 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
       const dsid = dr && dr.sid ? String(dr.sid) : '';
       if (!SID_RE.test(dsid)) throw Object.assign(new Error('this database has no SID in the registry yet — set it first (Admin → Registry)'), { status: 409 });
       parameters = { ...parameters, dbsid: dsid };      // overrides anything the caller sent
+    }
+    if (lcName === 'ora_ignore_write') {
+      // Batch 78b (D13): the change goes into the database's OWN ignore table, whose owner / table the log-table registry resolved,
+      // through local sysdba on its own server. Owner, table and SID are always taken from the registry here (whatever the caller sent).
+      if (targetType !== 'DATABASE') throw Object.assign(new Error('ora_ignore_write needs a database target (database_id)'), { status: 400 });
+      const it = await evtRepo.ignoreTableFor(conn, targetId);
+      if (!it) throw Object.assign(new Error('no ignore table is known for this database (Log tables: ORA_ERROR_IGNORE_LIST not resolved)'), { status: 409 });
+      const dr = await regRepo.databaseSidType(conn, targetId);
+      if (dr && String(dr.dbType || '') === 'ATP') throw Object.assign(new Error('not available for an ATP database'), { status: 400 });
+      const dsid = dr && dr.sid ? String(dr.sid) : '';
+      if (!SID_RE.test(dsid)) throw Object.assign(new Error('this database has no SID in the registry yet — set it first (Admin → Registry)'), { status: 409 });
+      parameters = { ...parameters, owner: String(it.owner), table: String(it.table), dbsid: dsid };
     }
     if (String(actionName).toLowerCase() === 'startup_database') {
       // only an instance REGISTERED on this very server can be started (the SID never comes from free text)

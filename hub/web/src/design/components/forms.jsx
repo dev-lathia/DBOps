@@ -46,8 +46,15 @@ export function Segmented({ c, value, onChange, options, size = 'md', ariaLabel,
   const ref = useRef(null); const [thumb, setThumb] = useState(null);
   const idx = Math.max(0, options.findIndex((o) => o[0] === value));
   useLayoutEffect(() => {
-    const el = ref.current && ref.current.querySelectorAll('[role=radio]')[idx];
-    if (el) setThumb({ left: el.offsetLeft, width: el.offsetWidth });
+    const measure = () => {
+      const el = ref.current && ref.current.querySelectorAll('[role=radio]')[idx];
+      if (el) setThumb((t) => (t && t.left === el.offsetLeft && t.width === el.offsetWidth ? t : { left: el.offsetLeft, width: el.offsetWidth }));
+    };
+    measure();
+    // Batch 78b: measure again when the group's size changes (a late web font or stylesheet, a pop-up opening) so the thumb never sits off its option
+    if (typeof ResizeObserver === 'undefined' || !ref.current) return undefined;
+    const ro = new ResizeObserver(measure); ro.observe(ref.current);
+    return () => ro.disconnect();
   }, [idx, options.length, value]);
   const key = (e) => {
     const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;

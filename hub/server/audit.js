@@ -80,6 +80,7 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/alerts\/\d+\/planned$/, cat: 'ALERTS', action: 'outage_marked_planned', fields: ['text'] },   // Batch 75
   { m: 'POST', re: /^\/api\/maintenance(\/now)?$/, cat: 'MAINTENANCE', action: 'maintenance_planned', fields: ['scope_type', 'scope_id', 'environment', 'reason', 'starts_at', 'ends_at', 'recur', 'recur_days', 'recur_until', 'minutes', 'status'] },   // Batch 75
   { m: 'POST', re: /^\/api\/maintenance\/\d+\/(confirm|end)$/, cat: 'MAINTENANCE', action: 'maintenance_changed', fields: [] },   // Batch 75
+  { m: 'POST', re: /^\/api\/ora-ignore\/apply$/, cat: 'ACTION', action: 'ora_ignore_list_changed', fields: ['database_ids', 'source_id'] },   // Batch 78b: the changes are in the label / before; each database's write is its own job
   { m: 'POST', re: /^\/api\/agent\/maintenance$/, cat: 'MAINTENANCE', action: 'maintenance_command', tt: 'SERVER', fields: ['action', 'scope', 'db', 'minutes', 'reason', 'by'] },   // Batch 78: dbops_maint.py (never the credential)
   // Batch 76: external notifications. Never the webhook address or a header value (they are secrets).
   { m: 'PUT', re: /^\/api\/admin\/notify\/settings$/, cat: 'SETTINGS', action: 'notify_settings_changed', fields: ['email_from', 'email_name', 'reply_to', 'link_base', 'group_min'] },

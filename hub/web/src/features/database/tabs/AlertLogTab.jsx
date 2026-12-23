@@ -3,12 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, Modal, StatusDot } from '../../../design/components/core';
 import { SectionCard } from '../../../design/components/card';
 import { hexToRgba } from '../../../design/tokens';
-import { ArrowDown, RefreshCw, Search, X } from 'lucide-react';
+import { ArrowDown, ListFilter, RefreshCw, Search, X } from 'lucide-react';
 import { ago, fmtB, fmtNum, fmtSince } from '../../../lib/format';   // ago, fmtSince: Batch 78
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api } from '../../../lib/api';
 import { DataTable } from '../../../design/components/DataTable';
 import { LogTableNote } from '../shared';
+import { OraIgnoreDialog } from './OraIgnoreDialog';   // Batch 78b: the ORA ignore-list editor
 
 // ---- Alert log tab (no live alert-log source -> real empty state) ----
 // ================= batch 25: Alert log — HISTORICAL (the de-noised record the monitoring script logged) | LIVE (raw tail of alert_<db>.log) =================
@@ -246,6 +247,7 @@ export function AlertWatchStrip({ c, dbId }) {
 export function AlertLogTab({ c, dbId, dbName, canRun }) {
   const [mode, setMode] = useState('history'); const [days, setDays] = useState(14); const [scope, setScope] = useState('this');
   const [st, setSt] = useState({ loading: true, data: null, error: null });
+  const [ignoreOpen, setIgnoreOpen] = useState(false);   // Batch 78b
   const read = useCallback(async (params, fresh) => {
     const p = new URLSearchParams({ database_id: String(dbId), ...params }); if (fresh) p.set('fresh', '1');
     const kind = params.pos != null || params.kb != null ? 'alerttail' : 'alerthistory';
@@ -260,7 +262,13 @@ export function AlertLogTab({ c, dbId, dbName, canRun }) {
   return (
     <div className="flex flex-col gap-4">
       <AlertWatchStrip c={c} dbId={dbId} />
-      <div className="flex gap-1 rounded-lg p-1 w-fit" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>{seg('history', 'Historical')}{seg('live', 'Live')}</div>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex gap-1 rounded-lg p-1 w-fit" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>{seg('history', 'Historical')}{seg('live', 'Live')}</div>
+        <button type="button" onClick={() => setIgnoreOpen(true)} title="Which ORA- errors are ignored on this database and the others; change them here"
+          className="focusable ml-auto inline-flex items-center gap-2 text-xs font-medium px-3 py-2 rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
+          <ListFilter size={14} style={{ color: c.signal }} />ORA ignore list</button>
+      </div>
+      <OraIgnoreDialog c={c} open={ignoreOpen} onClose={() => setIgnoreOpen(false)} dbId={dbId} dbName={dbName} canEdit={canRun} />
       {mode === 'history'
         ? <AlertHistory c={c} st={st} days={days} setDays={setDays} scope={scope} setScope={setScope} dbName={dbName} onReload={() => load(true)} read={read} canRun={canRun} dbId={dbId} />
         : <AlertLive c={c} read={read} rules={st.data && st.data.rules} dbRole={st.data && st.data.db_role} />}

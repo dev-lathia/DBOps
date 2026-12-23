@@ -59,3 +59,17 @@ export const SELECT_SERVER = `SELECT id, hostname, environment FROM dbops_admin.
 
 // the name, environment and server of a database (the source / env / host of its event alerts)
 export const SELECT_DB_TARGET = `SELECT d.db_name, d.environment, s.hostname FROM dbops_admin.reg_databases d JOIN dbops_admin.reg_servers s ON s.id = d.server_id WHERE d.id = :d`;
+
+// ---- Batch 78b: the ORA ignore-list editor (D13) ----
+// every database, its own ignore table (if the log-table registry resolved one), DBOps' copy of its rules, whose list it applies, its role
+export const SELECT_IGNORE_OVERVIEW = `SELECT d.id, d.db_name, d.environment, s.hostname, l.owner, l.table_name, oi.rules, oi.rule_count, oi.read_error, oi.read_at,
+              c.alog_rules_from, c.db_role, c.open_mode
+       FROM dbops_admin.reg_databases d JOIN dbops_admin.reg_servers s ON s.id = d.server_id
+       LEFT JOIN dbops_admin.reg_db_logtables l ON l.database_id = d.id AND l.table_kind = 'ORA_ERROR_IGNORE_LIST' AND l.pdb_name = '-' AND l.resolved = 1
+       LEFT JOIN dbops_admin.cur_ora_ignore oi ON oi.database_id = d.id
+       LEFT JOIN dbops_admin.cur_db_status c ON c.db_id = d.id
+      ORDER BY d.environment, d.db_name`;
+
+// one database's own ignore table (the write action's owner / table come from here, never from the caller)
+export const SELECT_IGNORE_TABLE_FOR_DB = `SELECT l.owner, l.table_name FROM dbops_admin.reg_db_logtables l
+      WHERE l.database_id = :d AND l.table_kind = 'ORA_ERROR_IGNORE_LIST' AND l.pdb_name = '-' AND l.resolved = 1`;

@@ -84,7 +84,7 @@ export const ATP_TAB_READS = { privileges: 'read_privileges', instance: 'read_in
 export const ATP_TAB_CHECK_TTL_MS = 6 * 3600 * 1000;
 // Batch 67 (versions in the app): the lowest schema (highest migration number recorded by dbops_migrate.sh) this hub needs, and the
 // lowest agent version it still accepts. Older -> a clear warning on the About page and in the hub log (the hub keeps running).
-export const MIN_SCHEMA = '053';   // Batch 78: alert-log events, stop hints, block corruption (052: external notifications, 051: planned downtime, 050: alert workflow)
+export const MIN_SCHEMA = '054';   // Batch 78b: the ora_ignore_write action. 053 (Batch 78): alert-log events, stop hints, block corruption; 052: external notifications; 051: planned downtime; 050: alert workflow
 export const MIN_AGENT_VERSION = '1.26.0';
 export const READ_WAIT_MS  = 20000;   // how long the hub holds the UI request waiting for the agent
 export const READ_CACHE_S  = 30;      // reuse a COMPLETED identical read newer than this. Non-fresh tab opens / DB-PDB switches re-show the

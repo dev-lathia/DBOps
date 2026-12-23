@@ -76,3 +76,16 @@ export async function dbTarget(conn, dbId) {
   const r = (await conn.execute(SQL.SELECT_DB_TARGET, { d: dbId })).rows[0];
   return r ? { db_id: Number(dbId), source: r[0], env: r[1] || null, host: r[2] || null } : null;
 }
+
+// ---- Batch 78b: the ORA ignore-list editor (D13) ----
+// [{ id, name, env, host, ownTable: 'OWNER.TABLE' | null, rules | null, count, error, readAt, rulesFrom, role, openMode }]
+export async function ignoreOverview(conn) {
+  return (await conn.execute(SQL.SELECT_IGNORE_OVERVIEW, {}, RULES_AS_TEXT)).rows.map((r) => ({
+    id: Number(r[0]), name: r[1], env: r[2] || null, host: r[3] || null, ownTable: r[4] && r[5] ? r[4] + '.' + r[5] : null,
+    rules: parseRules(r[6]), count: num(r[7]), error: r[8] || null, readAt: iso(r[9]), rulesFrom: r[10] || null, role: r[11] || null, openMode: r[12] || null }));
+}
+// { owner, table } or null
+export async function ignoreTableFor(conn, dbId) {
+  const r = (await conn.execute(SQL.SELECT_IGNORE_TABLE_FOR_DB, { d: dbId })).rows[0];
+  return r && r[0] && r[1] ? { owner: r[0], table: r[1] } : null;
+}
