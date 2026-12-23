@@ -6,7 +6,7 @@ import oracledb from 'oracledb';
 import crypto from 'node:crypto';
 import { wouldRemoveLastAdmin } from './adminguard.js';
 import * as curRepo from './db/repositories/cur.js';   // D3c3: repository
-import * as REG_SQL from './db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from './db/repositories/reg.js';   // D3c3: repository
 import * as secRepo from './db/repositories/sec.js';   // D3c3: repository
 
 const DB = {
@@ -356,44 +356,31 @@ async function close() { if (pool) { await pool.close(); pool = null; } }
 async function listServers() {
   const conn = await (await getPool()).getConnection();
   try {
-    const rows = (await conn.execute(
-      REG_SQL.LIST_SERVERS_SELECT_SERVERS
-    )).rows.map((r) => ({ id: Number(r[0]), hostname: r[1], ip: r[2], os: r[3], isOci: Number(r[4]), connectionRef: r[5], environment: r[6], createdAt: r[7] ? new Date(r[7]).toISOString() : null }));
+    const rows = await regRepo.listServerRows(conn);   // D3c3: db/repositories/reg.js
     try {   // batch 14 facts (agent-reported path/tier, setup flag); older schema simply lacks them
-      const ex = (await conn.execute(REG_SQL.LIST_SERVERS_SELECT_SERVERS_2)).rows;
-      const by = Object.fromEntries(ex.map((r) => [Number(r[0]), r]));
-      for (const s of rows) { const r = by[s.id]; if (r) Object.assign(s, { installPath: r[1], persistenceTier: r[2], agentStatus: r[3], setupDone: Number(r[4]) === 1, agentHostname: r[5] }); }
+      const by = await regRepo.serverAgentFacts(conn);
+      for (const s of rows) { const r = by[s.id]; if (r) Object.assign(s, r); }
     } catch (_) {
       try {
-        const ex = (await conn.execute(REG_SQL.LIST_SERVERS_SELECT_SERVERS_3)).rows;
-        const by = Object.fromEntries(ex.map((r) => [Number(r[0]), r]));
-        for (const s of rows) { const r = by[s.id]; if (r) Object.assign(s, { installPath: r[1], persistenceTier: r[2], agentStatus: r[3], setupDone: true }); }
+        const by = await regRepo.serverAgentFactsBase(conn);
+        for (const s of rows) { const r = by[s.id]; if (r) Object.assign(s, r); }
       } catch (_2) { /* ignore */ }
     }
     try {   // batch 15: how a server/database is reached (agent vs hub-direct ATP)
-      const cm = Object.fromEntries((await conn.execute(REG_SQL.LIST_SERVERS_SELECT_SERVERS_4)).rows.map((r) => [Number(r[0]), r[1]]));
+      const cm = await regRepo.serverConnectionMethods(conn);
       for (const s of rows) s.connectionMethod = cm[s.id] || 'agent_pull';
     } catch (_) { /* ignore */ }
     let dbx = {};
-    try { dbx = Object.fromEntries((await conn.execute(REG_SQL.LIST_SERVERS_SELECT_DATABASES)).rows.map((r) => [Number(r[0]), r])); } catch (_) { /* migration 023 not applied */ }
+    try { dbx = await regRepo.databaseTypes(conn); } catch (_) { /* migration 023 not applied */ }
     for (const s of rows) {
-      let dbr;
       try {   // migration 019 columns; fall back cleanly if it has not been applied yet
-        dbr = (await conn.execute(
-          REG_SQL.LIST_SERVERS_SELECT_DATABASES_2, [s.id]
-        )).rows;
+        s.databases = await regRepo.serverDatabases(conn, s.id);
       } catch (_) {
-        dbr = (await conn.execute(
-          REG_SQL.LIST_SERVERS_SELECT_DATABASES_3, [s.id]
-        )).rows;
+        s.databases = await regRepo.serverDatabasesBase(conn, s.id);
       }
-      s.databases = dbr.map((r) => ({ id: Number(r[0]), name: r[1], version: r[2], cdbMode: r[3], role: r[4], environment: r[5],
-        connectionRef: r[6], sid: r[7], credManaged: Number(r[8]) === 1, roUser: r[9], wrUser: r[10] }));
       for (const d of s.databases) {
-        const x = dbx[d.id]; d.dbType = x ? x[1] || 'LOCAL' : 'LOCAL'; if (x && x[1] === 'ATP') { d.atpAlias = x[2]; d.atpUser = x[3]; d.atpWalletName = x[4]; }
-        d.pdbs = (await conn.execute(
-          REG_SQL.LIST_SERVERS_SELECT_PDBS, [d.id]
-        )).rows.map((r) => ({ id: Number(r[0]), name: r[1] }));
+        const x = dbx[d.id]; d.dbType = x ? x.dbType || 'LOCAL' : 'LOCAL'; if (x && x.dbType === 'ATP') { d.atpAlias = x.atpAlias; d.atpUser = x.atpUser; d.atpWalletName = x.atpWalletName; }
+        d.pdbs = await regRepo.databasePdbs(conn, d.id);
       }
     }
     return rows;
@@ -404,13 +391,9 @@ async function addServer({ hostname, ip, os, isOci, connectionRef, environment }
   if (!hostname) throw new Error('hostname is required');
   const conn = await (await getPool()).getConnection();
   try {
-    const exists = await conn.execute(REG_SQL.ADD_SERVER_SELECT_SERVERS, [hostname]);
-    if (exists.rows.length) throw new Error('server already exists: ' + hostname);
-    await conn.execute(
-      REG_SQL.ADD_SERVER_INSERT_SERVERS,
-      [hostname, ip || null, os || null, isOci ? 1 : 0, connectionRef || null, environment || 'RND']
-    );
-    const id = Number((await conn.execute(REG_SQL.ADD_SERVER_SELECT_SERVERS, [hostname])).rows[0][0]);
+    if ((await regRepo.serverIdByHostname(conn, hostname)) != null) throw new Error('server already exists: ' + hostname);   // D3c3
+    await regRepo.insertServer(conn, { hostname, ip: ip || null, os: os || null, isOci: isOci ? 1 : 0, connectionRef: connectionRef || null, environment: environment || 'RND' });
+    const id = await regRepo.newServerId(conn, hostname);
     await conn.commit();
     return { id, hostname };
   } catch (e) { await conn.rollback(); throw e; }
@@ -422,16 +405,13 @@ async function addDatabase({ serverId, name, version, cdbMode, role, connectionR
   const conn = await (await getPool()).getConnection();
   try {
     try {
-      await conn.execute(
-        REG_SQL.ADD_DATABASE_INSERT_DATABASES,
-        [Number(serverId), name, version || null, cdbMode || null, role || null, connectionRef || null, environment || 'RND',
-         sid || null, credManaged ? 1 : 0, credManaged ? 1 : 0, roUser || null, wrUser || null]
-      );
+      await regRepo.insertDatabase(conn, { serverId: Number(serverId), name, version: version || null, cdbMode: cdbMode || null, role: role || null, connectionRef: connectionRef || null,
+        environment: environment || 'RND', sid: sid || null, credManaged: credManaged ? 1 : 0, provisioned: credManaged ? 1 : 0, roUser: roUser || null, wrUser: wrUser || null });   // D3c3
     } catch (e) {
       if (/ORA-00904/.test(String(e.message))) throw new Error('Database onboarding columns are missing — apply migration 019_db_onboarding.sql first.');
       throw e;
     }
-    const id = Number((await conn.execute(REG_SQL.ADD_DATABASE_SELECT_DATABASES, [Number(serverId), name])).rows[0][0]);
+    const id = await regRepo.newDatabaseId(conn, Number(serverId), name);
     await conn.commit();
     return { id, serverId: Number(serverId), name };
   } catch (e) { await conn.rollback(); throw e; }
@@ -442,7 +422,7 @@ async function addDatabase({ serverId, name, version, cdbMode, role, connectionR
 // against the host's oratab and reports "unknown" rather than guessing, so a wrong value is harmless.
 async function serverInstallPath(id) {
   const conn = await (await getPool()).getConnection();
-  try { const r = await conn.execute(REG_SQL.SERVER_INSTALL_PATH_SELECT_SERVERS, [Number(id)]); return r.rows[0] ? r.rows[0][0] : null; }
+  try { return await regRepo.serverInstallPath(conn, id); }
   finally { conn.release(); }
 }
 async function setDatabaseSid(dbId, sid) {
@@ -452,8 +432,7 @@ async function setDatabaseSid(dbId, sid) {
   if (v && !/^[A-Za-z0-9_+#.$\-]{1,64}$/.test(v)) throw new Error('invalid SID');
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(REG_SQL.SET_DATABASE_SID_UPDATE_DATABASES, [v, id]);
-    if (!r.rowsAffected) throw new Error('database not found');
+    if (!(await regRepo.setDatabaseSid(conn, id, v))) throw new Error('database not found');   // D3c3
     await conn.commit();
     return { id, sid: v };
   } catch (e) { await conn.rollback(); throw e; }
@@ -464,7 +443,7 @@ async function addPdb({ databaseId, pdbName }) {
   if (!databaseId || !pdbName) throw new Error('databaseId and pdb name are required');
   const conn = await (await getPool()).getConnection();
   try {
-    await conn.execute(REG_SQL.ADD_PDB_INSERT_PDBS, [Number(databaseId), pdbName]);
+    await regRepo.insertPdb(conn, Number(databaseId), pdbName);   // D3c3
     await conn.commit();
     return { databaseId: Number(databaseId), pdbName };
   } catch (e) { await conn.rollback(); throw e; }

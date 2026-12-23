@@ -5,7 +5,7 @@ import { DG_GAP_CRIT, DG_GAP_WARN, DG_GROUP_CACHE_MS, DG_LAG_CRIT_S, DG_LAG_WARN
 import { emitNotification } from './notifications.js';
 import { assertDbScope, readDataGuard } from './reads.js';
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 
 export function dgGapTone(g) { return g == null ? 'unknown' : g <= 1 ? 'ok' : g > DG_GAP_CRIT ? 'crit' : 'warn'; }
 export function dgLagTone(s) { return s == null ? 'unknown' : s >= DG_LAG_CRIT_S ? 'crit' : s >= DG_LAG_WARN_S ? 'warn' : 'ok'; }
@@ -34,11 +34,7 @@ export function dgStatusParts(sb) {
 export async function dgResolveSibling(conn, anchorId, dest) {
   const keys = [dest.db_unique_name, dest.destination].map((x) => String(x || '').toUpperCase()).filter(Boolean);
   if (!keys.length) return null;
-  const r = await conn.execute(
-    REG_SQL.DG_RESOLVE_SIBLING_SELECT_DATABASES,
-    { aid: anchorId, k1: keys[0], k2: keys[1] || keys[0] });
-  const row = r.rows[0] || null;
-  return row || null;
+  return await regRepo.dgSibling(conn, anchorId, keys[0], keys[1] || keys[0]);   // D3c3 (an object since Batch 58)
 }
 // Given a standby's live facts, find the registered PRIMARY of its DR group so the group view can be
 // re-anchored on the primary (archives/seq/DR_ALERT_HISTORY live there, not on a MOUNTED standby).
@@ -49,17 +45,17 @@ export async function dgFindPrimary(conn, stbyDbId) {
   try {
     // The standby's primary is the registered LOCAL DB that shares its SID (or DB_NAME) with a PRIMARY role.
     // Purely registry-based (no cross-host agent dependency).
-    const me = (await conn.execute(REG_SQL.DG_FIND_PRIMARY_SELECT_DATABASES, { me: stbyDbId })).rows;
-    if (!me || me.length === 0) return null;
-    const [dbn, sid, role] = me[0];   // SELECT db_name, sid, role
+    const me = await regRepo.dbNameSidRole(conn, stbyDbId);   // D3c3
+    if (!me) return null;
+    const { dbName: dbn, sid, role } = me;
     if (!/STANDBY/i.test(String(role || ''))) return null;
     // Fetch all LOCAL primaries, then match in JS (avoids bind-in-conditional pitfalls in Oracle).
-    const pris = (await conn.execute(REG_SQL.DG_FIND_PRIMARY_SELECT_DATABASES_2)).rows;
-    const matches = (pris || []).filter((r) =>
-      (r[0] !== stbyDbId) &&
-      ((sid != null && String(r[2]).toUpperCase() === String(sid).toUpperCase()) ||
-       (dbn != null && String(r[1]).toUpperCase() === String(dbn).toUpperCase())));
-    return matches.length === 1 ? matches[0][0] : null;
+    const pris = await regRepo.localPrimaries(conn);
+    const matches = pris.filter((r) =>
+      (r.id !== stbyDbId) &&
+      ((sid != null && String(r.sid).toUpperCase() === String(sid).toUpperCase()) ||
+       (dbn != null && String(r.dbName).toUpperCase() === String(dbn).toUpperCase())));
+    return matches.length === 1 ? matches[0].id : null;
   } catch (_) { return null; }
 }
 // Cache of the last composed DR-group document per db, so a NON-FRESH dggroup open returns instantly
@@ -130,21 +126,20 @@ export async function readDgGroup(id, user, opts) {
         continue;
       }
       // Role drift: live role (cur) vs registry role (reg)
-      const liveRole = String(sib[6] || '').toUpperCase();
+      const liveRole = String(sib.liveRole || '').toUpperCase();
       let sibDrift = null;
       try {
-        const reg = await conn.execute(REG_SQL.READ_DG_GROUP_SELECT_DATABASES, { i: sib[0] });
-        const regRole = reg.rows.length ? String(reg.rows[0][0] || '').toUpperCase() : '';
+        const regRole = String((await regRepo.registeredRole(conn, sib.id)) || '').toUpperCase();
         const isStby = /STANDBY/.test(liveRole), isPri = liveRole === 'PRIMARY';
         const regStby = /STANDBY/.test(regRole), regPri = regRole === 'PRIMARY';
         if ((isStby !== regStby) || (isPri !== regPri)) sibDrift = { from: regRole || 'UNKNOWN', to: liveRole || 'UNKNOWN' };
       } catch (_) {}
       // Read the sibling's live DG (standby side).
-      let sb = { resolved: true, name: sib[1], db_unique_name: sib[5], db_id: sib[0], role: liveRole || 'unknown',
-        open_mode: sib[7], status: sib[8], age_h: sib[10] != null ? Math.round(sib[10] * 10) / 10 : null, drift: sibDrift };
-      if (sibDrift) drift.push({ db_id: sib[0], name: sib[1], ...sibDrift });
+      let sb = { resolved: true, name: sib.name, db_unique_name: sib.dbUniqueName, db_id: sib.id, role: liveRole || 'unknown',
+        open_mode: sib.openMode, status: sib.status, age_h: sib.ageSecs != null ? Math.round(sib.ageSecs * 10) / 10 : null, drift: sibDrift };
+      if (sibDrift) drift.push({ db_id: sib.id, name: sib.name, ...sibDrift });
       try {
-        const r = await readDataGuard(sib[0], user, Object.assign({}, opts, { fresh: true }));
+        const r = await readDataGuard(sib.id, user, Object.assign({}, opts, { fresh: true }));
         const sd = r.data || {};
         const st = sd.standby || {};
         sb.received_seq = st.received_seq; sb.applied_seq = st.applied_seq; sb.apply_gap = st.apply_gap;

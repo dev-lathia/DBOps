@@ -10,7 +10,7 @@ import { runRead } from './reads.js';
 import { readLive } from './live.js';
 import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 
 // Abandoned Add-Server cleanup: a "start Add Server" creates a PENDING reg_servers row + an
 // install token. If the flow is NEVER completed (token expired and was never used), the whole
@@ -21,16 +21,13 @@ export async function sweepAbandonedSetups() {
   const conn = await (await getPool()).getConnection();
   try {
     // Abandoned = PENDING, never setup_done, and no live unused token (expired or already used).
-    const ids = (await conn.execute(
-      REG_SQL.SWEEP_ABANDONED_SETUPS_SELECT_SERVERS,
-      { mins: INSTALL_TOKEN_TTL_MIN + ABANDON_AFTER_TTL_MIN }
-    )).rows.map((x) => Number(x[0]));
+    const ids = await regRepo.abandonedSetupIds(conn, INSTALL_TOKEN_TTL_MIN + ABANDON_AFTER_TTL_MIN);   // D3c3
     if (ids.length === 0) return 0;
     // child -> parent, in one transaction
     for (const id of ids) {
       await agtRepo.deleteTokensForServer(conn, id);   // D3c3
       await agtRepo.deleteCredentialsForServer(conn, id);
-      await conn.execute(REG_SQL.SWEEP_ABANDONED_SETUPS_DELETE_SERVERS, { s: id });
+      await regRepo.deleteServerRow(conn, id);
     }
     await conn.commit();
     if (ids.length) console.log('[sweep] removed ' + ids.length + ' abandoned Add-Server entr(y/ies): ' + ids.join(', '));
@@ -49,11 +46,10 @@ export async function syncPdbs(databaseId, user) {
   const conn = await (await getPool()).getConnection();
   const added = [];
   try {
-    const have = new Set((await conn.execute(
-      REG_SQL.SYNC_PDBS_SELECT_PDBS, { d: Number(databaseId) })).rows.map((x) => x[0]));
+    const have = new Set(await regRepo.registeredPdbNames(conn, databaseId));   // D3c3
     for (const n of found) {
       if (!/^[A-Za-z][A-Za-z0-9_$#]{0,127}$/.test(n) || have.has(n.toUpperCase())) continue;
-      await conn.execute(REG_SQL.SYNC_PDBS_INSERT_PDBS, { d: Number(databaseId), n });
+      await regRepo.insertRegisteredPdb(conn, databaseId, n);
       added.push(n);
     }
     await conn.commit();
@@ -97,13 +93,11 @@ export async function removeDatabase(databaseId, user) {
   const conn = await (await getPool()).getConnection();
   let row;
   try {
-    let r;
-    try { r = await conn.execute(REG_SQL.REMOVE_DATABASE_SELECT_DATABASES, [id]); }
-    catch (_) { r = await conn.execute(REG_SQL.REMOVE_DATABASE_SELECT_DATABASES_2, [id]); }
-    if (!r.rows.length) throw httpErr('unknown database', 404);
-    row = r.rows[0];
+    try { row = await regRepo.databaseForRemoval(conn, id); }   // D3c3
+    catch (_) { row = await regRepo.databaseForRemovalBase(conn, id); }
+    if (!row) throw httpErr('unknown database', 404);
   } finally { conn.release(); }
-  const [serverId, env, name, sid, managed] = [Number(row[0]), row[1], row[2], row[3], Number(row[4]) === 1];
+  const [serverId, env, name, sid, managed] = [Number(row.serverId), row.environment, row.name, row.sid, Number(row.credManaged) === 1];
   if (!envScoped(user, env)) throw httpErr('not scoped to this environment', 403);
   const steps = [];
   if (managed && sid) {
@@ -120,8 +114,8 @@ export async function removeDatabase(databaseId, user) {
   }
   const c3 = await (await getPool()).getConnection();
   try {
-    await c3.execute(REG_SQL.REMOVE_DATABASE_BEGIN_REMOVE_DATABASE, { id });
-    try { await c3.execute(REG_SQL.REMOVE_DATABASE_DELETE_DB_LOGTABLES, { id }); await c3.commit(); } catch (_e) { /* table not created yet (migration 031) */ }
+    await regRepo.removeDatabaseCascade(c3, id);
+    try { await regRepo.deleteDbLogtables(c3, id); await c3.commit(); } catch (_e) { /* table not created yet (migration 031) */ }
     steps.push({ name: 'registry', status: 'ok', detail: 'removed ' + name + ' and its telemetry/current-state rows from the registry' });
   } catch (e) {
     steps.push({ name: 'registry', status: 'error', detail: String(e.message).split('\n')[0].slice(0, 200) });
@@ -147,14 +141,13 @@ export async function removeServer(serverId, user) {
   const conn = await (await getPool()).getConnection();
   let host, env, method, dbNames, running;
   try {
-    const r = await conn.execute(REG_SQL.REMOVE_SERVER_SELECT_SERVERS, [id]);
-    if (!r.rows.length) throw httpErr('unknown server', 404);
-    [host, env, method] = [r.rows[0][0], r.rows[0][1], r.rows[0][2]];
+    const sv = await regRepo.serverForRemoval(conn, id);   // D3c3
+    if (!sv) throw httpErr('unknown server', 404);
+    [host, env, method] = [sv.hostname, sv.environment, sv.connectionMethod];
     if (!envScoped(user, env)) throw httpErr('not scoped to this environment', 403);
     if (String(method || '') === 'hub_direct')
       throw httpErr('This is the virtual "Oracle ATP (cloud)" server — it has no host. Remove its ATP databases instead; the entry itself stays.', 400);
-    const d = await conn.execute(REG_SQL.REMOVE_SERVER_SELECT_DATABASES, [id]);
-    dbNames = d.rows.map((x) => String(x[0]));
+    dbNames = await regRepo.serverDatabaseNames(conn, id);
     running = await actRepo.recentOpenServerJobs(conn, id);   // D3c3
   } finally { conn.release(); }
   if (dbNames.length) {
@@ -166,7 +159,7 @@ export async function removeServer(serverId, user) {
   const steps = [{ name: 'databases', status: 'ok', detail: 'no databases are registered on this server' }];
   const c2 = await (await getPool()).getConnection();
   try {
-    await c2.execute(REG_SQL.REMOVE_SERVER_BEGIN_REMOVE_SERVER, { id });
+    await regRepo.removeServerCascade(c2, id);
     steps.push({ name: 'registry', status: 'ok', detail: `removed ${host}, its agent credential and install tokens, and its current-state / history rows` });
   } catch (e) {
     const m = String(e.message || '');
@@ -181,8 +174,6 @@ export async function removeServer(serverId, user) {
 export async function dbIdsForServer(serverId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      REG_SQL.DB_IDS_FOR_SERVER_SELECT_DATABASES, { s: Number(serverId) });
-    return r.rows.map((x) => Number(x[0]));
+    return await regRepo.databaseIdsOfServer(conn, serverId);   // D3c3
   } finally { conn.release(); }
 }

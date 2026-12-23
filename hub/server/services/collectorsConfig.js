@@ -4,7 +4,7 @@ import { getPool } from '../db/pool.js';
 import { httpErr } from '../lib/util.js';
 import { COLLECTOR_DEFS, DSN_RE, SCHED_CACHE_MS, SID_RE } from '../config/constants.js';
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 
 export let schedCache = { at: 0, rows: null };
@@ -32,10 +32,10 @@ export async function agentConfig(serverId) {
   const conn = await (await getPool()).getConnection();
   let db_targets = [];
   try {
-    let r;
-    try { r = await conn.execute(REG_SQL.AGENT_CONFIG_SELECT_DATABASES, { s: Number(serverId) }); }
-    catch (_) { r = await conn.execute(REG_SQL.AGENT_CONFIG_SELECT_DATABASES_2, { s: Number(serverId) }); }
-    db_targets = r.rows.map((x) => ({ id: Number(x[0]), dsn: x[1] && DSN_RE.test(String(x[1]).trim()) ? String(x[1]).trim() : null, sid: x[2] && SID_RE.test(String(x[2])) ? String(x[2]) : null }));
+    let t;
+    try { t = await regRepo.agentDbTargets(conn, serverId); }   // D3c3
+    catch (_) { t = await regRepo.agentDbTargetsBase(conn, serverId); }
+    db_targets = t.map((x) => ({ id: x.id, dsn: x.connectionRef && DSN_RE.test(String(x.connectionRef).trim()) ? String(x.connectionRef).trim() : null, sid: x.sid && SID_RE.test(String(x.sid)) ? String(x.sid) : null }));
   } finally { conn.release(); }
   const cfg = { schedule: Object.keys(schedule).length ? schedule : undefined, db_targets };
   cfgCache.set(serverId, { at: Date.now(), cfg });

@@ -11,7 +11,7 @@ import { DEFAULT_AGENT_HOME, ENVIRONMENTS, INSTALL_TOKEN_TTL_MIN, TIER_MAP } fro
 import { emitNotification } from './notifications.js';
 import { authenticateAgent } from './agentBus.js';
 import * as agtRepo from '../db/repositories/agt.js';   // D3c3: repository
-import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
 
 // ===========================================================================
 // 1. generateInstall(serverId, createdById)
@@ -23,8 +23,7 @@ export async function generateInstall(serverId, createdById) {
   createdById = Number(createdById);
   const conn = await (await getPool()).getConnection();
   try {
-    const s = await conn.execute(REG_SQL.GENERATE_INSTALL_SELECT_SERVERS, { id: serverId });
-    if (s.rows.length === 0) throw new Error('server not found: ' + serverId);
+    if (!(await regRepo.serverExists(conn, serverId))) throw new Error('server not found: ' + serverId);   // D3c3
 
     const rawToken = randomSecret(32);                       // 32 bytes -> 64 hex chars
     const tokenHash = sha256hex(rawToken);                   // store hash only
@@ -67,21 +66,15 @@ export async function enroll(p) {
     await agtRepo.burnToken(conn, tokenId);
 
     // mark the server VERIFIED on first successful enrollment
-    const sv = await conn.execute(
-      REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS, { sid: serverId }
-    );
-    if (sv.rows.length && sv.rows[0][0] === 'PENDING') {
-      await conn.execute(
-        REG_SQL.INGEST_TELEMETRY_UPDATE_SERVERS,
-        { sid: serverId }
-      );
+    if ((await regRepo.verificationStatus(conn, serverId)) === 'PENDING') {   // D3c3
+      await regRepo.markServerVerified(conn, serverId);
     }
 
     try { await recordAgentHost(conn, serverId, p2.host); } catch (_) { /* facts are best-effort; enrollment must not fail on them */ }
     try {
-      const nm = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS_2, { sid: serverId });
-      if (nm.rows.length) await emitNotification(conn, { severity: 'ok', category: 'agent', title: 'Agent connected: ' + nm.rows[0][0],
-        message: 'The agent enrolled successfully and is now reporting.', env: nm.rows[0][1], serverId });
+      const nm = await regRepo.serverNameEnv(conn, serverId);
+      if (nm) await emitNotification(conn, { severity: 'ok', category: 'agent', title: 'Agent connected: ' + nm.hostname,
+        message: 'The agent enrolled successfully and is now reporting.', env: nm.environment, serverId });
     } catch (_) { /* never fail enrollment on a notification */ }
     await conn.commit();
     return { rawCred };                                       // rawCred shown exactly once here
@@ -162,12 +155,10 @@ export async function recordAgentHost(conn, serverId, h) {
     path: strOrNull(h.install_dir, 512), tier: TIER_MAP[String(h.tier || '')] || null,
   };
   try {
-    await conn.execute(
-      REG_SQL.RECORD_AGENT_HOST_UPDATE_SERVERS, vals);
+    await regRepo.recordAgentHost(conn, vals);   // D3c3
   } catch (e) {
     if (!/ORA-00904/.test(String(e.message))) throw e;      // migration 022 not applied yet: everything except the new column
-    await conn.execute(
-      REG_SQL.RECORD_AGENT_HOST_UPDATE_SERVERS_2, { sid: vals.sid, ip: vals.ip, os: vals.os, path: vals.path, tier: vals.tier });
+    await regRepo.recordAgentHostBase(conn, vals);
   }
 }
 export function agentPackageBuffer() {
@@ -206,12 +197,10 @@ export async function quickAddServer({ label, environment, createdBy }) {
   try {
     let name = strOrNull(label, 256);
     if (name) {
-      const ex = await conn.execute(REG_SQL.QUICK_ADD_SERVER_SELECT_SERVERS, { n: name });
-      if (ex.rows.length) throw Object.assign(new Error('a server with this label already exists'), { status: 409 });
+      if (await regRepo.labelTaken(conn, name)) throw Object.assign(new Error('a server with this label already exists'), { status: 409 });
     } else name = 'new-server-' + crypto.randomBytes(3).toString('hex');   // replaced by the post-connect form
-    await conn.execute(
-      REG_SQL.QUICK_ADD_SERVER_INSERT_SERVERS, { n: name, e: env, u: createdBy || null });
-    const id = Number((await conn.execute(REG_SQL.QUICK_ADD_SERVER_SELECT_SERVERS_2, { n: name })).rows[0][0]);
+    await regRepo.insertPendingServer(conn, { name, environment: env, createdBy });   // D3c3
+    const id = await regRepo.newestServerIdByName(conn, name);
     await conn.commit();
     return { id, hostname: name, environment: env };
   } catch (e) {
@@ -236,7 +225,7 @@ export async function revokeCredential(serverId) {
   try {
     const revoked = await agtRepo.revokeActiveCredential(conn, sid);   // D3c3
     await agtRepo.burnOpenTokens(conn, sid);
-    await conn.execute(REG_SQL.REVOKE_CREDENTIAL_UPDATE_SERVERS, { s: sid });
+    await regRepo.markServerPending(conn, sid);
     await conn.commit();
     return { revoked };
   } catch (e) { await conn.rollback(); throw e; }
@@ -246,11 +235,11 @@ export async function serverSetupState(serverId) {
   const sid = Number(serverId);
   const conn = await (await getPool()).getConnection();
   try {
-    let r;   // D3c2: both versions of the statement are fixed text in the catalogue
-    try { r = await conn.execute(REG_SQL.SERVER_SETUP_STATE_SELECT_SERVERS, { sid }); }
-    catch (e) { if (!/ORA-00904/.test(String(e.message))) throw e; r = await conn.execute(REG_SQL.SERVER_SETUP_STATE_SELECT_SERVERS_OLD, { sid }); }
-    if (!r.rows.length) throw Object.assign(new Error('server not found'), { status: 404 });
-    const [host, env, setupDone, agentHost, ip, os, ipath, tier, vs, owner, tags, cred, ver, tokExp] = r.rows[0];
+    let r;   // D3c3: both versions of the statement, in the repository
+    try { r = await regRepo.setupState(conn, sid); }
+    catch (e) { if (!/ORA-00904/.test(String(e.message))) throw e; r = await regRepo.setupStateBase(conn, sid); }
+    if (!r) throw Object.assign(new Error('server not found'), { status: 404 });
+    const { hostname: host, environment: env, setupDone, agentHostname: agentHost, ip, os, installPath: ipath, tier, verification: vs, owner, tags, credentialStatus: cred, agentVersion: ver, tokenExpiresAt: tokExp } = r;
     let state;
     if (cred === 'ACTIVE') state = vs === 'VERIFIED' ? 'ONLINE' : vs === 'OFFLINE' ? 'OFFLINE' : 'CONNECTING';
     else state = tokExp ? 'WAITING' : (cred === 'REVOKED' ? 'REVOKED' : 'EXPIRED');
@@ -270,12 +259,9 @@ export async function completeServerSetup(serverId, { label, environment, owner,
   if (!env) throw Object.assign(new Error('environment must be RND, DEV, TEST or PROD'), { status: 400 });
   const conn = await (await getPool()).getConnection();
   try {
-    const dup = await conn.execute(REG_SQL.COMPLETE_SERVER_SETUP_SELECT_SERVERS, { n: name, s: sid });
-    if (dup.rows.length) throw Object.assign(new Error('another server already uses this label'), { status: 409 });
-    const r = await conn.execute(
-      REG_SQL.COMPLETE_SERVER_SETUP_UPDATE_SERVERS,
-      { n: name, e: env, o: strOrNull(owner, 255), t: strOrNull(tags, 1024), s: sid });
-    if (!r.rowsAffected) throw Object.assign(new Error('server not found'), { status: 404 });
+    if (await regRepo.labelTakenByOther(conn, name, sid)) throw Object.assign(new Error('another server already uses this label'), { status: 409 });   // D3c3
+    const changed = await regRepo.completeSetup(conn, { name, environment: env, owner: strOrNull(owner, 255), tags: strOrNull(tags, 1024), serverId: sid });
+    if (!changed) throw Object.assign(new Error('server not found'), { status: 404 });
     await conn.commit();
     return { server_id: sid, label: name, environment: env };
   } catch (e) { try { await conn.rollback(); } catch (_) { /* ignore */ } throw e; }
@@ -284,16 +270,15 @@ export async function completeServerSetup(serverId, { label, environment, owner,
 export async function agentStatuses() {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      REG_SQL.AGENT_STATUSES_SELECT_SERVERS);
+    const rows = await regRepo.agentStatusRows(conn);   // D3c3
     const latest = latestAgentVersion();
     const out = {};
-    for (const x of r.rows) {
-      const rv = x[2] || null;
-      out[Number(x[0])] = {
-        status: x[1], version: rv, latest,
+    for (const x of rows) {
+      const rv = x.reportedVersion || null;
+      out[x.serverId] = {
+        status: x.status, version: rv, latest,
         update_available: !!(rv && latest && rv !== latest),
-        last_heartbeat_at: x[3] ? new Date(x[3]).toISOString() : null,
+        last_heartbeat_at: x.lastHeartbeatAt ? new Date(x.lastHeartbeatAt).toISOString() : null,
       };
     }
     return out;
