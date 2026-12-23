@@ -89,18 +89,18 @@ const REG_SERVERS = [
 
 // ---- Fleet overview (drives Overview KPIs, Needs Attention, Inventory, and sidebar status dots) ----
 const FLEET_SERVERS = [
-  { id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', os: 'Oracle Linux 8.9', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu_pct: 34, mem_pct: 62, load_1m: 1.42, disk_max: 68, uptime_sec: 3888000, updated_at: isoAgo(1) },
-  { id: 2, hostname: 'ora-prod-02.example.com', ip: '10.0.10.12', os: 'Oracle Linux 8.9', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu_pct: 18, mem_pct: 54, load_1m: 0.71, disk_max: 64, uptime_sec: 3888000, updated_at: isoAgo(1) },
-  { id: 3, hostname: 'ora-test-01.example.com', ip: '10.0.20.11', os: 'Oracle Linux 9.2', environment: 'TEST', status: 'warn', agent: 'VERIFIED', cpu_pct: 48, mem_pct: 76, load_1m: 2.15, disk_max: 86, uptime_sec: 1296000, updated_at: isoAgo(2) },
-  { id: 4, hostname: 'ora-dev-01.example.com', ip: '10.0.30.11', os: 'Oracle Linux 9.2', environment: 'DEV', status: 'ok', agent: 'VERIFIED', cpu_pct: 22, mem_pct: 49, load_1m: 0.88, disk_max: 52, uptime_sec: 864000, updated_at: isoAgo(1) },
-  { id: 5, hostname: 'ora-rnd-01.example.com', ip: '10.0.40.11', os: 'Oracle Linux 9.2', environment: 'RND', status: 'warn', agent: 'VERIFIED', cpu_pct: 67, mem_pct: 81, load_1m: 3.10, disk_max: 74, uptime_sec: 432000, updated_at: isoAgo(3) },
+  { id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', os: 'Oracle Linux 8.9', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu: 34, mem: 62, disk_root: 42, disk_u01: 68, cpu_pct: 34, mem_pct: 62, load_1m: 1.42, disk_max: 68, uptime_sec: 3888000, updated_at: isoAgo(1) },
+  { id: 2, hostname: 'ora-prod-02.example.com', ip: '10.0.10.12', os: 'Oracle Linux 8.9', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu: 18, mem: 54, disk_root: 38, disk_u01: 64, cpu_pct: 18, mem_pct: 54, load_1m: 0.71, disk_max: 64, uptime_sec: 3888000, updated_at: isoAgo(1) },
+  { id: 3, hostname: 'ora-test-01.example.com', ip: '10.0.20.11', os: 'Oracle Linux 9.2', environment: 'TEST', status: 'warn', agent: 'VERIFIED', cpu: 48, mem: 76, disk_root: 51, disk_u01: 86, cpu_pct: 48, mem_pct: 76, load_1m: 2.15, disk_max: 86, uptime_sec: 1296000, updated_at: isoAgo(2) },
+  { id: 4, hostname: 'ora-dev-01.example.com', ip: '10.0.30.11', os: 'Oracle Linux 9.2', environment: 'DEV', status: 'ok', agent: 'VERIFIED', cpu: 22, mem: 49, disk_root: 31, disk_u01: 52, cpu_pct: 22, mem_pct: 49, load_1m: 0.88, disk_max: 52, uptime_sec: 864000, updated_at: isoAgo(1) },
+  { id: 5, hostname: 'ora-rnd-01.example.com', ip: '10.0.40.11', os: 'Oracle Linux 9.2', environment: 'RND', status: 'warn', agent: 'VERIFIED', cpu: 67, mem: 81, disk_root: 45, disk_u01: 74, cpu_pct: 67, mem_pct: 81, load_1m: 3.10, disk_max: 74, uptime_sec: 432000, updated_at: isoAgo(3) },
 ];
 
 const FLEET_DATABASES = [
   {
-    id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', server_id: 1, hostname: 'ora-prod-01.example.com',
-    environment: 'PROD', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '19.22.0.0.0',
-    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 1420.5, sessions_active: 42, sessions_total: 128, fra_pct: 41, dg_lag_sec: 0,
+    id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', server_id: 1, host: 'ora-prod-01.example.com', hostname: 'ora-prod-01.example.com',
+    env: 'PROD', environment: 'PROD', db_type: 'LOCAL', cdb: true, pdbs: 3, role: 'PRIMARY', version: '19.22.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 1420.5, uptime: '45d 12h', sessions_active: 42, sessions_total: 128, fra_pct: 41, dg_lag_sec: 0,
     pdb_list: [
       { name: 'CORE_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 640, registered_id: 101 },
       { name: 'REPORT_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 480, registered_id: 102 },
@@ -108,45 +108,45 @@ const FLEET_DATABASES = [
     ],
   },
   {
-    id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', server_id: 2, hostname: 'ora-prod-02.example.com',
-    environment: 'PROD', db_type: 'LOCAL', cdb: true, role: 'PHYSICAL STANDBY', version: '19.22.0.0.0',
-    instance_status: 'MOUNTED', open_mode: 'MOUNTED', status: 'ok', size_gb: 1420.5, sessions_active: 4, sessions_total: 18, fra_pct: 38, dg_lag_sec: 2,
+    id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', server_id: 2, host: 'ora-prod-02.example.com', hostname: 'ora-prod-02.example.com',
+    env: 'PROD', environment: 'PROD', db_type: 'LOCAL', cdb: true, pdbs: 0, role: 'PHYSICAL STANDBY', version: '19.22.0.0.0',
+    instance_status: 'MOUNTED', open_mode: 'MOUNTED', status: 'ok', size_gb: 1420.5, uptime: '45d 12h', sessions_active: 4, sessions_total: 18, fra_pct: 38, dg_lag_sec: 2,
     pdb_list: [],
   },
   {
-    id: 12, name: 'TESTDB26', db_unique_name: 'TESTDB26', server_id: 3, hostname: 'ora-test-01.example.com',
-    environment: 'TEST', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '26.1.0.0.0',
-    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'warn', size_gb: 485.2, sessions_active: 14, sessions_total: 46, fra_pct: 79, dg_lag_sec: null,
+    id: 12, name: 'TESTDB26', db_unique_name: 'TESTDB26', server_id: 3, host: 'ora-test-01.example.com', hostname: 'ora-test-01.example.com',
+    env: 'TEST', environment: 'TEST', db_type: 'LOCAL', cdb: true, pdbs: 2, role: 'PRIMARY', version: '26.1.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'warn', size_gb: 485.2, uptime: '15d 04h', sessions_active: 14, sessions_total: 46, fra_pct: 79, dg_lag_sec: null,
     pdb_list: [
       { name: 'APP_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 310, registered_id: 104 },
       { name: 'QA_PDB', open_mode: 'READ ONLY', restricted: 'YES', size_gb: 175.2, registered_id: 105 },
     ],
   },
   {
-    id: 13, name: 'DEVDB1', db_unique_name: 'DEVDB1', server_id: 4, hostname: 'ora-dev-01.example.com',
-    environment: 'DEV', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '19.22.0.0.0',
-    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 312.0, sessions_active: 9, sessions_total: 32, fra_pct: 29, dg_lag_sec: null,
+    id: 13, name: 'DEVDB1', db_unique_name: 'DEVDB1', server_id: 4, host: 'ora-dev-01.example.com', hostname: 'ora-dev-01.example.com',
+    env: 'DEV', environment: 'DEV', db_type: 'LOCAL', cdb: true, pdbs: 2, role: 'PRIMARY', version: '19.22.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 312.0, uptime: '10d 08h', sessions_active: 9, sessions_total: 32, fra_pct: 29, dg_lag_sec: null,
     pdb_list: [
       { name: 'DEV_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 210, registered_id: 106 },
       { name: 'SANDBOX_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 102, registered_id: 107 },
     ],
   },
   {
-    id: 14, name: 'RNDDB26', db_unique_name: 'RNDDB26', server_id: 5, hostname: 'ora-rnd-01.example.com',
-    environment: 'RND', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '26.1.0.0.0',
-    instance_status: 'DOWN', open_mode: 'MOUNTED', status: 'crit', size_gb: 180.0, sessions_active: 0, sessions_total: 0, fra_pct: 22, dg_lag_sec: null,
+    id: 14, name: 'RNDDB26', db_unique_name: 'RNDDB26', server_id: 5, host: 'ora-rnd-01.example.com', hostname: 'ora-rnd-01.example.com',
+    env: 'RND', environment: 'RND', db_type: 'LOCAL', cdb: true, pdbs: 1, role: 'PRIMARY', version: '26.1.0.0.0',
+    instance_status: 'DOWN', open_mode: 'MOUNTED', status: 'crit', size_gb: 180.0, uptime: '0m', sessions_active: 0, sessions_total: 0, fra_pct: 22, dg_lag_sec: null,
     pdb_list: [{ name: 'LAB_PDB', open_mode: 'MOUNTED', restricted: 'NO', size_gb: 180, registered_id: 108 }],
   },
   {
-    id: 15, name: 'RNDDB19', db_unique_name: 'RNDDB19', server_id: 5, hostname: 'ora-rnd-01.example.com',
-    environment: 'RND', db_type: 'LOCAL', cdb: false, role: 'PRIMARY', version: '19.21.0.0.0',
-    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 96.4, sessions_active: 5, sessions_total: 16, fra_pct: 33, dg_lag_sec: null,
+    id: 15, name: 'RNDDB19', db_unique_name: 'RNDDB19', server_id: 5, host: 'ora-rnd-01.example.com', hostname: 'ora-rnd-01.example.com',
+    env: 'RND', environment: 'RND', db_type: 'LOCAL', cdb: false, pdbs: 0, role: 'PRIMARY', version: '19.21.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 96.4, uptime: '5d 19h', sessions_active: 5, sessions_total: 16, fra_pct: 33, dg_lag_sec: null,
     pdb_list: [],
   },
   {
-    id: 20, name: 'ATP_ANALYTICS', db_unique_name: 'ATP_ANALYTICS', server_id: 6, hostname: 'OCI Autonomous',
-    environment: 'PROD', db_type: 'ATP', cdb: false, role: 'AUTONOMOUS', version: '23ai',
-    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 412.8, sessions_active: 19, sessions_total: 52, fra_pct: 0, dg_lag_sec: null,
+    id: 20, name: 'ATP_ANALYTICS', db_unique_name: 'ATP_ANALYTICS', server_id: 6, host: 'OCI Autonomous', hostname: 'OCI Autonomous',
+    env: 'PROD', environment: 'PROD', db_type: 'ATP', cdb: false, pdbs: 0, role: 'AUTONOMOUS', version: '23ai',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 412.8, uptime: '90d 00h', sessions_active: 19, sessions_total: 52, fra_pct: 0, dg_lag_sec: null,
     pdb_list: [],
   },
 ];
@@ -162,9 +162,9 @@ const DEMO_TABLESPACES = [
 ];
 
 const DEMO_ALERTS = [
-  { id: 501, kind: 'db_down', sev: 'crit', severity: 'CRITICAL', status: 'OPEN', env: 'RND', target_type: 'DATABASE', target_id: 14, target_name: 'RNDDB26', title: 'Database RNDDB26 is DOWN', detail: 'Instance RNDDB26 on ora-rnd-01.example.com stopped (clean shutdown).', first_seen: isoAgo(18), last_seen: isoAgo(3), acked_by: null },
-  { id: 502, kind: 'tablespace_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, target_name: 'TESTDB26 / APP_PDB', title: 'Tablespace USERS at 86% (TESTDB26)', detail: 'Projected full in ~12 days at 2.3 GB/day growth.', first_seen: isoAgo(140), last_seen: isoAgo(2), acked_by: null },
-  { id: 503, kind: 'fra_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, target_name: 'TESTDB26', title: 'Fast Recovery Area at 79%', detail: 'Archivelog retention approaching FRA warning threshold (80%).', first_seen: isoAgo(95), last_seen: isoAgo(2), acked_by: null },
+  { id: 501, kind: 'db_down', sev: 'crit', severity: 'CRITICAL', status: 'OPEN', env: 'RND', target_type: 'DATABASE', target_id: 14, db_id: 14, source: 'RNDDB26', host: 'ora-rnd-01.example.com', target_name: 'RNDDB26', title: 'Database RNDDB26 is DOWN', msg: 'Instance RNDDB26 stopped (clean shutdown).', detail: 'Instance RNDDB26 on ora-rnd-01.example.com stopped (clean shutdown).', since: isoAgo(18), first_seen: isoAgo(18), last_seen: isoAgo(3), acked_by: null },
+  { id: 502, kind: 'tablespace_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, db_id: 12, source: 'TESTDB26', host: 'ora-test-01.example.com', target_name: 'TESTDB26 / APP_PDB', title: 'Tablespace USERS at 86% (TESTDB26)', msg: 'Tablespace USERS at 86% · projected full in ~12 days.', detail: 'Projected full in ~12 days at 2.3 GB/day growth.', since: isoAgo(140), first_seen: isoAgo(140), last_seen: isoAgo(2), acked_by: null },
+  { id: 503, kind: 'fra_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, db_id: 12, source: 'TESTDB26', host: 'ora-test-01.example.com', target_name: 'TESTDB26', title: 'Fast Recovery Area at 79%', msg: 'FRA at 79% · approaching warning threshold (80%).', detail: 'Archivelog retention approaching FRA warning threshold (80%).', since: isoAgo(95), first_seen: isoAgo(95), last_seen: isoAgo(2), acked_by: null },
 ];
 
 const DEMO_ARCH_POINTS = Array.from({ length: 24 }, (_, i) => ({
@@ -364,10 +364,10 @@ function handleDemoApi(url, opts = {}) {
   if (p === '/api/atp/pack') return jsonRes({ ok: true, pack: q.get('pack') || 'overview', verdict: 'HEALTHY', tiles: [{ label: 'ECPUs', value: '4 → 12', status: 'ok' }, { label: 'Storage', value: '40%', status: 'ok' }, { label: 'Wait Queue', value: '0', status: 'ok' }] });
 
   // Broadcasts, Maintenance, Audit, Admin
-  if (p.startsWith('/api/broadcasts')) return jsonRes({ broadcasts: [], items: [], unread: 0, templates: [], directory: [DEMO_USER] });
+  if (p.startsWith('/api/broadcasts')) return jsonRes({ received: [], sent: [], broadcasts: [], items: [], unread: 0, templates: [], directory: { users: [DEMO_USER], groups: [] } });
   if (p.startsWith('/api/maintenance')) return jsonRes({ windows: [], items: [], active: [] });
   if (p.startsWith('/api/audit')) return jsonRes({ events: [], items: [], total: 0, facets: { actors: [], categories: [] } });
-  if (p.startsWith('/api/notifications')) return jsonRes({ notifications: [], unread: 0 });
+  if (p.startsWith('/api/notifications')) return jsonRes({ items: [], notifications: [], unread: 0, lastSeen: 0 });
   if (p === '/api/admin/users') return jsonRes({ users: [DEMO_USER] });
   if (p === '/api/admin/alert-thresholds') return jsonRes({ settings: [], env_overrides: {} });
   if (p === '/api/admin/retention') return jsonRes({ rules: [] });
