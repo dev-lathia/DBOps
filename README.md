@@ -1,6 +1,6 @@
 # DBOps — Database Operations & Server Monitoring Platform
 
-**DBOps** is a unified operations, monitoring, and management platform for **Oracle Databases (19c / 26ai CDB & PDB)**, **Oracle Autonomous Databases (ATP)**, and **host servers**.
+**DBOps** is a unified, multi-engine operations, monitoring, and management platform—currently supporting **Oracle Databases (19c / 26ai CDB & PDB)**, **Oracle Autonomous Databases (ATP)**, and **host servers**, with **MySQL** support on the roadmap.
 
 ---
 
@@ -23,7 +23,7 @@ flowchart LR
   Hub -->|Metadata & History| MetaDB[("Hub Metadata PDB")]
   Hub -->|Wallet Connection| ATP[("OCI Autonomous DB")]
   Hub -->|Cataloged Actions & Polling| Agent["Host Agent (Python 3)"]
-  Agent -->|SQL*Plus / Telemetry| TargetDB[("Oracle CDB / PDB")]
+  Agent -->|SQL*Plus / Telemetry| TargetDB[("Target DB (Oracle / Future: MySQL)")]
 ```
 
 | Directory | Component | Description |
@@ -81,6 +81,13 @@ python3 agent/dbops_agent.py --hub "$DBOPS_HUB"
 > - **Screenshots / Walkthrough GIF:** Add screenshots or a short screen recording to `docs/media/` and embed them here so visitors immediately see the dashboard, maps, and ATP views.
 > - **Live Read-Only Demo:** Host a sandboxed read-only instance (e.g., behind a reverse proxy with a demo viewer account) and link it here.
 > - **Static UI Preview:** Deploy the built frontend (`hub/web/dist`) with mock data on GitHub Pages or Vercel for instant interactive previews.
+
+---
+
+## Roadmap
+
+- **Multi-Engine Support (MySQL):** Engine-aware architecture (`engine` field in the registry) designed to extend monitoring, backups, and operational workflows to **MySQL** alongside Oracle.
+- **Upcoming Phases:** Performance analytics, expanded object/daily operations, fleet & server views, scripts & schedules, and AI-assisted operations.
 
 ---
 
