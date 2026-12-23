@@ -4,7 +4,8 @@
 //    own tab, e.g. a mounted standby hiding the Data Guard tab) REPLACES the entry instead, so Back never bounces.
 //  * URL -> state: the first render starts from the address (a bookmark or a shared link), and popstate (Back /
 //    Forward) sets the state again. Writing state that already matches the address pushes nothing.
-//  * A link to a database / server that is no longer registered goes to the overview (replacing the entry).
+//  * A link to a database / server that is no longer registered goes to the overview (replacing the entry) — or, Brand 2, when the
+//    shell passes onMissing, to the 404 page (the address stays, so the page can show which part is gone).
 // No router library and no hub change: the hub already answers every non-file path with index.html.
 import { useEffect, useRef } from 'react';
 import { idExists, pathToState, stateToPath } from '../lib/routes';
@@ -16,7 +17,7 @@ export function initialRoute() {
   return r ? { id: r.id, tab: r.tab || 'health' } : { id: 'overview', tab: 'health' };
 }
 
-export function useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers, regLoading }) {
+export function useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers, regLoading, onMissing }) {
   const first = useRef(true);
   const lastPageChange = useRef({ id: null, at: 0 });
 
@@ -38,7 +39,8 @@ export function useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers
   useEffect(() => {
     if (!hasWindow) return undefined;
     const onPop = () => {
-      const r = pathToState(window.location.pathname) || { id: 'overview', tab: null };
+      const r = pathToState(window.location.pathname);
+      if (!r) return;                                        // Brand 2: an unknown address is App's 404 page; the shell is leaving
       lastPageChange.current = { id: r.id, at: 0 };          // a Back/Forward is never treated as a correction
       if (r.tab) setDbTab(r.tab);
       setSelectedId(r.id);
@@ -50,6 +52,9 @@ export function useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers
   // a bookmark to something that is not in the registry (any more): overview, without a Back loop
   useEffect(() => {
     if (!hasWindow || regLoading || !servers || !servers.length) return;
-    if (!idExists(selectedId, servers)) { window.history.replaceState(null, '', '/'); setSelectedId('overview'); }
+    if (!idExists(selectedId, servers)) {
+      if (onMissing) { onMissing(); return; }
+      window.history.replaceState(null, '', '/'); setSelectedId('overview');
+    }
   }, [selectedId, servers, regLoading]);   // eslint-disable-line react-hooks/exhaustive-deps
 }

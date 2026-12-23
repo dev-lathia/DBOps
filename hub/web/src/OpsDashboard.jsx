@@ -189,7 +189,10 @@ import { DatabaseDetail } from './features/database/DatabaseDetail';
 
 
 
-export default function OpsConsoleV3({ user, onLogout }) {
+// Brand 2: onProgress({ registry, fleet, alerts, crit, warn }) tells App how far the first load is (the Boot meter's steps and the
+// Power on welcome line); brandBuild = the app opened fast (no Boot meter), so the sidebar logo builds itself once in miniature.
+// onNotFound = a bookmarked database / server is no longer registered: App shows the 404 page for that address.
+export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, brandBuild = false }) {
   // theme = the user's choice ('dark' | 'light' | 'system'); mode = what is actually shown
   const [theme, setThemeRaw] = useState(() => { try { return localStorage.getItem('dbops_theme_override') || 'dark'; } catch (_e) { return 'dark'; } });
   const setTheme = (v) => { try { localStorage.setItem('dbops_theme_override', v); } catch (_e) {} setThemeRaw(v); };
@@ -220,7 +223,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   // Batch 46 (D2): the first page comes from the address (bookmark / shared link); useUrlSync keeps them in step after that
   const [selectedId, setSelectedId] = useState(() => initialRoute().id);
   const [dbTab, setDbTab] = useState(() => initialRoute().tab);
-  useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers, regLoading });
+  useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers, regLoading, onMissing: onNotFound });
   // Batch 32: sidebar expansion = the set of COLLAPSED container ids, remembered across navigation and reloads
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   useEffect(() => { try { localStorage.setItem('dbops_tree_closed', JSON.stringify([...collapsed])); } catch (_e) {} }, [collapsed]);
@@ -240,6 +243,8 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const notif = useNotifications(toastApi);
   const [search, setSearch] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Brand 2: Ctrl K on the 404 page comes here with the search open
+  useEffect(() => { try { if (sessionStorage.getItem('dbops_open_palette')) { sessionStorage.removeItem('dbops_open_palette'); setPaletteOpen(true); } } catch (_e) { /* ignore */ } }, []);
   const [keysOpen, setKeysOpen] = useState(false);          // Batch 70: the "?" sheet
   const keySeq = useRef(createSequence());                  // Batch 70: "G then …"
   const keyAct = useRef({});                                // Batch 70: latest navigate / refresh for the key handler
@@ -290,6 +295,9 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const path = getPath(selectedId, dbTab, servers);
   const pageTitle = (path.find((p) => p.id === selectedId) || path[path.length - 1]).label;
   const brand = useBrandStatus(alertCounts.crit || 0, alertCounts.warn || 0);
+  const loadedAlerts = !!(fleet.data && fleet.data.counts) || !!fleet.error;
+  useEffect(() => { if (onProgress) onProgress({ registry: !regLoading, fleet: !fleet.loading, alerts: loadedAlerts, crit: alertCounts.crit || 0, warn: alertCounts.warn || 0 }); },
+    [regLoading, fleet.loading, loadedAlerts, alertCounts.crit, alertCounts.warn]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { try { document.title = titleWithCount(pageTitle + ' · DBOps', brand.count); } catch (_e) {} });   // browser tab shows where you are (+ open alerts)
   const selectedServer = servers.find((s) => `srv-${s.id}` === selectedId);
   const selectedDb = servers.flatMap((s) => (s.databases || []).map((d) => ({ ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment }))).find((d) => `db-${d.id}` === selectedId);
@@ -326,7 +334,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const sidebarBody = (overlay) => (
     <div className="h-full flex flex-col pt-4 pb-2 px-2" style={{ backgroundColor: c.surface }}>
       <div className="px-2.5 mb-4 flex items-center justify-between">
-        <button onClick={() => navigateTo('overview')} className="focusable flex items-center gap-2.5 rounded-lg" title="Overview"><Lockup height={26} tone={brand.tone} textColor={c.textPrimary} /></button>
+        <button data-brand-anchor={overlay ? undefined : ''} onClick={() => navigateTo('overview')} className="focusable flex items-center gap-2.5 rounded-lg" title="Overview"><Lockup height={26} tone={brand.tone} textColor={c.textPrimary} build={brandBuild && !overlay} /></button>
         <button onClick={() => { if (overlay) { setSidebarOpen(true); setHoverOpen(false); } else setSidebarOpen(false); }} className="focusable h-7 w-7 flex items-center justify-center rounded-md row-hover" style={{ color: c.textTertiary }} title={overlay ? 'Pin open' : 'Collapse  [ '} aria-label={overlay ? 'Pin the sidebar open' : 'Collapse the sidebar'}>{overlay ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button></div>
       <div className="px-1.5 mb-3"><div className="flex items-center gap-2 px-2.5 h-8 rounded-lg" style={{ backgroundColor: c.raised, border: `1px solid ${search ? hexToRgba(c.signal, 0.5) : 'transparent'}` }}><Search size={13} className="shrink-0" style={{ color: c.textTertiary }} /><input id="sidebar-filter" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { setSearch(''); e.currentTarget.blur(); } }} placeholder="Filter infrastructure" aria-label="Filter infrastructure" className="bare bg-transparent text-[13px] flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} />{search ? <button onClick={() => setSearch('')} aria-label="Clear filter" className="focusable shrink-0" style={{ color: c.textTertiary }}><X size={13} /></button> : <kbd className="k">/</kbd>}</div></div>
       <InfraNav c={c} envs={infra} query={search} collapsed={collapsed} toggle={toggleExpand} selectedId={selectedId} onSelect={handleSelect} alertCrit={alertCounts.crit || 0} alertWarn={alertCounts.warn || 0} showAudit={((user && user.perms) || []).includes('view.audit')} />
@@ -346,7 +354,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
         {sidebarOpen ? sidebarBody(false) : (
           <>
             <div className="h-full flex flex-col items-center py-4" style={{ backgroundColor: c.surface }}>
-              <button onClick={() => navigateTo('overview')} className="focusable mb-3 rounded-lg" title="Overview"><Lockup height={26} tone={brand.tone} showName={false} /></button>
+              <button data-brand-anchor="" onClick={() => navigateTo('overview')} className="focusable mb-3 rounded-lg" title="Overview"><Lockup height={26} tone={brand.tone} showName={false} build={brandBuild} /></button>
               <button onClick={() => { setSidebarOpen(true); setHoverOpen(false); }} className="focusable p-1.5 rounded-md mb-4 transition-colors duration-150" style={{ color: c.textTertiary }} title="Pin open"><ChevronRight size={15} /></button>
               <div className="flex flex-col gap-1">{railItems.filter((it) => it.show !== false).map((it) => (<button key={it.id} onClick={() => navigateTo(it.id)} className="focusable relative p-2 rounded-lg row-hover" style={{ backgroundColor: selectedId === it.id ? c.raised : 'transparent', color: selectedId === it.id ? c.textPrimary : c.textTertiary }} title={it.label} aria-label={it.label}>{selectedId === it.id && <span className="absolute -left-2 top-2 bottom-2 rounded-full" style={{ width: 2, backgroundColor: c.signal }} />}<it.icon size={17} /></button>))}</div>
             </div>
