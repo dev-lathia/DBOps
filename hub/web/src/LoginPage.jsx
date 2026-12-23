@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Lock, User, ArrowRight, AlertTriangle, Eye, EyeOff, Check } from 'lucide-react';
 import { Heartbeat } from './design/components/motion';
 import { Lockup } from './brand.jsx';
+import { isDemoEnabled } from './demo/mockFetch.js';
 
 // Login — Brand 2: the entry moment. No header and no footer: the logo, one focused form and the admin hint, on the shared
 // background (App.jsx draws it — cinematic or plain — so signing in flows straight into Power on without the picture changing).
@@ -86,6 +87,19 @@ export default function LoginPage({ onLogin, choice = 'cine', onChoice }) {
             <button type="submit" disabled={busy || done || !ready} className="lp-btn mt-2 h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2" style={{ backgroundColor: done ? C.ok : C.signal, color: C.onSignal, opacity: ready || done ? (busy ? 0.75 : 1) : 0.5, cursor: ready ? 'pointer' : 'not-allowed' }}>
               {done ? <><Check size={16} />Signed in</> : busy ? <><Heartbeat size={14} mono label="Signing in" />Signing in…</> : <>Sign in<ArrowRight size={16} /></>}
             </button>
+            {isDemoEnabled() && !done && (
+              <button type="button" disabled={busy} onClick={async () => {
+                setBusy(true); setError('');
+                try {
+                  const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'demo.dba', password: 'demo' }) });
+                  const data = await r.json();
+                  setDone(true);
+                  onLogin({ username: data.username, roles: data.roles || ['DBA_ADMIN'], perms: data.perms || [], envs: data.envs || [] });
+                } catch { setError('Demo mode failed to initialize.'); } finally { setBusy(false); }
+              }} className="lp-btn h-10 rounded-xl text-xs font-medium flex items-center justify-center gap-2" style={{ backgroundColor: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.14)', color: C.textPrimary, cursor: 'pointer' }}>
+                Launch Interactive Demo (No DB Required)<ArrowRight size={14} />
+              </button>
+            )}
           </form>
           <p className="text-xs mt-8 leading-relaxed lp-rise" style={{ color: C.textTertiary, animationDelay: '560ms' }}>No account, or forgot your password? Ask a DBOps administrator.</p>
         </div>

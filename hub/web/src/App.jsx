@@ -56,7 +56,10 @@ const lightTheme = () => {
   if (pref === 'system') { try { return !window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (_e) { return false; } }
   return pref === 'light';
 };
-const here = () => (typeof window !== 'undefined' ? window.location.pathname : '/');
+const BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL ? import.meta.env.BASE_URL : '/').replace(/\/+$/, '');
+const stripBase = (p) => (BASE && p.startsWith(BASE) ? p.slice(BASE.length) || '/' : p);
+const withBase = (p) => (BASE ? BASE + (p.startsWith('/') ? p : '/' + p) : p);
+const here = () => (typeof window !== 'undefined' ? stripBase(window.location.pathname) : '/');
 const NO_PROGRESS = { registry: false, fleet: false, alerts: false, crit: 0, warn: 0 };
 
 export default function App() {
@@ -84,7 +87,7 @@ export default function App() {
   useEffect(() => { if (boot !== 'fast') return undefined; const t = setTimeout(() => setBoot('off'), 2500); return () => clearTimeout(t); }, [boot]);   // the build plays once
 
   const onProgress = useCallback((p) => setProgress(p), []);
-  const go = useCallback((path) => { window.history.pushState(null, '', path); setNotFound(!isKnownPath(path)); }, []);
+  const go = useCallback((path) => { window.history.pushState(null, '', withBase(path)); setNotFound(!isKnownPath(path)); }, []);
   const showNotFound = useCallback(() => setNotFound(true), []);
   const toPalette = useCallback(() => { try { sessionStorage.setItem('dbops_open_palette', '1'); } catch (_e) { /* ignore */ } go('/'); }, [go]);
   const pickBg = (v) => { setBgChoice(v); setChoice(v); };
