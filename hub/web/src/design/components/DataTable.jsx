@@ -53,7 +53,38 @@ export function FilterPopover({ c, col, rows, filt, sort, anchor, onSort, onChan
       </div>
     </div>, document.body);
 }
-export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows match.', thClass = 'px-5 py-2', compact = false, sr = true }) {
+// Batch 73 (E6): every DataTable also has a small toolbar: the row count, a column chooser and the density (comfortable / compact).
+// The choices are remembered per table in this browser (key = the table's column keys). A column can only be hidden when the
+// caller's row has exactly one cell per column (checked on the first row); otherwise the chooser is not offered for that table.
+const DT_PREF = (cols) => 'dbops_dt:' + cols.map((x) => x.key).join(',').slice(0, 300);
+function loadDtPref(k) { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (_e) { return {}; } }
+function saveDtPref(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_e) { /* private window: not remembered */ } }
+function ColumnMenu({ c, cols, hidden, onToggle, onReset, onClose, anchor }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    function away(e) { if (ref.current && !ref.current.contains(e.target)) onClose(); }
+    function esc(e) { if (e.key === 'Escape') onClose(); }
+    document.addEventListener('mousedown', away); window.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc); };
+  }, [onClose]);
+  const left = Math.min(anchor.x - 200, window.innerWidth - 230); const top = Math.min(anchor.y + 6, window.innerHeight - 320);
+  const visible = cols.filter((x) => !hidden.includes(x.key)).length;
+  return createPortal(
+    <div ref={ref} className="fixed z-[70] rounded-lg shadow-xl p-3 flex flex-col gap-1 text-xs" style={{ left, top, width: 220, maxHeight: 300, overflowY: 'auto', backgroundColor: c.surface, border: `1px solid ${c.hairline}`, color: c.textPrimary }}>
+      <p className="eyebrow mb-1" style={{ color: c.textTertiary }}>Columns</p>
+      {cols.map((col) => { const on = !hidden.includes(col.key); const last = on && visible <= 1; return (
+        <label key={col.key} className="flex items-center gap-2 px-1 py-0.5 rounded row-hover cursor-pointer" style={{ opacity: last ? 0.5 : 1 }}>
+          <input type="checkbox" checked={on} disabled={last} onChange={() => onToggle(col.key)} style={{ accentColor: c.signal }} /><span className="truncate">{col.label || col.key}</span></label>); })}
+      <button onClick={onReset} className="focusable underline self-start mt-1" style={{ color: c.textTertiary }}>Show all</button>
+    </div>, document.body);
+}
+export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows match.', thClass = 'px-5 py-2', compact = false, sr = true, toolbar = true }) {
+  const prefKey = DT_PREF(cols);
+  const [pref, setPref] = useState(() => loadDtPref(prefKey));     // { hidden: [keys], dense: bool }
+  const [colMenu, setColMenu] = useState(null);
+  const hidden = (pref.hidden || []).filter((k) => cols.some((x) => x.key === k));
+  const dense = pref.dense != null ? !!pref.dense : !!compact;
+  const updPref = (p) => setPref((cur) => { const n = { ...cur, ...p }; saveDtPref(prefKey, n); return n; });
   const [sort, setSort] = useState(null);          // { key, dir }
   const [filters, setFilters] = useState({});      // key -> { text, set }
   const [pop, setPop] = useState(null);            // { key, x, y }
@@ -84,10 +115,24 @@ export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows m
   const setFilter = (k, v) => setFilters((f) => { const n = { ...f }; if (!v || (!v.text && !v.set)) delete n[k]; else n[k] = v; return n; });
   const clearAll = () => { setFilters({}); setSort(null); };
   const pc = pop ? colOf(pop.key) : null;
+  // can columns be hidden? only when the first rendered row has exactly one cell per column
+  const firstRow = shown.length ? renderRow(shown[0], 0) : null;
+  const firstKids = firstRow && firstRow.props ? (Array.isArray(firstRow.props.children) ? firstRow.props.children : [firstRow.props.children]) : [];
+  const canHide = cols.length > 2 && firstRow != null && firstKids.length === cols.length;
+  const hid = canHide ? hidden : [];
+  const hideIdx = new Set(cols.map((x, i) => (hid.includes(x.key) ? i : -1)).filter((i) => i >= 0));
+  const vcols = cols.filter((_x, i) => !hideIdx.has(i));
+  const total = (rows || []).length;
   return (
     <div>
-      <div className="overflow-x-auto"><table className="w-full text-sm">
-        <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{sr && <th className="font-normal text-xs text-right" style={{ width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }} title="Row number">#</th>}{cols.map((col) => {
+      {toolbar && total > 0 && (
+        <div className="flex items-center justify-end gap-3 px-5 pt-1.5 pb-1 text-[11px]" style={{ color: c.textTertiary }}>
+          <span className="mono">{shown.length === total ? total + (total === 1 ? ' row' : ' rows') : shown.length + ' of ' + total + ' rows'}</span>
+          {canHide && <button onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setColMenu(colMenu ? null : { x: r.right, y: r.bottom }); }} className="focusable inline-flex items-center gap-1" title="Choose columns" style={{ color: hid.length ? c.signal : c.textTertiary }}>Columns{hid.length ? ' (' + (cols.length - hid.length) + '/' + cols.length + ')' : ''}</button>}
+          <button onClick={() => updPref({ dense: !dense })} className="focusable inline-flex items-center gap-1" title={dense ? 'Comfortable rows' : 'Compact rows'} style={{ color: dense ? c.signal : c.textTertiary }}>{dense ? 'Compact rows' : 'Comfortable rows'}</button>
+        </div>)}
+      <div className="overflow-x-auto"><table className={'w-full text-sm' + (dense ? ' dt-compact' : '')}>
+        <thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{sr && <th className="font-normal text-xs text-right" style={{ width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }} title="Row number">#</th>}{vcols.map((col) => {
           const sorted = sort && sort.key === col.key ? sort.dir : null; const filtered = !!(filters[col.key] && (filters[col.key].text || filters[col.key].set));
           if (col.plain) return <th key={col.key} className={'text-left font-normal text-xs ' + thClass}>{col.label}</th>;
           return (<th key={col.key} className={'font-normal text-xs ' + thClass + (col.type === 'num' ? ' text-right' : ' text-left')} style={{ whiteSpace: 'nowrap' }}>
@@ -99,14 +144,16 @@ export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows m
         <tbody>
           {shown.map((r, i) => {
             const inner = renderRow(r, i);
-            const kids = inner && inner.props && Array.isArray(inner.props.children) ? inner.props.children : (inner ? [inner.props.children] : []);
+            const kids0 = inner && inner.props && Array.isArray(inner.props.children) ? inner.props.children : (inner ? [inner.props.children] : []);
+            const kids = hideIdx.size && kids0.length === cols.length ? kids0.filter((_k, j) => !hideIdx.has(j)) : kids0;   // Batch 73: hidden columns
             if (sr && inner) {
               const cell = <td key="sr" className="mono text-[11px] text-right" style={{ color: c.textTertiary, width: 22, minWidth: 22, paddingLeft: 2, paddingRight: 4 }}>{i + 1}</td>;
               return <Fragment key={rowKey ? rowKey(r, i) : i}>{cloneElement(inner, {}, [cell, ...kids])}</Fragment>;
             }
+            if (hideIdx.size && inner) return <Fragment key={rowKey ? rowKey(r, i) : i}>{cloneElement(inner, {}, kids)}</Fragment>;
             return <Fragment key={rowKey ? rowKey(r, i) : i}>{inner}</Fragment>;
           })}
-          {shown.length === 0 && <tr><td colSpan={cols.length + (sr ? 1 : 0)} className="px-5 py-6 text-center text-xs" style={{ color: c.textTertiary }}>{empty}</td></tr>}
+          {shown.length === 0 && <tr><td colSpan={vcols.length + (sr ? 1 : 0)} className="px-5 py-6 text-center text-xs" style={{ color: c.textTertiary }}>{empty}</td></tr>}
         </tbody>
       </table></div>
       {(activeKeys.length > 0 || sort) && (
@@ -115,6 +162,8 @@ export function DataTable({ c, rows, cols, renderRow, rowKey, empty = 'No rows m
           <button onClick={clearAll} className="focusable underline" style={{ color: c.signal }}>Reset</button>
         </div>
       )}
+      {colMenu && <ColumnMenu c={c} cols={cols} hidden={hid} anchor={colMenu} onClose={() => setColMenu(null)}
+        onToggle={(k) => updPref({ hidden: hid.includes(k) ? hid.filter((x) => x !== k) : [...hid, k] })} onReset={() => updPref({ hidden: [] })} />}
       {pop && pc && <FilterPopover c={c} col={pc} rows={rows || []} filt={filters[pop.key]} sort={sort && sort.key === pop.key ? sort : null} anchor={pop}
         onSort={(dir) => setSort({ key: pop.key, dir })} onChange={(v) => setFilter(pop.key, v)} onClose={() => setPop(null)} />}
     </div>

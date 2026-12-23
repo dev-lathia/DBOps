@@ -1,6 +1,6 @@
 # D4 — Security & accounts reference
 
-*DBOps product documentation · for you, your superior and auditors · state: **DBOps 3.4.0 + Batches 67–69** (written 02-12-2026, updated by Batch 69, from the code and from the DEV facts check of 01-12-2026). Every batch that changes an account, a grant or a secret updates this file.*
+*DBOps product documentation · for you, your superior and auditors · state: **DBOps 3.5.0** (written 02-12-2026, updated by Batches 69 and 73, from the code and from the DEV facts check of 01-12-2026). Every batch that changes an account, a grant or a secret updates this file.*
 
 **The short version:** DBOps never stores a password in code, in a URL, in a log or in a wallet. Every database account it creates has a **name that says what it may do**, the **smallest set of grants that its reads need**, a **password profile** (180 days, rotated at 150), and **read and write are always separate accounts**. PROD rotations need a person's approval. ATP is read-only.
 
@@ -55,6 +55,12 @@ Created by the agent, running as the OS user `oracle` with `sqlplus / as sysdba`
 | DBOps database | user passwords: **scrypt**; agent credentials and enrollment tokens: **SHA-256 hashes** (the raw value is shown once and never stored) | |
 
 **No wallet for DBOps' own accounts** (decided 26-11-2026): a wallet would force Thick mode on every agent, its rotation would need a stored wallet password, and it adds little where `oracle` already has `/ as sysdba`. Hardened files + rotation instead.
+
+**Added in Phase 1 (migrations 048, 049):** `DBOPS_APP` may read and write `CFG_THRESHOLD_ENV`, `REG_DG_GROUPS`, `REG_DG_MEMBERS`, insert into `MET_DG_ROLE_CHANGES`, read `CFG_RETENTION_SPACE_V`, and **update only `KEEP_DAYS`, `IS_ACTIVE`, `UPDATED_AT` of `CFG_RETENTION`** (column-level grant). Nothing else changed.
+
+**The `dbops-scheduler` identity** (a disabled `SEC_USERS` row; nobody can sign in as it) is what the hub acts as for its own background work: automatic password rotation on RND / DEV / TEST (Batch 42) and, since Batch 72, the **daily Data Guard group refresh** (a read). Its actions are in `ACT_RUN_LOG` like anyone's.
+
+**Data Guard read (agent 1.29.0):** still SYSDBA bequeath on the server (no new grant); it now also reads the fixed views `V$DATAGUARD_CONFIG`, `V$LOG`, `V$STANDBY_LOG`.
 
 ## 5. Rotation
 `CFG_CREDENTIAL_POLICY`: expiry **180** days, rotate after **150**, warn **14** days before; **RND / DEV / TEST rotate automatically**; **PROD only after an approval click** (and a notification). Rotation = new random password in a temp file → `ALTER USER` → test login → atomic swap of the file → audit row. ATP's account is not rotated by DBOps yet (to change with the dedicated account).

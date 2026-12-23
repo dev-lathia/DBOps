@@ -31,6 +31,9 @@ export const GLOBAL_STYLE = `
   @keyframes spin-once { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   .spin-once { animation: spin-once 0.6s var(--ease-out); }
   .row-hover:hover { background-color: var(--c-raised); }
+  /* Batch 73 (E6): compact density for every DataTable */
+  table.dt-compact > tbody > tr > td { padding-top: 4px !important; padding-bottom: 4px !important; }
+  table.dt-compact > thead > tr > th { padding-top: 4px !important; padding-bottom: 4px !important; }
   @keyframes sidebar-in { from { transform: translateX(-14px); opacity: 0.3; } to { transform: translateX(0); opacity: 1; } }
   @keyframes toast-in { from { transform: translateX(24px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
   @keyframes toast-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }

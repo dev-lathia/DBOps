@@ -1,6 +1,6 @@
 # D5 — Architecture (today and target)
 
-*DBOps product documentation · for developers and you · state: **DBOps 3.4.0 + Batch 67** (02-12-2026). Part A is what runs today; Part B is the target the phases build towards. Each phase end updates Part A to what was really built.*
+*DBOps product documentation · for developers and you · state: **DBOps 3.5.0** (end of Phase 1, Batches 67–73; updated 02-12-2026). Part A is what runs today; Part B is the target the phases build towards. Each phase end updates Part A to what was really built.*
 
 ---
 
@@ -36,6 +36,19 @@
 4. **Alerts:** computed by the hub from stored data (`services/alerts.js`, lifecycle in `alertLifecycle.js`: open → resolved → re-opened) with admin-editable thresholds; shown in the bell / Alerts page.
 5. **Agent update:** the hub compares the agent's reported `__version__` with its package; one click updates it.
 
+### A.2b Added in Phase 1 (3.5.0, Batches 67–73)
+| What | Where |
+|---|---|
+| **About & versions:** `/api/version`, About page, start-up check (`[version]` log line), `batch` notes between releases | `services/version.js`, `features/about/`, `version/` |
+| **Thresholds & limits per environment:** global values + PROD / TEST / DEV / RND overrides; the alert checks use the database's environment | `config/alertThresholds.js` (`withEnvironments`), `CFG_THRESHOLD_ENV` (048) |
+| **Data retention screen:** keep days / on-off per history table, sizes, last cleanup | `services/retention.js`, `config/retentionRules.js`, `CFG_RETENTION_SPACE_V` (048) |
+| **Engine field:** `REG_DATABASES.ENGINE` (`ORACLE`; `MYSQL` later) | migration 048 |
+| **Data Guard groups:** stored group (DBID + DB_NAME), members from `V$DATAGUARD_CONFIG`, role changes, daily refresh (as `dbops-scheduler`), switchover readiness | `services/dgGroups.js`, `lib/dgChecks.js`, `REG_DG_GROUPS` / `REG_DG_MEMBERS` / `MET_DG_ROLE_CHANGES` (049), agent `read_dataguard.py` 1.29.0 |
+| **CDB without common users:** DBOps accounts in each PDB | agent `provision_database.py` 1.28.0 |
+| **Keyboard shortcuts** (`?`, `G` then …, `R`) and **Live / "as of"** badges | `lib/shortcuts.js`, `DataAgeBadge` |
+| **Design kit:** every DataTable has a row count, a column chooser and compact / comfortable rows (remembered per table in the browser) | `design/components/DataTable.jsx` |
+| **Product docs:** `docs/` (D4, D5) | |
+
 ### A.3 Rules every new feature follows
 - **One source of truth:** collected data is read only from the DBOps database; live views are labelled **Live**, stored ones **"as of <time>"**.
 - **Read and write are separate** (accounts, job lanes, permissions).
@@ -50,7 +63,7 @@
 
 | Phase | Adds | Where it lives |
 |---|---|---|
-| 1 Foundations | About & versions (done, Batch 67); design kit; Live / "as of" labels; engine field; thresholds & retention screen; Data Guard groups; shortcuts; CDB account fix | `features/about`, `design/`, `REG_DATABASES.ENGINE`, `CFG_*`, `REG_DG_GROUPS` (new), agent `provision_database.py` |
+| 1 Foundations | **done (3.5.0)** — see A.2b. Carried over: one form layout for Admin pages and one chart style (with the page redesigns), the sidebar redesign (Phase 6, mock-ups in `references/`) | `features/about`, `design/`, `REG_DATABASES.ENGINE`, `CFG_*`, `REG_DG_GROUPS` (new), agent `provision_database.py` |
 | 2 Alerts & notifications | alert kinds, acknowledge / assign / snooze, planned downtime, notifications (email, Google Chat, webhook), reports, runbooks, broadcasts | `ALR_*`, `NTF_*`, `CFG_MAINT_WINDOWS` (new), `services/notify/`, a delivery worker in the hub |
 | 3 ATP | ATP Overview, stored ATP samples, auto-scaling timeline, jobs, audit, wallet expiry, dedicated account | `MET_ATP_*` (new), `atp_tools.py` packs → cards, `features/atp/` |
 | 4 Performance | collectors with a cost table, Performance / SQL tabs (ASH only on ATP) | agent `scripts/sql/perf_*.sql`, `MET_PERF_*` |

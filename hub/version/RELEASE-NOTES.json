@@ -84,5 +84,13 @@
     "New maps (React Flow): relations with constraints, triggers and sequences.",
     "The DEV hand-edits are back: ATP tab parity (greyed when not available), OS user and Login in Sessions, the backup card's real status.",
     "ATP Backups (Logical with a bucket check, Physical) and a Bucket tab per ATP database."
+  ],
+  "3.5.0": [
+    "About DBOps: versions, release history in plain words, agent versions (must update / update available).",
+    "Thresholds & limits per environment (PROD stricter than DEV, for example) and a Data retention screen.",
+    "Data Guard groups remembered from what Oracle reports, role changes recorded, and a \"ready to switch over?\" check per standby.",
+    "Keyboard shortcuts (? shows them all), and every view says Live or \"as of\".",
+    "Tables: row count, choose columns, compact rows. A CDB that refuses common users now gets DBOps accounts in each PDB.",
+    "Product docs: security & accounts (D4) and architecture (D5)."
   ]
 }
