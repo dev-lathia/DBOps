@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.31.0"   # 78b: ora_ignore_write (the ORA ignore-list editor writes the database's own table); 78: alert-log watch (ORA- events after the ignore list, how the instance went down), block corruption, dbops_maint.py command; 72: Data Guard read adds DBID, PRIMARY_DB_UNIQUE_NAME and V$DATAGUARD_CONFIG members; broker check fixed; 69: a CDB refusing common users gets its accounts in each PDB (not the root), removal drops them there; 66: sessions OS user + login time, ATP mode of _syssql without a hard-coded path; 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
+__version__ = "1.32.0"   # 81: instance_state (read) + instance_control (mount / open / open read only / shutdown); 78b: ora_ignore_write (the ORA ignore-list editor writes the database's own table); 78: alert-log watch (ORA- events after the ignore list, how the instance went down), block corruption, dbops_maint.py command; 72: Data Guard read adds DBID, PRIMARY_DB_UNIQUE_NAME and V$DATAGUARD_CONFIG members; broker check fixed; 69: a CDB refusing common users gets its accounts in each PDB (not the root), removal drops them there; 66: sessions OS user + login time, ATP mode of _syssql without a hard-coded path; 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
 
 # ---- code reform D4c (1.25.0): parts of this file moved VERBATIM to modules under scripts/ — the folder the updater already on
 #      every server installs. They are imported back here (the same objects), so every name below still exists in this module.
@@ -133,7 +133,8 @@ JOB_RUN_TIMEOUT = 60     # per-job execution timeout (subprocess)
 ACTION_TIMEOUTS = {"detect_database": 90, "provision_database": 170, "deprovision_database": 170, "startup_database": 200,
                    "migrate_db_accounts": 230, "rotate_db_credential": 150, "retire_legacy_accounts": 120,
                    "purge_archivelogs": 230, "add_redo_group": 150, "add_redo_member": 150, "drop_redo_group": 150,
-                   "ora_ignore_write": 120}
+                   "ora_ignore_write": 120,
+                   "instance_state": 60, "instance_control": 220}   # 81: under the hub's 240 s sweep
 
 
 _LAST_REJECT_LOG = 0.0

@@ -298,6 +298,7 @@ export function validateParams(schemaJson, params, actionName) {
 // has NO access (empty scope = no environments), not unrestricted. This is a gate
 // in front of WRITE actions, so it must fail-closed — absence of a scope row is not
 // a grant. (The live admin user carries an explicit 'ALL' scope, so it is unaffected.)
+export const INSTANCE_INTERNAL = Symbol('instance-control');   // Batch 81: only services/instanceControl.js holds it
 export function envScoped(user, env) {
   if (!user || !user.envs || user.envs.length === 0) return false;   // fail-closed
   if (user.envs.includes('ALL')) return true;                        // explicit wildcard grant
@@ -306,7 +307,7 @@ export function envScoped(user, env) {
 // TRIGGER (Part A.4): a UI/admin action creates a PENDING job. RBAC-gated on the
 // string permission 'run.actions' (checked in the route). Env-scoped: the target
 // server must be in an environment the caller is scoped to.
-export async function triggerAction({ serverId, databaseId, actionName, parameters }, user) {
+export async function triggerAction({ serverId, databaseId, actionName, parameters, internal }, user) {   // internal: Batch 81 (instance_control only via its own service)
   const conn = await (await getPool()).getConnection();
   try {
     if (!actionName) throw Object.assign(new Error('action_name required'), { status: 400 });
@@ -380,6 +381,25 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
       const dsid = dr && dr.sid ? String(dr.sid) : '';
       if (!SID_RE.test(dsid)) throw Object.assign(new Error('this database has no SID in the registry yet — set it first (Admin → Registry)'), { status: 409 });
       parameters = { ...parameters, owner: String(it.owner), table: String(it.table), dbsid: dsid };
+    }
+    if (lcName === 'instance_control' || lcName === 'instance_state') {
+      // Batch 81 (feature plan 6.6): start / stop steps of a running instance. A database target only (never a PDB row, never ATP); the SID
+      // always from the registry. instance_control is queued only by services/instanceControl.js (the PROD typed name, ABORT for admins,
+      // the planned-downtime window); the generic /api/actions/trigger cannot reach it.
+      if (lcName === 'instance_control' && internal !== INSTANCE_INTERNAL) throw Object.assign(new Error('instance_control runs from the database page (Start / stop), not as a free action'), { status: 403 });
+      if (targetType !== 'DATABASE') throw Object.assign(new Error(actionName + ' needs a database target (database_id)'), { status: 400 });
+      const dr = await regRepo.databaseSidType(conn, targetId);
+      if (dr && String(dr.dbType || '') === 'ATP') throw Object.assign(new Error('an Autonomous Database is started and stopped in the OCI console, not from DBOps'), { status: 400 });
+      const dsid = dr && dr.sid ? String(dr.sid) : '';
+      if (!SID_RE.test(dsid)) throw Object.assign(new Error('this database has no SID in the registry yet — set it first (Admin → Registry)'), { status: 409 });
+      parameters = { ...parameters, dbsid: dsid };
+      if (lcName === 'instance_control') {
+        const op = String(parameters.op || ''); const mode = parameters.shutdown_mode == null ? null : String(parameters.shutdown_mode);
+        if (!['mount', 'open', 'open_read_only', 'shutdown'].includes(op)) throw Object.assign(new Error('op must be mount, open, open_read_only or shutdown'), { status: 400 });
+        if (op === 'shutdown' && !['immediate', 'transactional', 'normal', 'abort'].includes(mode || '')) throw Object.assign(new Error('shutdown_mode must be immediate, transactional, normal or abort'), { status: 400 });
+        if (op !== 'shutdown' && mode != null) throw Object.assign(new Error('shutdown_mode is only for op shutdown'), { status: 400 });
+        if (mode === 'abort' && !(user.roles || []).some((r) => String(r).toLowerCase() === 'admin')) throw Object.assign(new Error('SHUTDOWN ABORT is for admins only'), { status: 403 });
+      }
     }
     if (String(actionName).toLowerCase() === 'startup_database') {
       // only an instance REGISTERED on this very server can be started (the SID never comes from free text)

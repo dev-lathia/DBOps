@@ -2,14 +2,15 @@
 // One database / PDB page: hero, tab strip, the not-open / standby / down states, and the tab switch.
 import { useToast } from '../../design/components/toast';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { actionSummary, api, runAction } from '../../lib/api';
+import { api } from '../../lib/api';
 import { hexToRgba, prefersReducedMotion } from '../../design/tokens';
 import { AlertTriangle, Clock, Database } from 'lucide-react';
 import { fmtNum, fmtSince, timeOnly } from '../../lib/format';
-import { ConfirmDialog, DataAgeBadge, EnvChip, RefreshBadge, ToneChip } from '../../design/components/core';
+import { DataAgeBadge, EnvChip, RefreshBadge, ToneChip } from '../../design/components/core';
+import { PickChips } from '../../design/components/forms';
+import { InstanceControlCard, InstanceDialog } from './InstanceControl';
 import { dbHealth, isDownState } from '../../lib/health';
 import { ExportCtx } from '../../design/components/card';
-import { selStyle } from '../../design/components/DataTable';
 import { useDbDetail } from '../../hooks/useDbDetail';
 import { StandbyMountedCard, UnavailableCard } from './states';
 import { MapButton, RelationMapModal } from '../maps/relations';
@@ -33,23 +34,11 @@ import { RedoTab } from './tabs/RedoTab';
 import { ArchivelogTab } from './tabs/ArchivelogTab';
 import { DataGuardTabLive } from './tabs/DataGuardTab';
 
-export function DbDownPanel({ c, db, info, canRun, isPdbCtx, isAtp = false, onDone }) {
-  const toast = useToast();
+export function DbDownPanel({ c, db, info, canRun, canMaint = false, isAdmin = false, isPdbCtx, isAtp = false, onDone }) {
   const st = String((info && info.instance_status) || '').toUpperCase();
-  const [confirm, setConfirm] = useState(false); const [busy, setBusy] = useState(false); const [mode, setMode] = useState('open');
+  const [confirm, setConfirm] = useState(false); const [mode, setMode] = useState('open');   // Batch 81: the start goes through the start / stop dialog
   const title = isAtp ? 'The ATP database cannot be reached' : st === 'DOWN' ? 'Instance is not running' : st === 'LISTENER_DOWN' ? 'Listener is not answering' : 'Database cannot be reached';
   const canStart = !isAtp && st === 'DOWN' && canRun && db.sid && db.serverId;
-  const env = String(db.environment || '').toUpperCase();
-  async function start() {
-    setBusy(true);
-    try {
-      const j = await runAction({ server_id: db.serverId, action_name: 'startup_database', parameters: { dbsid: db.sid, mode } }, 240000);
-      if (j.status === 'COMPLETED') toast.ok(`Startup finished for ${db.name}. Refreshing status…`);
-      else if (!j.finished) toast.info('Startup is still running on the server — this page updates by itself when the instance is up.');
-      else toast.err('Startup: ' + actionSummary(j));
-    } catch (e) { toast.err(e.message); }
-    setBusy(false); setConfirm(false); if (onDone) onDone();
-  }
   return (
     <div className="rounded-xl fade-up" style={{ backgroundColor: hexToRgba(c.crit, 0.07), border: `1px solid ${hexToRgba(c.crit, 0.45)}`, animation: 'crit-glow 2.4s ease-in-out infinite' }}>
       <div className="p-6 flex items-start gap-5">
@@ -65,19 +54,17 @@ export function DbDownPanel({ c, db, info, canRun, isPdbCtx, isAtp = false, onDo
           {!isPdbCtx && (
             <div className="flex flex-wrap items-center gap-3 mt-5">
               {!isAtp && st === 'DOWN' && (<>
-                <select value={mode} onChange={(e) => setMode(e.target.value)} className="focusable text-xs px-2.5 py-2 rounded-md" style={selStyle(c)} disabled={!canStart}>
-                  <option value="open">Startup (open)</option><option value="mount">Startup mount</option><option value="nomount">Startup nomount</option></select>
-                <button disabled={!canStart || busy} onClick={() => setConfirm(true)} className="focusable text-sm px-4 py-2 rounded-md font-medium" style={{ backgroundColor: canStart ? c.crit : c.raised, color: canStart ? '#fff' : c.textTertiary, opacity: busy ? 0.6 : 1 }}>{busy ? 'Starting…' : 'Start database'}</button>
+                <PickChips c={c} value={mode} onChange={(v) => canStart && setMode(v)} ariaLabel="Start mode" options={[['open', 'Start (open)', { hint: 'STARTUP' }], ['mount', 'Mount only', { hint: 'STARTUP MOUNT' }], ['nomount', 'No mount', { hint: 'STARTUP NOMOUNT' }]]} />
+                <button disabled={!canStart} onClick={() => setConfirm(true)} className="focusable inline-flex items-center text-[13px] px-4 h-8 rounded-lg font-medium" style={{ backgroundColor: canStart ? c.crit : c.raised, color: canStart ? '#fff' : c.textTertiary }}>Start database…</button>
                 {!canStart && <span className="text-xs" style={{ color: c.textTertiary }}>{!canRun ? 'Your role cannot run actions.' : !db.sid ? 'This database has no SID in the registry.' : 'Not available.'}</span>}
               </>)}
               {isAtp && <span className="text-xs" style={{ color: c.textSecondary }}>An Autonomous Database is started and stopped in the OCI console, not from DBOps. Check the network route from the hub, the wallet and the credentials.</span>}
               {!isAtp && st !== 'DOWN' && <span className="text-xs" style={{ color: c.textSecondary }}>The instance process may still be running — check the listener (<span className="mono">lsnrctl status</span>) before starting anything.</span>}
-              <button onClick={onDone} className="focusable text-xs px-3 py-2 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>Check again</button>
+              <button onClick={onDone} className="focusable inline-flex items-center text-xs px-3 h-8 rounded-lg" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}`, color: c.textSecondary }}>Check again</button>
             </div>)}
         </div>
       </div>
-      <ConfirmDialog c={c} open={confirm} busy={busy} danger prod={env === 'PROD' ? db.name : null} title={`Start ${db.name}?`} confirmLabel="Start database" onCancel={() => setConfirm(false)} onConfirm={start}
-        message={`This runs "STARTUP${mode === 'open' ? '' : ' ' + mode.toUpperCase()}" on ${db.hostname || 'the server'} as the oracle OS user (sqlplus / as sysdba), through the agent. It is recorded in the audit log.${env === 'PROD' ? '\n\nThis is a PRODUCTION database.' : ''}`} />
+      <InstanceDialog c={c} open={confirm} op="start" startMode={mode} db={db} canMaint={canMaint} isAdmin={isAdmin} onClose={() => setConfirm(false)} onDone={onDone} />
     </div>
   );
 }
@@ -150,7 +137,7 @@ export function TabStrip({ c, tabs, sel, onPick, barRef }) {
     </div>
   );
 }
-export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSearch, canRun = false, canAdmin = false, onRegistryChanged, tick = 0, onNavigate }) {
+export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSearch, canRun = false, canAdmin = false, canMaint = false, isAdmin = false, onRegistryChanged, tick = 0, onNavigate }) {
   const toast = useToast();
   const isPdb = scope === 'pdb';
   const dbId = isPdb ? db.parentDbId : db.id;      // a PDB is read through its CDB's agent
@@ -268,7 +255,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {(dbDown || (pdbClosed)) && info && (pdbClosed
         ? <div className="rounded-xl p-6 fade-up" style={{ backgroundColor: hexToRgba(c.warn, 0.08), border: `1px solid ${hexToRgba(c.warn, 0.4)}` }}><p className="text-[11px] font-semibold tracking-widest uppercase" style={{ color: c.warn }}>PDB not open</p><h2 className="text-lg font-semibold mt-1">{db.name} is {pdbRow.open_mode}</h2><p className="text-sm mt-2" style={{ color: c.textSecondary }}>A closed PDB has no readable sessions, tablespaces or objects. Open it with <span className="mono">ALTER PLUGGABLE DATABASE {db.name} OPEN;</span> from the CDB. (A dashboard action for this is planned.)</p></div>
-        : <DbDownPanel c={c} db={isPdb ? { ...db, name: db.name } : db} info={info} canRun={canRun} isPdbCtx={isPdb} isAtp={isAtp} onDone={() => live.reload()} />)}
+        : <DbDownPanel c={c} db={isPdb ? { ...db, name: db.name } : db} info={info} canRun={canRun} canMaint={canMaint} isAdmin={isAdmin} isPdbCtx={isPdb} isAtp={isAtp} onDone={() => live.reload()} />)}
 
       {!(dbDown || pdbClosed) && (<div className="sticky top-0 z-10 -mx-6 px-6 flex items-end justify-between gap-3" style={{ backgroundColor: c.void, borderBottom: `1px solid ${c.hairline}` }}>
         <TabStrip c={c} tabs={tabs} sel={selTab} onPick={setTab} barRef={tabBarRef} />
@@ -285,6 +272,8 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       {activeTab === 'pdbs' && !dbDown && <PdbsTab c={c} pdbs={pdbCur} loading={live.pdbCur.loading} cdbSizeGb={info ? info.db_size_gb : null} onOpenPdb={(id) => onNavigate && onNavigate(`pdb-${id}`)} onMap={mapOk ? ((p) => setMapFocus({ mode: 'database', pdbId: p.registered_id, label: p.name })) : null} />}
 
       {mapFocus && <ErrorBoundary c={c} scope="map" label={mapFocus.label} resetKey={JSON.stringify(mapFocus)} onClose={() => setMapFocus(null)}><RelationMapModal c={c} dbId={dbId} start={mapFocus} pdbs={(db && db.pdbs) || []} onClose={() => setMapFocus(null)} /></ErrorBoundary>}
+      {/* Batch 81: start / stop — the Instance tab and the standby's Status tab (never a PDB, never ATP) */}
+      {((activeTab === 'instance' && !isPdb) || (activeTab === 'status' && mountedStandby)) && !isAtp && info && !dbDown && <InstanceControlCard c={c} db={db} info={info} canRun={canRun} canMaint={canMaint} isAdmin={isAdmin} onDone={() => live.reload()} />}
       {activeTab === 'status' && mountedStandby && <StandbyMountedCard c={c} info={info} />}
       {activeTab === '__unavailable' && <UnavailableCard c={c} u={unavail} tabLabel={(tabs.find((t) => t.id === selTab) || {}).label} onRetry={() => live.reload()} />}
       {activeTab === 'health' && !dbDown && !pdbClosed && !mountedStandby && (

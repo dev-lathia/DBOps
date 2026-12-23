@@ -6,6 +6,7 @@
 //   ChoiceChips      several choices: pills with an optional icon; "Any" pill when nothing is chosen means "all"
 //   SeverityLadder   lowest severity to send: three steps, the dots show which severities are included
 //   OptionTiles      several choices with a sentence each (channels): tiles with icon, title, one line
+//   ChoiceTiles      ONE choice with a sentence each (shutdown mode): radio tiles; a tile can be refused with its reason; tone crit (Batch 81)
 //   NumberStepper    a small whole number with − / + and optional presets
 //   RecipientInput   email addresses as chips, like Gmail: type / paste, suggestions from DBOps users, invalid ones marked
 //   Avatar, AvatarStack  initials in an identity hue (never status colours)
@@ -144,6 +145,39 @@ export function OptionTiles({ c, value = [], onChange, options, ariaLabel, cols 
           </span>
           <span className="text-[13px] font-medium" style={{ color: c.textPrimary }}>{title}</span>
           {o.line && <span className="text-[11px] leading-4" style={{ color: o.warn && on ? c.warn : c.textTertiary }}>{o.line}</span>}
+        </button>);
+      })}
+    </div>);
+}
+
+// ---------------------------------------------------------------------------------------------------------------- ChoiceTiles
+// Batch 81: one choice out of a few, each with a sentence. options: [[value, title, { icon, line, tone: 'crit', badge, disabled, why }]]
+// A refused tile stays visible (greyed, with `why` instead of its line) so the user sees the choice exists and why it is not offered now.
+// Keyboard: a radiogroup — arrows move between the tiles that can be chosen.
+export function ChoiceTiles({ c, value, onChange, options, ariaLabel, cols }) {
+  const live = options.filter((o) => !(o[2] && o[2].disabled)).map((o) => o[0]);
+  const key = (e) => {
+    const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0; if (!d || !live.length) return;
+    e.preventDefault(); const i = live.indexOf(value); const n = live[((i < 0 ? 0 : i + d) + live.length) % live.length]; onChange(n);
+    const el = e.currentTarget.querySelector(`[data-v="${n}"]`); if (el) el.focus();
+  };
+  return (
+    <div role="radiogroup" aria-label={ariaLabel} onKeyDown={key} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${cols || options.length}, minmax(0, 1fr))` }}>
+      {options.map(([v, title, o = {}]) => {
+        const on = v === value && !o.disabled; const Icon = o.icon; const col = o.tone === 'crit' ? c.crit : c.signal; const ink = o.tone === 'crit' ? '#FFFFFF' : c.onSignal;
+        return (<button key={v} data-v={v} type="button" role="radio" aria-checked={on} aria-disabled={!!o.disabled} tabIndex={on || (!value && v === live[0]) ? 0 : -1}
+          onClick={() => { if (!o.disabled) onChange(v); }}
+          className="focusable relative text-left rounded-xl p-3 flex flex-col gap-1.5"
+          style={{ cursor: o.disabled ? 'not-allowed' : 'pointer', opacity: o.disabled ? 0.55 : 1, backgroundColor: on ? hexToRgba(col, 0.08) : c.surface,
+            border: `1px solid ${on ? hexToRgba(col, 0.65) : o.tone === 'crit' ? hexToRgba(c.crit, 0.3) : c.hairline}`, boxShadow: on ? `0 0 0 3px ${hexToRgba(col, 0.10)}` : 'none', transition: 'all var(--dur-2) var(--ease-out)' }}>
+          <span className="flex items-center justify-between gap-2">
+            <span className="inline-flex items-center justify-center rounded-lg shrink-0" style={{ width: 28, height: 28, backgroundColor: on ? col : o.tone === 'crit' ? hexToRgba(c.crit, 0.12) : c.raised, color: on ? ink : o.tone === 'crit' ? c.crit : c.textSecondary, transition: 'all var(--dur-2) var(--ease-out)' }}>{Icon && <Icon size={15} strokeWidth={2} />}</span>
+            {o.badge && <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded" style={{ color: o.tone === 'crit' ? c.crit : c.textTertiary, border: `1px solid ${o.tone === 'crit' ? hexToRgba(c.crit, 0.4) : c.hairline}` }}>{o.badge}</span>}
+            <span aria-hidden="true" className="inline-flex items-center justify-center rounded-full shrink-0 ml-auto" style={{ width: 16, height: 16, border: `1.5px solid ${on ? col : c.hairline}` }}>
+              <span className="rounded-full" style={{ width: 8, height: 8, backgroundColor: col, transform: on ? 'scale(1)' : 'scale(0)', transition: 'transform var(--dur-1) var(--ease-out)' }} /></span>
+          </span>
+          <span className="text-[13px] font-medium" style={{ color: c.textPrimary }}>{title}</span>
+          {(o.disabled ? o.why : o.line) && <span className="text-[11px] leading-4" style={{ color: o.disabled ? c.warn : c.textTertiary }}>{o.disabled ? o.why : o.line}</span>}
         </button>);
       })}
     </div>);

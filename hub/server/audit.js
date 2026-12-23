@@ -81,6 +81,7 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/alerts\/\d+\/fix$/, cat: 'ALERTS', action: 'alert_fix_recorded', fields: ['text'] },   // Batch 79 (the script stays on the alert, not in the audit row)
   { m: 'PUT', re: /^\/api\/runbooks$/, cat: 'SETTINGS', action: 'runbook_saved', fields: ['kind', 'environment', 'title'] },   // Batch 79 (the old text is in ALR_RUNBOOK_HIST)
   { m: 'DELETE', re: /^\/api\/runbooks\/[a-z_]{1,40}\/[A-Z]{1,20}$/, cat: 'SETTINGS', action: 'runbook_deleted', fields: [] },   // Batch 79
+  { m: 'POST', re: /^\/api\/databases\/(\d+)\/instance$/, cat: 'ACTION', action: 'database_start_stop', tt: 'DATABASE', id: 1, fields: ['op', 'mode', 'planned.minutes', 'planned.reason'] },   // Batch 81 (label = the command + database; never the typed name)
   { m: 'POST', re: /^\/api\/broadcasts$/, cat: 'TEAM', action: 'broadcast_sent', fields: ['level', 'reply_needed', 'gchat'] },   // Batch 80 (label = the @ list; the text stays in TB_BROADCASTS)
   { m: 'POST', re: /^\/api\/broadcasts\/templates$/, cat: 'SETTINGS', action: 'broadcast_template_added', label: (b) => b && b.name, fields: ['name', 'level'] },   // Batch 80
   { m: 'PUT', re: /^\/api\/broadcasts\/templates\/\d+$/, cat: 'SETTINGS', action: 'broadcast_template_changed', label: (b) => b && b.name, fields: ['name', 'level'] },   // Batch 80
