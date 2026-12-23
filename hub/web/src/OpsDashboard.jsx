@@ -25,6 +25,7 @@ import { ExportCtx, SectionCard, SqlCell } from './design/components/card';
 import { Donut, HeatStrip } from './design/components/charts';
 import { MindMap } from './design/components/MindMap';
 import { ErrorBoundary } from './design/components/ErrorBoundary';   // Batch 45 (D1c)
+import { initialRoute, useUrlSync } from './hooks/useUrlSync';      // Batch 46 (D2): real URLs, Back / Forward
 // ---- code reform D1b (Batch 44): hooks in hooks/, pages and tabs in features/; this file is now the app shell ----
 import { useSystemDark } from './hooks/useSystemDark';
 import { useRegistry } from './hooks/useRegistry';
@@ -209,8 +210,10 @@ export default function OpsConsoleV3({ user, onLogout }) {
     const bad = fleetSig.split('|').filter(Boolean).some((x) => { const [id, p] = x.split(':'); return p && (reg[id] || '') !== p; });
     if (bad) reload();
   }, [fleetSig, regSig]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [selectedId, setSelectedId] = useState('overview');
-  const [dbTab, setDbTab] = useState('health');
+  // Batch 46 (D2): the first page comes from the address (bookmark / shared link); useUrlSync keeps them in step after that
+  const [selectedId, setSelectedId] = useState(() => initialRoute().id);
+  const [dbTab, setDbTab] = useState(() => initialRoute().tab);
+  useUrlSync({ selectedId, dbTab, setSelectedId, setDbTab, servers, regLoading });
   // Batch 32: sidebar expansion = the set of COLLAPSED container ids, remembered across navigation and reloads
   const [collapsed, setCollapsed] = useState(loadCollapsed);
   useEffect(() => { try { localStorage.setItem('dbops_tree_closed', JSON.stringify([...collapsed])); } catch (_e) {} }, [collapsed]);

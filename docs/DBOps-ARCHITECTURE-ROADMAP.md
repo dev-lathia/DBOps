@@ -120,7 +120,7 @@ web/src/
   test/           Vitest unit tests (the existing 28 tests move here)
 ```
 - **Tooling:** ESLint + Prettier, Vitest; TypeScript introduced gradually (`allowJs`, new files in TS first).
-- **Routes:** real URLs (`/db/10/tablespaces`) so a page can be bookmarked or shared, and Back/Forward work.
+- **Routes:** real URLs (`/db/10/tablespaces`) so a page can be bookmarked or shared, and Back/Forward work. *(Done in Batch 46 with the History API; see Progress.)*
 - **Performance:** each route lazy-loaded, and long tables virtualized.
 - **Progress:**
   - **D1a (Batch 43): `lib/` and `design/` extracted.** 134 declarations (≈1,000 lines) moved verbatim into 15 modules: lib/constants, format, api, health, infraTree, bucketParser, exportTables, cron; design/tokens, globalStyle, components/{core, card, toast, charts, MindMap}. `OpsDashboard.jsx` went from 7,537 to 6,525 lines.
@@ -136,7 +136,13 @@ web/src/
     - around the relation map.
 
     A render error now shows a contained card ("This page / tab could not be shown", the message, **Try again**, **Go to Overview** or **Close**, **Copy details**, technical details) and logs one console line. The sidebar, header and other tabs keep working, and the card clears itself when you go to another page or tab. App.jsx's full-screen "Render Error" stays as the last resort. Nothing else changed: about 20 views compared identically. (`app/` providers deferred: little value until D2.)
-  - **Next:** D2 React Router (deep links), D3 the hub router and repositories.
+  - **D2 (Batch 46): real URLs.**
+    - **Paths:** `/db/10/tablespaces`, `/pdb/101/sessions`, `/server/4`, `/server/4/cron`, `/server/4/bucket`, `/admin/credentials`, `/alerts`, …
+    - **What works:** bookmark, share, reload in place, Back/Forward through pages and tabs. A link to something no longer registered goes to the overview.
+    - **How:** `lib/routes.js` (pure, 7 unit tests) + `hooks/useUrlSync.js` (History API) keep the shell's existing state and the address in step. Every existing navigation works unchanged.
+    - **Decision:** **no React Router**. The app's navigation is two state values, so the History API gives the same result with no new dependency, no `npm install` on the servers and no shell rewrite. Revisit only if nested layouts or per-route data loading are ever needed.
+    - **No hub change:** the hub already answers every non-file path with index.html.
+  - **Next:** D3 hub router + repositories, D4 agent package + shared `sql/`.
 
 ### 4.2 Hub (Node)
 ```
@@ -280,7 +286,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |
