@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { wouldRemoveLastAdmin } from './adminguard.js';
 import * as curRepo from './db/repositories/cur.js';   // D3c3: repository
 import * as REG_SQL from './db/sql/reg.js';   // D3c: SQL catalogue
-import * as SEC_SQL from './db/sql/sec.js';   // D3c: SQL catalogue
+import * as secRepo from './db/repositories/sec.js';   // D3c3: repository
 
 const DB = {
   user: process.env.DBOPS_USER || 'DBOPS_APP',
@@ -76,33 +76,20 @@ function permsForRoles(roles) {
 
 // ---- load a user's roles + envs from DB (no password hash) ----
 async function loadUser(conn, name) {
-  const r = await conn.execute(
-    SEC_SQL.LOAD_USER_SELECT_USERS,
-    [name]
-  );
-  if (r.rows.length === 0) return null;
-  const row = r.rows[0];
-  const roles = (await conn.execute(
-    SEC_SQL.LOAD_USER_SELECT_ROLES,
-    [row[0]]
-  )).rows.map((x) => x[0]);
-  const envs = (await conn.execute(
-    SEC_SQL.LOAD_USER_SELECT_USER_ENV_SCOPES,
-    [row[0]]
-  )).rows.map((x) => x[0]);
-  return { id: Number(row[0]), name: row[1], email: row[2], status: row[3], roles, envs };
+  const u = await secRepo.userByName(conn, name);   // D3c3: db/repositories/sec.js
+  if (!u) return null;
+  const roles = await secRepo.userRoleNames(conn, u.id);
+  const envs = await secRepo.userEnvScopes(conn, u.id);
+  return { ...u, roles, envs };
 }
 
 // ---- authenticate: verify password, return user (no hash) ----
 async function authenticate(name, password) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      SEC_SQL.AUTHENTICATE_SELECT_USERS,
-      [name]
-    );
-    if (r.rows.length === 0) return null;
-    const [hash, status] = r.rows[0];
+    const rec = await secRepo.loginRecord(conn, name);   // D3c3 (the hash is verified here, never in the repository)
+    if (!rec) return null;
+    const { passwordHash: hash, status } = rec;
     if (status !== 'ACTIVE') return null;
     if (!verifyPassword(password, hash)) return null;
     return await loadUser(conn, name); // roles+envs, no hash
@@ -138,16 +125,16 @@ function listSessions() {
 async function userExists(name) {
   if (!name || String(name).length > 100) return false;
   const conn = await (await getPool()).getConnection();
-  try { return (await conn.execute(SEC_SQL.USER_EXISTS_SELECT_USERS, [String(name)])).rows[0][0] > 0; }
+  try { return await secRepo.userExists(conn, name); }
   finally { conn.release(); }
 }
 // Brief, secret-free snapshot of a user (for the audit trail: name + roles/scope/status before a change or delete).
 async function userBrief(id) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(SEC_SQL.USER_BRIEF_SELECT_USERS, [Number(id)]);
-    if (!r.rows.length) return null;
-    const u = await loadUser(conn, r.rows[0][0]);
+    const nm = await secRepo.userNameById(conn, id);
+    if (nm == null) return null;
+    const u = await loadUser(conn, nm);
     return u ? { name: u.name, status: u.status, roles: u.roles, envs: u.envs } : null;
   } finally { conn.release(); }
 }
@@ -179,16 +166,10 @@ function loginSucceeded(name, ip) { loginFails.delete(loginKey(name, ip)); }
 async function listUsers() {
   const conn = await (await getPool()).getConnection();
   try {
-    const users = (await conn.execute(
-      SEC_SQL.LIST_USERS_SELECT_USERS
-    )).rows.map((r) => ({ id: Number(r[0]), name: r[1], email: r[2], status: r[3], createdAt: r[4] ? new Date(r[4]).toISOString() : null }));
+    const users = await secRepo.listUsers(conn);   // D3c3
     for (const u of users) {
-      u.roles = (await conn.execute(
-        SEC_SQL.LOAD_USER_SELECT_ROLES, [u.id]
-      )).rows.map((x) => x[0]);
-      u.envs = (await conn.execute(
-        SEC_SQL.LOAD_USER_SELECT_USER_ENV_SCOPES, [u.id]
-      )).rows.map((x) => x[0]);
+      u.roles = await secRepo.userRoleNames(conn, u.id);
+      u.envs = await secRepo.userEnvScopes(conn, u.id);
     }
     return users; // NOTE: no password_hash
   } finally { conn.release(); }
@@ -198,17 +179,12 @@ async function createUser({ name, email, password, roles, envs }) {
   if (!name || !password) throw new Error('name and password are required');
   const conn = await (await getPool()).getConnection();
   try {
-    const existing = await conn.execute(SEC_SQL.CREATE_USER_SELECT_USERS, [name]);
-    if (existing.rows.length) throw new Error('username already exists');
+    if ((await secRepo.userIdByName(conn, name)) != null) throw new Error('username already exists');   // D3c3
     const stored = hashPassword(password);
-    await conn.execute(
-      SEC_SQL.CREATE_USER_INSERT_USERS,
-      [name, email || null, stored]
-    );
-    const idq = await conn.execute(SEC_SQL.CREATE_USER_SELECT_USERS, [name]);
-    const userId = Number(idq.rows[0][0]);
+    await secRepo.insertUser(conn, { name, email, passwordHash: stored });
+    const userId = await secRepo.newUserId(conn, name);
     for (const rn of roles || []) await assignRole(conn, userId, rn);
-    for (const e of envs || []) await conn.execute(SEC_SQL.CREATE_USER_INSERT_USER_ENV_SCOPES, [userId, e]);
+    for (const e of envs || []) await secRepo.addEnvScope(conn, userId, e);
     await conn.commit();
     const u = (await loadUser(conn, name));
     return u; // no hash
@@ -217,9 +193,9 @@ async function createUser({ name, email, password, roles, envs }) {
 }
 
 async function assignRole(conn, userId, roleName) {
-  const rq = await conn.execute(SEC_SQL.ASSIGN_ROLE_SELECT_ROLES, [roleName]);
-  if (!rq.rows.length) throw new Error('unknown role: ' + roleName);
-  await conn.execute(SEC_SQL.ASSIGN_ROLE_INSERT_USER_ROLES, [userId, Number(rq.rows[0][0])]);
+  const roleId = await secRepo.roleIdByName(conn, roleName);   // D3c3
+  if (roleId == null) throw new Error('unknown role: ' + roleName);
+  await secRepo.addUserRole(conn, userId, roleId);
 }
 
 function checkPasswordPolicy(next, username) {
@@ -236,9 +212,9 @@ async function changeOwnPassword(userId, username, current, next, keepToken) {
   if (next === current) throw Object.assign(new Error('New password must be different from the current one.'), { status: 400 });
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(SEC_SQL.CHANGE_OWN_PASSWORD_SELECT_USERS, [userId]);
-    if (!r.rows.length || !verifyPassword(current, r.rows[0][0])) throw Object.assign(new Error('Current password is incorrect.'), { status: 403, wrongCurrent: true });
-    await conn.execute(SEC_SQL.CHANGE_OWN_PASSWORD_UPDATE_USERS, [hashPassword(next), userId]);
+    const stored = await secRepo.activePasswordHash(conn, userId);   // D3c3 (verified here)
+    if (stored == null || !verifyPassword(current, stored)) throw Object.assign(new Error('Current password is incorrect.'), { status: 403, wrongCurrent: true });
+    await secRepo.setOwnPasswordHash(conn, userId, hashPassword(next));
     await conn.commit();
     invalidateUserSessions(userId, keepToken);
     return true;
@@ -258,14 +234,12 @@ async function inviteUser({ name, email, roles, envs }, createdBy) {
   if (!email) throw bad('Email is required to send an invitation.');
   const conn = await (await getPool()).getConnection();
   try {
-    const existing = await conn.execute(SEC_SQL.CREATE_USER_SELECT_USERS, [name]);
-    if (existing.rows.length) throw bad('username already exists');
-    await conn.execute(
-      SEC_SQL.INVITE_USER_INSERT_USERS,
-      [name, email, hashPassword(crypto.randomBytes(32).toString('hex')), createdBy || null]);   // random: nobody knows it
-    const userId = Number((await conn.execute(SEC_SQL.CREATE_USER_SELECT_USERS, [name])).rows[0][0]);
+    if ((await secRepo.userIdByName(conn, name)) != null) throw bad('username already exists');   // D3c3
+    await secRepo.insertInvitedUser(conn,
+      { name, email, passwordHash: hashPassword(crypto.randomBytes(32).toString('hex')), createdBy });   // random: nobody knows it
+    const userId = await secRepo.newUserId(conn, name);
     for (const rn of roles || []) await assignRole(conn, userId, rn);
-    for (const e of envs || []) await conn.execute(SEC_SQL.CREATE_USER_INSERT_USER_ENV_SCOPES, [userId, e]);
+    for (const e of envs || []) await secRepo.addEnvScope(conn, userId, e);
     const raw = await issueTokenTx(conn, userId, 'INVITE', createdBy);
     await conn.commit();
     return { user: await loadUser(conn, name), token: raw, purpose: 'INVITE', expiresHours: TOKEN_TTL_H.INVITE };
@@ -274,19 +248,17 @@ async function inviteUser({ name, email, roles, envs }, createdBy) {
 }
 async function issueTokenTx(conn, userId, purpose, createdBy) {
   const raw = crypto.randomBytes(32).toString('hex');
-  await conn.execute(SEC_SQL.ISSUE_TOKEN_TX_UPDATE_USER_TOKENS, [userId]);   // newer link supersedes older ones
-  await conn.execute(
-    SEC_SQL.ISSUE_TOKEN_TX_INSERT_USER_TOKENS,
-    [userId, tokHash(raw), purpose, createdBy || null, TOKEN_TTL_H[purpose]]);
+  await secRepo.supersedeOpenTokens(conn, userId);   // newer link supersedes older ones (D3c3)
+  await secRepo.insertToken(conn, { userId, tokenHash: tokHash(raw), purpose, createdBy, ttlHours: TOKEN_TTL_H[purpose] });
   return raw;
 }
 // Admin: (re)send a link. INVITED users get an INVITE, active users a RESET. Disabled users are refused.
 async function issueUserLink(userId, createdBy) {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(SEC_SQL.ISSUE_USER_LINK_SELECT_USERS, [Number(userId)]);
-    if (!r.rows.length) throw Object.assign(new Error('unknown user'), { status: 404 });
-    const [name, email, status] = r.rows[0];
+    const info = await secRepo.userLinkInfo(conn, userId);   // D3c3
+    if (!info) throw Object.assign(new Error('unknown user'), { status: 404 });
+    const { name, email, status } = info;
     if (status === 'DISABLED') throw Object.assign(new Error('User is disabled — enable the account first.'), { status: 400 });
     const purpose = status === 'INVITED' ? 'INVITE' : 'RESET';
     const raw = await issueTokenTx(conn, Number(userId), purpose, createdBy);
@@ -300,10 +272,7 @@ async function describeToken(raw) {
   if (!raw || !/^[0-9a-f]{64}$/.test(String(raw))) return null;
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(
-      SEC_SQL.DESCRIBE_TOKEN_SELECT_USER_TOKENS,
-      [tokHash(raw)]);
-    return r.rows.length ? { name: r.rows[0][0], purpose: r.rows[0][1] } : null;
+    return await secRepo.openTokenInfo(conn, tokHash(raw));   // D3c3
   } finally { conn.release(); }
 }
 // Public: use the link to set a password. The claim is one conditional UPDATE (row count 1 = we won).
@@ -313,13 +282,9 @@ async function redeemToken(raw, password) {
   checkPasswordPolicy(password, info.name);
   const conn = await (await getPool()).getConnection();
   try {
-    const claim = await conn.execute(
-      SEC_SQL.REDEEM_TOKEN_UPDATE_USER_TOKENS, [tokHash(raw)]);
-    if (claim.rowsAffected !== 1) throw Object.assign(new Error('This link is invalid, expired or already used.'), { status: 400 });
-    const uid = Number((await conn.execute(SEC_SQL.REDEEM_TOKEN_SELECT_USER_TOKENS, [tokHash(raw)])).rows[0][0]);
-    const up = await conn.execute(
-      SEC_SQL.REDEEM_TOKEN_UPDATE_USERS, [hashPassword(password), uid]);
-    if (up.rowsAffected !== 1) throw Object.assign(new Error('This account cannot be activated.'), { status: 400 });
+    if ((await secRepo.claimToken(conn, tokHash(raw))) !== 1) throw Object.assign(new Error('This link is invalid, expired or already used.'), { status: 400 });   // D3c3
+    const uid = await secRepo.tokenUserId(conn, tokHash(raw));
+    if ((await secRepo.activateWithPassword(conn, uid, hashPassword(password))) !== 1) throw Object.assign(new Error('This account cannot be activated.'), { status: 400 });
     await conn.commit();
     invalidateUserSessions(uid);
     return { name: info.name };
@@ -330,31 +295,30 @@ async function redeemToken(raw, password) {
 async function updateUser(id, { email, password, roles, envs, status }) {
   const conn = await (await getPool()).getConnection();
   try {
-    const cur = await conn.execute(SEC_SQL.UPDATE_USER_SELECT_USERS, [id]);
-    if (!cur.rows.length) throw new Error('user not found');
+    const cur = await secRepo.userStatusRow(conn, id);   // D3c3
+    if (!cur) throw new Error('user not found');
     // never leave the system without an active Admin (disable / demote / re-role the last one) — same rule deleteUser already had
     if (status !== undefined || roles !== undefined) {
-      const curRoles = (await conn.execute(SEC_SQL.UPDATE_USER_SELECT_ROLES, [id])).rows.map((x) => x[0]);
-      const activeAdmins = (await conn.execute(
-        SEC_SQL.UPDATE_USER_SELECT_USERS_2)).rows[0][0];
-      if (wouldRemoveLastAdmin({ currentStatus: cur.rows[0][1], currentRoles: curRoles, activeAdmins, nextStatus: status !== undefined ? status : cur.rows[0][1], nextRoles: roles !== undefined ? roles : curRoles }))
+      const curRoles = await secRepo.currentRoleNames(conn, id);
+      const activeAdmins = await secRepo.activeAdminCount(conn);
+      if (wouldRemoveLastAdmin({ currentStatus: cur.status, currentRoles: curRoles, activeAdmins, nextStatus: status !== undefined ? status : cur.status, nextRoles: roles !== undefined ? roles : curRoles }))
         throw new Error('cannot disable or demote the only active Admin');
     }
-    if (email !== undefined) await conn.execute(SEC_SQL.UPDATE_USER_UPDATE_USERS, [email, id]);
-    if (status !== undefined) await conn.execute(SEC_SQL.UPDATE_USER_UPDATE_USERS_2, [status, id]);
-    if (password) await conn.execute(SEC_SQL.UPDATE_USER_UPDATE_USERS_3, [hashPassword(password), id]);
+    if (email !== undefined) await secRepo.setEmail(conn, id, email);
+    if (status !== undefined) await secRepo.setStatus(conn, id, status);
+    if (password) await secRepo.setPasswordHash(conn, id, hashPassword(password));
     if (roles !== undefined) {
-      await conn.execute(SEC_SQL.UPDATE_USER_DELETE_USER_ROLES, [id]);
+      await secRepo.deleteUserRoles(conn, id);
       for (const rn of roles) await assignRole(conn, id, rn);
     }
     if (envs !== undefined) {
-      await conn.execute(SEC_SQL.UPDATE_USER_DELETE_USER_ENV_SCOPES, [id]);
-      for (const e of envs) await conn.execute(SEC_SQL.CREATE_USER_INSERT_USER_ENV_SCOPES, [id, e]);
+      await secRepo.deleteUserEnvScopes(conn, id);
+      for (const e of envs) await secRepo.addEnvScope(conn, id, e);
     }
     await conn.commit();
     // status / role / scope / password changes must not leave stale sessions behind
     if (status !== undefined || roles !== undefined || envs !== undefined || password) invalidateUserSessions(id);
-    const name = (await conn.execute(SEC_SQL.UPDATE_USER_SELECT_USERS_3, [id])).rows[0][0];
+    const name = await secRepo.userNameAfterEdit(conn, id);
     return await loadUser(conn, name); // no hash
   } catch (e) { await conn.rollback(); throw e; }
   finally { conn.release(); }
@@ -364,16 +328,12 @@ async function deleteUser(id) {
   const conn = await (await getPool()).getConnection();
   try {
     // prevent deleting the last active ADMIN (safety)
-    const am = await conn.execute(
-      SEC_SQL.DELETE_USER_SELECT_USERS, [id]);
-    const activeAdmins = (await conn.execute(
-      SEC_SQL.DELETE_USER_SELECT_USERS_2
-    )).rows[0][0];
-    if (Number(am.rows[0][0]) === 1 && Number(activeAdmins) === 1)
+    const { isActiveAdmin, activeAdmins } = await secRepo.adminCountsForDelete(conn, id);   // D3c3
+    if (isActiveAdmin && activeAdmins === 1)
       throw new Error('cannot delete the only active Admin');
-    await conn.execute(SEC_SQL.UPDATE_USER_DELETE_USER_ROLES, [id]);
-    await conn.execute(SEC_SQL.UPDATE_USER_DELETE_USER_ENV_SCOPES, [id]);
-    await conn.execute(SEC_SQL.DELETE_USER_DELETE_USERS, [id]);
+    await secRepo.deleteUserRoles(conn, id);
+    await secRepo.deleteUserEnvScopes(conn, id);
+    await secRepo.deleteUserRow(conn, id);
     await conn.commit();
     invalidateUserSessions(id);
     return true;
@@ -384,7 +344,7 @@ async function deleteUser(id) {
 async function listRoles() {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = (await conn.execute(SEC_SQL.LIST_ROLES_SELECT_ROLES)).rows.map((x) => ({ id: Number(x[0]), name: x[1] }));
+    const r = await secRepo.listRoles(conn);   // D3c3
     return r;
   } finally { conn.release(); }
 }
@@ -553,14 +513,8 @@ async function listCurPdbs(dbId) {
 async function sweepExpiredInvites() {
   const conn = await (await getPool()).getConnection();
   try {
-    const ids = (await conn.execute(
-      SEC_SQL.SWEEP_EXPIRED_INVITES_SELECT_USERS)).rows.map((r) => Number(r[0]));
-    for (const id of ids) {
-      await conn.execute(SEC_SQL.SWEEP_EXPIRED_INVITES_DELETE_USER_TOKENS, [id]);
-      await conn.execute(SEC_SQL.SWEEP_EXPIRED_INVITES_DELETE_USER_ROLES, [id]);
-      await conn.execute(SEC_SQL.SWEEP_EXPIRED_INVITES_DELETE_USER_ENV_SCOPES, [id]);
-      await conn.execute(SEC_SQL.SWEEP_EXPIRED_INVITES_DELETE_USERS, [id]);
-    }
+    const ids = await secRepo.expiredInviteIds(conn);   // D3c3
+    for (const id of ids) await secRepo.deleteExpiredInvite(conn, id);
     await conn.commit();
     return ids.length;
   } catch (e) { try { await conn.rollback(); } catch (_) { /* ignore */ } throw e; }

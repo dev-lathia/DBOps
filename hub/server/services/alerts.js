@@ -10,7 +10,7 @@ import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
-import * as SEC_SQL from '../db/sql/sec.js';   // D3c: SQL catalogue
+import * as secRepo from '../db/repositories/sec.js';   // D3c3: repository
 
 // Batch 54: every threshold comes from t (Admin > Settings; defaults = the old constants), every alert has a stable key
 // (what + which target), and meta says which checks ran and which targets are registered, so the lifecycle never
@@ -116,10 +116,9 @@ export async function evaluateLive(conn, t) {
     }
   } catch (_) { /* migration 045 not applied yet */ }
   try {   // Phase C2 (migration 046): rotations waiting for a person, and rotations that failed in the last 7 days
-    const rq = (await conn.execute(
-      SEC_SQL.BUILD_ALERTS_SELECT_CRED_ROTATIONS)).rows;
+    const rq = await secRepo.rotationsNeedingAttention(conn);   // D3c3
     evaluated.add('rotation');
-    for (const [id, name, env, host, st, res, at] of rq) {
+    for (const { databaseId: id, dbName: name, environment: env, hostname: host, status: st, result: res, requestedAt: at } of rq) {
       const base = { source: name, host, env, db_id: Number(id), kind: 'db_rotation' };
       if (st === 'AWAITING_APPROVAL') alerts.push({ ...base, key: 'db_rotation:db:' + Number(id) + ':awaiting', sev: 'warn', msg: 'Password rotation is due and needs an approval (Admin → Database accounts)', since: iso(at) });
       else alerts.push({ ...base, key: 'db_rotation:db:' + Number(id) + ':failed', sev: 'crit', msg: 'Password rotation failed: ' + String(res || '').slice(0, 160), since: iso(at) });
