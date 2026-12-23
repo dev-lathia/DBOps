@@ -10,6 +10,7 @@ import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
+import { recordDgRead } from './dgGroups.js';             // Batch 72: stored Data Guard groups
 
 // Generic READ-lane runner. target = {type:'DATABASE'|'SERVER', id}. Returns parsed JSON.
 export async function runRead(actionName, target, user, opts = {}) {
@@ -235,6 +236,7 @@ export async function readDataGuard(id, user, opts) {
   const lp = logTableParams(rows, 'DR_ALERT_HISTORY') || {};
   const r = await runRead('read_dataguard', { type: 'DATABASE', id, pdbId: null, params: Object.assign({}, opts.params || {}, lp) }, user, opts);
   r.data = Object.assign({}, r.data, { history_table: lp.logowner ? { owner: lp.logowner, table: lp.logtable } : null });
+  if (r.data && r.data.configured && r.data.facts && r.data.facts.dbid) await recordDgRead(id, r.data);   // Batch 72 (best effort, never throws)
   return r;
 }
 export async function readRelations(id, user, opts) {

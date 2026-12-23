@@ -6,6 +6,10 @@ import { emitNotification } from './notifications.js';
 import { assertDbScope, readDataGuard } from './reads.js';
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
 import * as regRepo from '../db/repositories/reg.js';   // D3c3: repository
+import * as dgRepo from '../db/repositories/dg.js';     // Batch 72
+import * as secRepo from '../db/repositories/sec.js';   // Batch 72: the dbops-scheduler identity for the daily refresh
+import { groupDoc } from './dgGroups.js';                 // Batch 72
+import { readiness } from '../lib/dgChecks.js';           // Batch 72
 
 export function dgGapTone(g) { return g == null ? 'unknown' : g <= 1 ? 'ok' : g > DG_GAP_CRIT ? 'crit' : 'warn'; }
 export function dgLagTone(s) { return s == null ? 'unknown' : s >= DG_LAG_CRIT_S ? 'crit' : s >= DG_LAG_WARN_S ? 'warn' : 'ok'; }
@@ -94,7 +98,12 @@ export async function readDgGroup(id, user, opts) {
     // standby" via the viewedDb marker below.
     let viewedDb = null;
     if (ad.is_standby && ad.facts) {
-      const primaryId = await dgFindPrimary(conn, anchorId);
+      let primaryId = await dgFindPrimary(conn, anchorId);
+      if (!primaryId) {   // Batch 72: the stored group knows the primary even when the registry guess can't
+        const sg = await groupDoc(anchorId);
+        const p = sg && sg.members.find((m) => String(m.role || '').toUpperCase() === 'PRIMARY' && m.database_id && m.database_id !== anchorId);
+        if (p) primaryId = p.database_id;
+      }
       if (primaryId && primaryId !== anchorId) {
         viewedDb = { db_id: anchorId, db_unique_name: ad.facts.db_unique_name, open_mode: ad.facts.open_mode, role: ad.facts.role };
         try {
@@ -119,7 +128,14 @@ export async function readDgGroup(id, user, opts) {
     const dests = (ad.destinations || []).slice(0, 4);
     const standbys = []; const drift = [];
     for (const dest of dests) {
-      const sib = await dgResolveSibling(conn, primaryDbId, dest);
+      let sib = await dgResolveSibling(conn, primaryDbId, dest);
+      if (!sib) {   // Batch 72: a destination written as a TNS alias: the stored group may know the member's registered database
+        try {
+          const sg = await groupDoc(primaryDbId);
+          const m = sg && sg.members.find((x) => x.database_id && x.database_id !== primaryDbId && [dest.db_unique_name, dest.destination].map((v) => String(v || '').toUpperCase()).includes(x.db_unique_name));
+          if (m) sib = await dgResolveSibling(conn, primaryDbId, { db_unique_name: m.db_unique_name });
+        } catch (_) { /* keep unresolved */ }
+      }
       if (!sib) {
         standbys.push({ name: dest.db_unique_name || dest.destination, resolved: false, dest_status: dest.status, tone: 'unknown', status: ['UNRESOLVED'],
           error: 'no registered database matches this destination (db_unique_name ' + (dest.db_unique_name || dest.destination) + ')' });
@@ -146,6 +162,7 @@ export async function readDgGroup(id, user, opts) {
         sb.transport_lag_s = st.transport_lag_s; sb.apply_lag_s = st.apply_lag_s;
         sb.lag_age_s = st.lag_age_s; sb.datum_age_s = st.datum_age_s;   // agent >= 1.20.0: freshness of the lag values
         sb.mrp_state = st.mrp_state; sb.mrp = st.mrp; sb.rfs_count = st.rfs_count;
+        sb._facts = sd.facts || null; sb._redo = sd.redo_logs || null;   // Batch 72: for the switchover readiness below
         sb.dest_status = dest.status; sb.waiting = !(st.received_seq);
         sb.transport_state = dest.status === 'VALID' ? 'ACTIVE' : (dest.status || 'UNKNOWN');
         // transport gap = primary seq - standby received seq (v5)
@@ -183,7 +200,13 @@ export async function readDgGroup(id, user, opts) {
         await conn.commit();
       } catch (_) {}
     }
-    group = { configured: true, primary, standbys, recent_logs, overall, viewed_db: viewedDb,
+    // Batch 72: "ready to switch over?" per standby (read-only facts) + the stored group (members, checks, role changes)
+    const ready = standbys.filter((s) => s.resolved).map((s) => readiness({ facts: ad.facts, redo_logs: ad.redo_logs },
+      { name: s.name, facts: s._facts, redo_logs: s._redo, apply_lag_s: s.apply_lag_s, apply_gap: s.apply_gap, transport_gap: s.transport_gap, mrp_state: s.mrp_state },
+      { lagS: DG_LAG_WARN_S, gap: DG_GAP_WARN }));
+    for (const s of standbys) { delete s._facts; delete s._redo; }
+    const stored = await groupDoc(primaryDbId);
+    group = { configured: true, primary, standbys, recent_logs, overall, viewed_db: viewedDb, readiness: ready, stored_group: stored,
       history: ad.history || null,   // the primary's DR_ALERT_HISTORY (archives/seq/history live on the primary, not a standby)
       role_drift: drift.length ? drift : null,
       thresholds: { lag_warn_s: DG_LAG_WARN_S, lag_crit_s: DG_LAG_CRIT_S, gap_warn: DG_GAP_WARN, gap_crit: DG_GAP_CRIT },
@@ -191,4 +214,29 @@ export async function readDgGroup(id, user, opts) {
   } finally { conn.release(); }
   if (group) dgGroupCacheSet(anchorId, group);
   return { data: group };
+}
+
+// Batch 72 (E10): refresh every Data Guard group once a day (and 10 minutes after the hub starts), so the stored groups and role
+// changes stay current even when nobody opens the Data Guard tab. Runs as the dbops-scheduler identity, one database at a time.
+const DG_SWEEP_MS = 24 * 3600 * 1000;
+let dgSweepRunning = false;
+export async function dgGroupSweep() {
+  if (dgSweepRunning) return { skipped: true };
+  dgSweepRunning = true; let done = 0, failed = 0;
+  try {
+    const conn = await (await getPool()).getConnection();
+    let ids = [], sched = null;
+    try { ids = await dgRepo.dgConfiguredDatabases(conn); const a = await secRepo.schedulerAccount(conn); if (a) sched = { id: a.id, userId: a.id, name: a.name, username: a.name, envs: ['ALL'], perms: [], roles: [] }; }
+    finally { conn.release(); }
+    if (!sched) return { skipped: true, reason: 'no dbops-scheduler identity' };
+    for (const id of ids) {
+      try { await readDataGuard(id, sched, { fresh: true }); done++; } catch (_) { failed++; }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    return { done, failed };
+  } catch (e) { if (!/ORA-00942/.test(String(e && e.message))) console.error('[dg-groups] sweep:', e && e.message); return { error: true }; }
+  finally { dgSweepRunning = false; }
+}
+export function startDgGroupSweep() {
+  setTimeout(() => { dgGroupSweep().catch(() => {}); setInterval(() => { dgGroupSweep().catch(() => {}); }, DG_SWEEP_MS).unref(); }, 10 * 60 * 1000).unref();
 }

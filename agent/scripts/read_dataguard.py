@@ -61,14 +61,15 @@ def _int(v, dflt, lo, hi):
 
 def live_facts(env, sid):
     out = sql_run(env, sid, "SELECT %s FROM v$database;" % row("F", "database_role", "open_mode", "protection_mode", "switchover_status", "db_unique_name",
-                                                              "name", "dataguard_broker", "force_logging", "resetlogs_change#"))
+                                                              "name", "dataguard_broker", "force_logging", "resetlogs_change#",
+                                                              "dbid", "primary_db_unique_name", "flashback_on"))   # 1.29.0: group key, primary, readiness
     need_instance(out)
-    f = (parse(out)[0].get("F") or [[None] * 9])[0] + [None] * 9
+    f = (parse(out)[0].get("F") or [[None] * 12])[0] + [None] * 12
     # Which primary is THIS database in a DR group with? Use the broker (works on both primary and standby,
     # since either member's broker knows the whole group). `dgmgrl -silent SHOW CONFIGURATION` lists each member
     # with its role; the one tagged "Primary database" is the group's primary. Empty when not a broker member.
     pri = None
-    if (f[5] or '').upper() in ('ENABLED', 'YES', 'ON'):
+    if (f[6] or '').upper() in ('ENABLED', 'YES', 'ON'):     # 1.29.0: f[6] is DATAGUARD_BROKER (f[5] was DB_NAME, so the broker was never asked)
         try:
             import subprocess as _sp
             dgmgrl = os.path.join(env["ORACLE_HOME"], "bin", "dgmgrl")
@@ -83,7 +84,37 @@ def live_facts(env, sid):
                         break
         except Exception:
             pri = None
-    return {"role": f[0], "open_mode": f[1], "protection_mode": f[2], "switchover_status": f[3], "db_unique_name": f[4], "db_name": f[5], "broker": f[6], "force_logging": f[7], "primary_unique_name": pri}, f[8]
+    return {"role": f[0], "open_mode": f[1], "protection_mode": f[2], "switchover_status": f[3], "db_unique_name": f[4], "db_name": f[5], "broker": f[6], "force_logging": f[7], "primary_unique_name": pri,
+            "dbid": f[9] or None, "primary_db_unique_name": f[10] or None, "flashback_on": f[11] or None}, f[8]
+
+
+def dg_config(env, sid):
+    """1.29.0 (Batch 72): Oracle's own member list of this Data Guard configuration (V$DATAGUARD_CONFIG, a fixed view: works on a
+    MOUNTED standby). 12c+: who sends redo to whom (PARENT_DBUN) and each member's role; older versions: names only."""
+    out = sql_run(env, sid, "SELECT %s FROM v$dataguard_config;" % row("G", "db_unique_name", "parent_dbun", "dest_role"))
+    rows, errs = parse(out)
+    if errs and not rows.get("G"):
+        out = sql_run(env, sid, "SELECT %s FROM v$dataguard_config;" % row("G", "db_unique_name"))
+        rows, errs = parse(out)
+    members = []
+    for r in rows.get("G", []):
+        name = (r[0] if r else "") or ""
+        if not name:
+            continue
+        members.append({"db_unique_name": name.upper(), "parent": ((r[1] if len(r) > 1 else "") or "").upper() or None,
+                        "dest_role": ((r[2] if len(r) > 2 else "") or "").upper() or None})
+    return members
+
+
+def redo_logs(env, sid):
+    """1.29.0: online redo groups and standby redo logs per thread (switchover readiness: Oracle's rule of thumb is one more
+    standby redo log than online groups, per thread). Fixed views only."""
+    out = sql_run(env, sid, "SELECT %s FROM v$log GROUP BY thread#;\nSELECT %s FROM v$standby_log GROUP BY thread#;"
+                  % (row("O", "thread#", "COUNT(*)"), row("S", "thread#", "COUNT(*)")))
+    rows, _errs = parse(out)
+    online = {num(r[0]): num(r[1]) for r in rows.get("O", []) if len(r) >= 2}
+    stby = {num(r[0]): num(r[1]) for r in rows.get("S", []) if len(r) >= 2}
+    return [{"thread": t, "online_groups": online.get(t), "standby_logs": stby.get(t, 0)} for t in sorted(k for k in online if k is not None)]
 
 
 def go(env, sid, pdb):
@@ -139,6 +170,12 @@ SELECT %(seq)s FROM dual;
            "destinations": dests, "primary_seq": [{"thread": num(r[0]), "sequence": num(r[1])} for r in rows.get("T", [])] if not is_standby else [],
            "recent_archives": [{"seq": num(r[0]), "at": r[1] or None, "name": r[2] or None} for r in rows.get("R", []) if len(r) >= 3 and num(r[0]) is not None] if not is_standby else [],
            "warnings": [mask(e) for e in errs[:3]]}
+    try:
+        res["dg_config"] = dg_config(env, sid)           # 1.29.0: members for the stored DR group (hub)
+        res["redo_logs"] = redo_logs(env, sid)           # 1.29.0: switchover readiness
+    except Exception as e:
+        res["dg_config"] = []
+        res["warnings"].append(mask("dg_config: " + (str(e).splitlines() or [""])[0][:120]))
     if not configured:
         res.update({"state": "not_configured", "overall": "unknown", "standby": None, "history": {"available": False, "state": "not_configured"}})
         return res

@@ -45,6 +45,7 @@ import { alertRoutes } from './routes/alerts.js';   // Batch 54: alert threshold
 import { versionRoutes } from './routes/version.js';   // Batch 67: the About page
 import { retentionRoutes } from './routes/retention.js';   // Batch 71: data retention screen
 import { startupVersionCheck } from './services/version.js';
+import { startDgGroupSweep } from './services/dataguard.js';   // Batch 72
 const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes, retentionRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
@@ -167,6 +168,7 @@ server.listen(PORT, () => {
   console.log(`[ops-console] on http://0.0.0.0:${PORT}  (dist: ${DIST})`);
   agent.startAtpCollector();        // agentless ATP databases: the hub polls them on the shared db cadence
   startupVersionCheck();            // Batch 67: one clear log line (version, schema, agent package) + warnings
+  startDgGroupSweep();              // Batch 72: Data Guard groups refreshed daily
   creds.startCredentialScheduler(); // Phase C2: hourly — finish rotation records, open new rotations that are due
 });
 

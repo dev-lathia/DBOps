@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.28.0"   # 69: a CDB refusing common users gets its accounts in each PDB (not the root), removal drops them there; 66: sessions OS user + login time, ATP mode of _syssql without a hard-coded path; 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
+__version__ = "1.29.0"   # 72: Data Guard read adds DBID, PRIMARY_DB_UNIQUE_NAME and V$DATAGUARD_CONFIG members; broker check fixed; 69: a CDB refusing common users gets its accounts in each PDB (not the root), removal drops them there; 66: sessions OS user + login time, ATP mode of _syssql without a hard-coded path; 64: F-7 relations map — constraints, triggers, identity sequences, index columns; 62: D4c code split into scripts/_agent_*.py; 61: D4b the collector's fixed SQL moved verbatim to scripts/sql/ (60: D4a, B5)
 
 # ---- code reform D4c (1.25.0): parts of this file moved VERBATIM to modules under scripts/ — the folder the updater already on
 #      every server installs. They are imported back here (the same objects), so every name below still exists in this module.

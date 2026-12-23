@@ -602,6 +602,10 @@ export function DataGuardTabLive({ c, data, loading, error, dbId, env, onRefresh
 
       <DgHistory c={c} dbId={primaryDbId} h0={(g && g.history) || (data && data.history)} />
 
+      {/* Batch 72 (E10): switchover readiness per standby + the stored Data Guard group */}
+      <DgReadinessCard c={c} list={g && g.readiness} />
+      <DgStoredGroupCard c={c} sg={g && g.stored_group} />
+
       {/* broker console + switch log (modals) */}
       <DgBrokerModal c={c} open={brokerOpen || diagOpen} onClose={() => { setBrokerOpen(false); setDiagOpen(false); }} p={p} stbys={stbys} initial={diagOpen ? 'validate' : null} onDone={onRefresh} />
       <RedoActionModal c={c} open={switchLogOpen} onClose={() => setSwitchLogOpen(false)} spec={REDO_ACTION_SPECS.switch} dbId={p.db_id} dbName={p.name} env={env} onDone={onRefresh} />
@@ -618,4 +622,54 @@ export function DgLagAge({ c, sb }) {
   if (sb.datum_age_s != null && da > 120) msgs.push(`The standby last received data from the primary ${fmtDur(da)} ago.`);
   if (!msgs.length) return null;
   return <p className="text-[11px] mt-1.5 leading-snug" style={{ color: c.warn }} title="Source: V$DATAGUARD_STATS.TIME_COMPUTED and DATUM_TIME on the standby">{msgs.join(' ')}</p>;
+}
+
+// ---- Batch 72 (E10) -----------------------------------------------------------------------------------------------------
+// "Ready to switch over?": read-only facts Oracle reports for each standby (the kind of pre-flight a switchover script does).
+const RD_TONE = { ready: 'ok', not_ready: 'crit', unknown: 'unknown' };
+const RD_TEXT = { ready: 'Ready', not_ready: 'Not ready', unknown: 'Not enough information' };
+export function DgReadinessCard({ c, list }) {
+  if (!list || !list.length) return null;
+  return (
+    <SectionCard c={c} title="Ready to switch over?">
+      <div className="grid md:grid-cols-2 gap-0">
+        {list.map((r) => (
+          <div key={r.standby} className="px-5 py-4" style={{ borderTop: `1px solid ${c.hairline}` }}>
+            <div className="flex items-center gap-2 mb-2"><StatusDot status={RD_TONE[r.verdict] || 'unknown'} c={c} /><span className="mono text-sm">{r.standby}</span>
+              <span className="text-xs" style={{ color: toneCol(c, RD_TONE[r.verdict] || 'unknown') }}>{RD_TEXT[r.verdict] || r.verdict}</span></div>
+            {r.items.map((i) => (
+              <div key={i.check} className="flex items-center justify-between gap-3 py-1 text-xs">
+                <span style={{ color: c.textSecondary }}>{i.ok === true ? '✓' : i.ok === false ? '✗' : '–'} {i.check}</span>
+                <span className="mono" style={{ color: i.ok === false ? c.crit : i.ok === true ? c.textSecondary : c.textTertiary }}>{i.detail}</span>
+              </div>))}
+          </div>))}
+      </div>
+      <p className="px-5 py-2 text-[11px]" style={{ color: c.textTertiary, borderTop: `1px solid ${c.hairline}` }}>Read-only checks from V$DATABASE, V$DATAGUARD_STATS and the redo logs. DBOps does not start a switchover.</p>
+    </SectionCard>
+  );
+}
+// The stored group: Oracle's own member list (V$DATAGUARD_CONFIG), each member's last self-reported role, who feeds whom, checks, role changes.
+export function DgStoredGroupCard({ c, sg }) {
+  if (!sg) return null;
+  const th = 'text-left font-normal px-4 py-2 text-xs';
+  const lv = { crit: c.crit, warn: c.warn, info: c.textSecondary };
+  return (
+    <SectionCard c={c} title={`Data Guard group ${sg.db_name} · DBID ${sg.dbid}`} action={sg.updated_at ? <span className="text-[11px]" style={{ color: c.textTertiary }}>as of {fmtDate(sg.updated_at)} {fmtTime(sg.updated_at)}</span> : null}>
+      {(sg.checks || []).length > 0 && <div className="px-5 pt-3 flex flex-col gap-1">{sg.checks.map((x, i) => <p key={i} className="text-xs" style={{ color: lv[x.level] || c.textSecondary }}>{x.level === 'crit' ? '● ' : x.level === 'warn' ? '▲ ' : 'ℹ '}{x.msg}</p>)}</div>}
+      <table className="w-full text-sm mt-2"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Member', 'Role', 'Receives redo from', 'In DBOps', 'Last seen'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <tbody>{(sg.members || []).map((m) => (
+          <tr key={m.db_unique_name} style={{ borderTop: `1px solid ${c.hairline}` }}>
+            <td className="px-4 py-2 mono">{m.db_unique_name}</td><td className="px-4 py-2 text-xs">{m.role || '—'}</td>
+            <td className="px-4 py-2 mono text-xs">{m.parent || '—'}</td>
+            <td className="px-4 py-2 text-xs" style={{ color: m.database_id ? c.textSecondary : c.warn }}>{m.database_id ? 'registered' : 'not registered'}</td>
+            <td className="px-4 py-2 text-[11px]" style={{ color: c.textTertiary }}>{m.last_seen_at ? fmtDate(m.last_seen_at) + ' ' + fmtTime(m.last_seen_at) : '—'}</td>
+          </tr>))}</tbody></table>
+      {(sg.role_changes || []).length > 0 && (
+        <div className="px-5 py-3" style={{ borderTop: `1px solid ${c.hairline}` }}>
+          <p className="eyebrow mb-1" style={{ color: c.textTertiary }}>Role changes</p>
+          {sg.role_changes.map((r, i) => <p key={i} className="text-xs" style={{ color: c.textSecondary }}><span className="mono">{r.db_unique_name}</span>: {r.old_role || '?'} → <b>{r.new_role || '?'}</b> <span style={{ color: c.textTertiary }}>· {fmtDate(r.changed_at)} {fmtTime(r.changed_at)}</span></p>)}
+        </div>)}
+      <p className="px-5 py-2 text-[11px]" style={{ color: c.textTertiary, borderTop: `1px solid ${c.hairline}` }}>Built from what Oracle reports (DBID + DB_NAME, V$DATAGUARD_CONFIG), refreshed on every Data Guard read and once a day.</p>
+    </SectionCard>
+  );
 }
