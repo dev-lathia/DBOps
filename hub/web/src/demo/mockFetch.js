@@ -1,4 +1,4 @@
-// Lightweight static demo interceptor for GitHub Pages / offline UI previews.
+// Comprehensive static demo API interceptor for GitHub Pages / offline UI previews.
 // Activated when VITE_DEMO=1 or ?demo=1 is present.
 
 const DEMO_USER = {
@@ -8,40 +8,188 @@ const DEMO_USER = {
   email: 'demo@example.com',
   roles: ['DBA_ADMIN'],
   perms: [
-    'view.dashboard', 'view.databases', 'view.servers', 'view.alerts',
-    'view.audit', 'view.reports', 'view.admin', 'action.ack_alert',
+    'view.dashboard', 'view.dashboards', 'view.details', 'view.databases', 'view.servers',
+    'view.alerts', 'view.audit', 'view.reports', 'view.admin',
+    'ack.alerts', 'manage.settings', 'manage.users', 'run.actions',
   ],
   envs: ['PROD', 'TEST', 'DEV', 'RND'],
 };
 
-const NOW = new Date().toISOString();
+const NOW_MS = Date.now();
+const isoAgo = (mins) => new Date(NOW_MS - mins * 60000).toISOString();
+const fmtTs = (mins) => new Date(NOW_MS - mins * 60000).toISOString().replace('T', ' ').slice(0, 19);
 
-const DEMO_SERVERS = [
-  { id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', env: 'PROD', os: 'Oracle Linux 8.9', cpu_pct: 34, mem_pct: 62, status: 'ONLINE', agent_version: '1.32.0', last_seen: NOW },
-  { id: 2, hostname: 'ora-prod-02.example.com', ip: '10.0.10.12', env: 'PROD', os: 'Oracle Linux 8.9', cpu_pct: 28, mem_pct: 58, status: 'ONLINE', agent_version: '1.32.0', last_seen: NOW },
-  { id: 3, hostname: 'ora-test-01.example.com', ip: '10.0.20.11', env: 'TEST', os: 'Oracle Linux 9.2', cpu_pct: 19, mem_pct: 44, status: 'ONLINE', agent_version: '1.32.0', last_seen: NOW },
-  { id: 4, hostname: 'ora-dev-01.example.com', ip: '10.0.30.11', env: 'DEV', os: 'Oracle Linux 9.2', cpu_pct: 41, mem_pct: 51, status: 'ONLINE', agent_version: '1.32.0', last_seen: NOW },
+// ---- Registry servers (drives Infrastructure left-panel tree: PROD, TEST, DEV, RND + ATP) ----
+const REG_SERVERS = [
+  {
+    id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', os: 'Oracle Linux 8.9',
+    environment: 'PROD', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
+    agent: { status: 'ONLINE', reported_version: '1.32.0', last_seen: isoAgo(1) },
+    databases: [
+      {
+        id: 10, name: 'PRODDB1', dbType: 'CDB', cdbMode: 'CDB', role: 'PRIMARY', version: '19.22.0.0.0',
+        sid: 'PRODDB1', environment: 'PROD',
+        pdbs: [{ id: 101, name: 'CORE_PDB' }, { id: 102, name: 'REPORT_PDB' }, { id: 103, name: 'BILLING_PDB' }],
+      },
+    ],
+  },
+  {
+    id: 2, hostname: 'ora-prod-02.example.com', ip: '10.0.10.12', os: 'Oracle Linux 8.9',
+    environment: 'PROD', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
+    agent: { status: 'ONLINE', reported_version: '1.32.0', last_seen: isoAgo(1) },
+    databases: [
+      {
+        id: 11, name: 'PRODDB1_DR', dbType: 'CDB', cdbMode: 'CDB', role: 'PHYSICAL STANDBY', version: '19.22.0.0.0',
+        sid: 'PRODDB1_DR', environment: 'PROD', pdbs: [],
+      },
+    ],
+  },
+  {
+    id: 3, hostname: 'ora-test-01.example.com', ip: '10.0.20.11', os: 'Oracle Linux 9.2',
+    environment: 'TEST', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
+    agent: { status: 'ONLINE', reported_version: '1.32.0', last_seen: isoAgo(2) },
+    databases: [
+      {
+        id: 12, name: 'TESTDB26', dbType: 'CDB', cdbMode: 'CDB', role: 'PRIMARY', version: '26.1.0.0.0',
+        sid: 'TESTDB26', environment: 'TEST',
+        pdbs: [{ id: 104, name: 'APP_PDB' }, { id: 105, name: 'QA_PDB' }],
+      },
+    ],
+  },
+  {
+    id: 4, hostname: 'ora-dev-01.example.com', ip: '10.0.30.11', os: 'Oracle Linux 9.2',
+    environment: 'DEV', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
+    agent: { status: 'ONLINE', reported_version: '1.32.0', last_seen: isoAgo(1) },
+    databases: [
+      {
+        id: 13, name: 'DEVDB1', dbType: 'CDB', cdbMode: 'CDB', role: 'PRIMARY', version: '19.22.0.0.0',
+        sid: 'DEVDB1', environment: 'DEV',
+        pdbs: [{ id: 106, name: 'DEV_PDB' }, { id: 107, name: 'SANDBOX_PDB' }],
+      },
+    ],
+  },
+  {
+    id: 5, hostname: 'ora-rnd-01.example.com', ip: '10.0.40.11', os: 'Oracle Linux 9.2',
+    environment: 'RND', connectionMethod: 'agent', agentStatus: 'ACTIVE', setupDone: true,
+    agent: { status: 'ONLINE', reported_version: '1.32.0', last_seen: isoAgo(3) },
+    databases: [
+      { id: 14, name: 'RNDDB26', dbType: 'CDB', cdbMode: 'CDB', role: 'PRIMARY', version: '26.1.0.0.0', sid: 'RNDDB26', environment: 'RND', pdbs: [{ id: 108, name: 'LAB_PDB' }] },
+      { id: 15, name: 'RNDDB19', dbType: 'NONCDB', cdbMode: 'NONCDB', role: 'PRIMARY', version: '19.21.0.0.0', sid: 'RNDDB19', environment: 'RND', pdbs: [] },
+    ],
+  },
+  {
+    id: 6, hostname: 'OCI Autonomous', ip: 'cloud.oracle.com', os: 'OCI Autonomous',
+    environment: 'PROD', connectionMethod: 'hub_direct', agentStatus: 'ACTIVE', setupDone: true,
+    agent: null,
+    databases: [
+      { id: 20, name: 'ATP_ANALYTICS', dbType: 'ATP', cdbMode: 'NONCDB', role: 'AUTONOMOUS', version: '23ai', sid: 'ATP_ANALYTICS', environment: 'PROD', pdbs: [] },
+    ],
+  },
 ];
 
-const DEMO_DATABASES = [
-  { id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', env: 'PROD', server_id: 1, hostname: 'ora-prod-01.example.com', engine: 'ORACLE', db_type: 'CDB', version: '19.22.0.0.0', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'UP', total_gb: 1420, used_gb: 980, cpu_pct: 31, active_sessions: 42 },
-  { id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', env: 'PROD', server_id: 2, hostname: 'ora-prod-02.example.com', engine: 'ORACLE', db_type: 'CDB', version: '19.22.0.0.0', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: 'UP', total_gb: 1420, used_gb: 980, cpu_pct: 12, active_sessions: 4 },
-  { id: 12, name: 'TESTDB26', db_unique_name: 'TESTDB26', env: 'TEST', server_id: 3, hostname: 'ora-test-01.example.com', engine: 'ORACLE', db_type: 'CDB', version: '26.1.0.0.0', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'UP', total_gb: 480, used_gb: 215, cpu_pct: 16, active_sessions: 11 },
-  { id: 13, name: 'DEVDB1', db_unique_name: 'DEVDB1', env: 'DEV', server_id: 4, hostname: 'ora-dev-01.example.com', engine: 'ORACLE', db_type: 'CDB', version: '19.22.0.0.0', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'UP', total_gb: 320, used_gb: 148, cpu_pct: 22, active_sessions: 9 },
-  { id: 20, name: 'ATP_ANALYTICS', db_unique_name: 'ATP_ANALYTICS', env: 'PROD', server_id: null, hostname: 'OCI Autonomous', engine: 'ORACLE_ATP', db_type: 'ATP', version: '23ai', role: 'AUTONOMOUS', open_mode: 'READ WRITE', status: 'UP', total_gb: 1024, used_gb: 412, cpu_pct: 38, active_sessions: 18 },
+// ---- Fleet overview (drives Overview KPIs, Needs Attention, Inventory, and sidebar status dots) ----
+const FLEET_SERVERS = [
+  { id: 1, hostname: 'ora-prod-01.example.com', ip: '10.0.10.11', os: 'Oracle Linux 8.9', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu_pct: 34, mem_pct: 62, load_1m: 1.42, disk_max: 68, uptime_sec: 3888000, updated_at: isoAgo(1) },
+  { id: 2, hostname: 'ora-prod-02.example.com', ip: '10.0.10.12', os: 'Oracle Linux 8.9', environment: 'PROD', status: 'ok', agent: 'VERIFIED', cpu_pct: 18, mem_pct: 54, load_1m: 0.71, disk_max: 64, uptime_sec: 3888000, updated_at: isoAgo(1) },
+  { id: 3, hostname: 'ora-test-01.example.com', ip: '10.0.20.11', os: 'Oracle Linux 9.2', environment: 'TEST', status: 'warn', agent: 'VERIFIED', cpu_pct: 48, mem_pct: 76, load_1m: 2.15, disk_max: 86, uptime_sec: 1296000, updated_at: isoAgo(2) },
+  { id: 4, hostname: 'ora-dev-01.example.com', ip: '10.0.30.11', os: 'Oracle Linux 9.2', environment: 'DEV', status: 'ok', agent: 'VERIFIED', cpu_pct: 22, mem_pct: 49, load_1m: 0.88, disk_max: 52, uptime_sec: 864000, updated_at: isoAgo(1) },
+  { id: 5, hostname: 'ora-rnd-01.example.com', ip: '10.0.40.11', os: 'Oracle Linux 9.2', environment: 'RND', status: 'warn', agent: 'VERIFIED', cpu_pct: 67, mem_pct: 81, load_1m: 3.10, disk_max: 74, uptime_sec: 432000, updated_at: isoAgo(3) },
 ];
 
-const DEMO_PDBS = [
-  { id: 101, cdb_id: 10, name: 'CORE_PDB', open_mode: 'READ WRITE', status: 'UP', size_gb: 640, used_gb: 490 },
-  { id: 102, cdb_id: 10, name: 'REPORT_PDB', open_mode: 'READ WRITE', status: 'UP', size_gb: 340, used_gb: 210 },
-  { id: 103, cdb_id: 12, name: 'APP_PDB', open_mode: 'READ WRITE', status: 'UP', size_gb: 220, used_gb: 112 },
-  { id: 104, cdb_id: 13, name: 'DEV_PDB', open_mode: 'READ WRITE', status: 'UP', size_gb: 180, used_gb: 95 },
+const FLEET_DATABASES = [
+  {
+    id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', server_id: 1, hostname: 'ora-prod-01.example.com',
+    environment: 'PROD', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '19.22.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 1420.5, sessions_active: 42, sessions_total: 128, fra_pct: 41, dg_lag_sec: 0,
+    pdb_list: [
+      { name: 'CORE_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 640, registered_id: 101 },
+      { name: 'REPORT_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 480, registered_id: 102 },
+      { name: 'BILLING_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 300.5, registered_id: 103 },
+    ],
+  },
+  {
+    id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', server_id: 2, hostname: 'ora-prod-02.example.com',
+    environment: 'PROD', db_type: 'LOCAL', cdb: true, role: 'PHYSICAL STANDBY', version: '19.22.0.0.0',
+    instance_status: 'MOUNTED', open_mode: 'MOUNTED', status: 'ok', size_gb: 1420.5, sessions_active: 4, sessions_total: 18, fra_pct: 38, dg_lag_sec: 2,
+    pdb_list: [],
+  },
+  {
+    id: 12, name: 'TESTDB26', db_unique_name: 'TESTDB26', server_id: 3, hostname: 'ora-test-01.example.com',
+    environment: 'TEST', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '26.1.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'warn', size_gb: 485.2, sessions_active: 14, sessions_total: 46, fra_pct: 79, dg_lag_sec: null,
+    pdb_list: [
+      { name: 'APP_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 310, registered_id: 104 },
+      { name: 'QA_PDB', open_mode: 'READ ONLY', restricted: 'YES', size_gb: 175.2, registered_id: 105 },
+    ],
+  },
+  {
+    id: 13, name: 'DEVDB1', db_unique_name: 'DEVDB1', server_id: 4, hostname: 'ora-dev-01.example.com',
+    environment: 'DEV', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '19.22.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 312.0, sessions_active: 9, sessions_total: 32, fra_pct: 29, dg_lag_sec: null,
+    pdb_list: [
+      { name: 'DEV_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 210, registered_id: 106 },
+      { name: 'SANDBOX_PDB', open_mode: 'READ WRITE', restricted: 'NO', size_gb: 102, registered_id: 107 },
+    ],
+  },
+  {
+    id: 14, name: 'RNDDB26', db_unique_name: 'RNDDB26', server_id: 5, hostname: 'ora-rnd-01.example.com',
+    environment: 'RND', db_type: 'LOCAL', cdb: true, role: 'PRIMARY', version: '26.1.0.0.0',
+    instance_status: 'DOWN', open_mode: 'MOUNTED', status: 'crit', size_gb: 180.0, sessions_active: 0, sessions_total: 0, fra_pct: 22, dg_lag_sec: null,
+    pdb_list: [{ name: 'LAB_PDB', open_mode: 'MOUNTED', restricted: 'NO', size_gb: 180, registered_id: 108 }],
+  },
+  {
+    id: 15, name: 'RNDDB19', db_unique_name: 'RNDDB19', server_id: 5, hostname: 'ora-rnd-01.example.com',
+    environment: 'RND', db_type: 'LOCAL', cdb: false, role: 'PRIMARY', version: '19.21.0.0.0',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 96.4, sessions_active: 5, sessions_total: 16, fra_pct: 33, dg_lag_sec: null,
+    pdb_list: [],
+  },
+  {
+    id: 20, name: 'ATP_ANALYTICS', db_unique_name: 'ATP_ANALYTICS', server_id: 6, hostname: 'OCI Autonomous',
+    environment: 'PROD', db_type: 'ATP', cdb: false, role: 'AUTONOMOUS', version: '23ai',
+    instance_status: 'OPEN', open_mode: 'READ WRITE', status: 'ok', size_gb: 412.8, sessions_active: 19, sessions_total: 52, fra_pct: 0, dg_lag_sec: null,
+    pdb_list: [],
+  },
+];
+
+const DEMO_TABLESPACES = [
+  { db_id: 10, db_name: 'PRODDB1', pdb_name: 'CORE_PDB', tablespace_name: 'APP_DATA', used_pct: 74, used_gb: 370, max_gb: 500, free_gb: 130, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 1.4, days_to_full: 92 },
+  { db_id: 10, db_name: 'PRODDB1', pdb_name: 'REPORT_PDB', tablespace_name: 'USERS', used_pct: 61, used_gb: 122, max_gb: 200, free_gb: 78, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 0.6, days_to_full: 130 },
+  { db_id: 12, db_name: 'TESTDB26', pdb_name: 'APP_PDB', tablespace_name: 'USERS', used_pct: 86, used_gb: 172, max_gb: 200, free_gb: 28, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 2.3, days_to_full: 12 },
+  { db_id: 12, db_name: 'TESTDB26', pdb_name: 'QA_PDB', tablespace_name: 'QA_DATA', used_pct: 79, used_gb: 118, max_gb: 150, free_gb: 32, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 1.1, days_to_full: 29 },
+  { db_id: 13, db_name: 'DEVDB1', pdb_name: 'DEV_PDB', tablespace_name: 'DEV_DATA', used_pct: 54, used_gb: 108, max_gb: 200, free_gb: 92, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 0.4, days_to_full: 230 },
+  { db_id: 15, db_name: 'RNDDB19', pdb_name: null, tablespace_name: 'USERS', used_pct: 48, used_gb: 48, max_gb: 100, free_gb: 52, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 0.2, days_to_full: 260 },
+  { db_id: 20, db_name: 'ATP_ANALYTICS', pdb_name: null, tablespace_name: 'DATA', used_pct: 40, used_gb: 412.8, max_gb: 1024, free_gb: 611.2, autoextensible: 'YES', status: 'ONLINE', daily_growth_gb: 2.8, days_to_full: 218 },
 ];
 
 const DEMO_ALERTS = [
-  { id: 501, kind: 'tablespace_pct', severity: 'WARN', status: 'OPEN', env: 'PROD', target_type: 'DATABASE', target_id: 10, target_name: 'PRODDB1 / CORE_PDB', title: 'Tablespace USERS at 84% capacity', detail: 'Projected full in 14 days at current growth rate.', first_seen: NOW, last_seen: NOW },
-  { id: 502, kind: 'atp_load', severity: 'INFO', status: 'OPEN', env: 'PROD', target_type: 'DATABASE', target_id: 20, target_name: 'ATP_ANALYTICS', title: 'Auto-scaling active (4 → 6 ECPUs)', detail: 'Analytical batch workload triggered temporary CPU scaling.', first_seen: NOW, last_seen: NOW },
+  { id: 501, kind: 'db_down', sev: 'crit', severity: 'CRITICAL', status: 'OPEN', env: 'RND', target_type: 'DATABASE', target_id: 14, target_name: 'RNDDB26', title: 'Database RNDDB26 is DOWN', detail: 'Instance RNDDB26 on ora-rnd-01.example.com stopped (clean shutdown).', first_seen: isoAgo(18), last_seen: isoAgo(3), acked_by: null },
+  { id: 502, kind: 'tablespace_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, target_name: 'TESTDB26 / APP_PDB', title: 'Tablespace USERS at 86% (TESTDB26)', detail: 'Projected full in ~12 days at 2.3 GB/day growth.', first_seen: isoAgo(140), last_seen: isoAgo(2), acked_by: null },
+  { id: 503, kind: 'fra_pct', sev: 'warn', severity: 'WARNING', status: 'OPEN', env: 'TEST', target_type: 'DATABASE', target_id: 12, target_name: 'TESTDB26', title: 'Fast Recovery Area at 79%', detail: 'Archivelog retention approaching FRA warning threshold (80%).', first_seen: isoAgo(95), last_seen: isoAgo(2), acked_by: null },
 ];
+
+const DEMO_ARCH_POINTS = Array.from({ length: 24 }, (_, i) => ({
+  t: isoAgo((23 - i) * 60),
+  fra_pct: 36 + Math.round(Math.sin(i / 3) * 6 + i * 0.2),
+  switches: 4 + (i % 5),
+  gb_per_hr: +(1.2 + (i % 4) * 0.45).toFixed(2),
+}));
+
+const DEMO_BACKUP_JOBS = [
+  { id: 1, input_type: 'DB FULL', status: 'COMPLETED', start_time: fmtTs(720), end_time: fmtTs(685), duration_sec: 2100, output_bytes_display: '482.4 GB', device_type: 'SBT_TAPE' },
+  { id: 2, input_type: 'ARCHIVELOG', status: 'COMPLETED', start_time: fmtTs(180), end_time: fmtTs(176), duration_sec: 240, output_bytes_display: '14.2 GB', device_type: 'DISK' },
+  { id: 3, input_type: 'DB INCR', status: 'COMPLETED', start_time: fmtTs(1440), end_time: fmtTs(1425), duration_sec: 900, output_bytes_display: '38.7 GB', device_type: 'DISK' },
+];
+
+const DEMO_ATP_HISTORY = Array.from({ length: 24 }, (_, i) => ({
+  ts: isoAgo((23 - i) * 60),
+  cpu_base: 4,
+  cpu_ceiling: 12,
+  cpu_used: +(2.1 + Math.abs(Math.sin(i / 2.5)) * 4.2).toFixed(2),
+  active_sessions: 8 + (i % 14),
+  queued_sessions: i % 7 === 0 ? 2 : 0,
+  storage_used_gb: +(405 + i * 0.32).toFixed(1),
+  storage_total_gb: 1024,
+}));
 
 function jsonRes(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -50,17 +198,24 @@ function jsonRes(data, status = 200) {
   });
 }
 
+function dbById(id) {
+  const num = Number(id);
+  return FLEET_DATABASES.find((d) => d.id === num) || FLEET_DATABASES[0];
+}
+
 function handleDemoApi(url, opts = {}) {
   const u = new URL(url, window.location.origin);
   const p = u.pathname;
+  const q = u.searchParams;
   const method = (opts.method || 'GET').toUpperCase();
 
+  // Auth & health
   if (p === '/api/health') return jsonRes({ ok: true, mode: 'demo', version: '3.7.0' });
-  if (p === '/api/version') return jsonRes({ version: '3.7.0', name: 'Phase 3 — ATP & Demo', schema: '060', agent: '1.32.0' });
-
+  if (p === '/api/version') return jsonRes({ version: '3.7.0', name: 'Phase 3 — ATP', schema: '060', agent: '1.32.0', latest_batch: '86' });
   if (p === '/api/auth/me') {
-    const signedIn = sessionStorage.getItem('dbops_demo_auth') === '1';
-    return signedIn ? jsonRes(DEMO_USER) : jsonRes({ error: 'Not signed in' }, 401);
+    return sessionStorage.getItem('dbops_demo_auth') === '1'
+      ? jsonRes(DEMO_USER)
+      : jsonRes({ error: 'Not signed in' }, 401);
   }
   if (p === '/api/auth/login' && method === 'POST') {
     sessionStorage.setItem('dbops_demo_auth', '1');
@@ -71,20 +226,153 @@ function handleDemoApi(url, opts = {}) {
     return jsonRes({ ok: true });
   }
 
-  if (p === '/api/registry/tree' || p === '/api/registry') {
-    return jsonRes({ servers: DEMO_SERVERS, databases: DEMO_DATABASES, pdbs: DEMO_PDBS, atp: DEMO_DATABASES.filter((d) => d.db_type === 'ATP') });
+  // Registry & Overview (powers left sidebar + Overview KPIs + Inventory)
+  if (p === '/api/registry/servers') {
+    return jsonRes({ servers: REG_SERVERS, latestAgentVersion: '1.32.0' });
   }
-  if (p === '/api/fleet/summary' || p === '/api/overview') {
-    return jsonRes({ servers: DEMO_SERVERS, databases: DEMO_DATABASES, pdbs: DEMO_PDBS, alerts: DEMO_ALERTS });
+  if (p === '/api/overview') {
+    const total_gb = Math.round(FLEET_DATABASES.reduce((a, d) => a + d.size_gb, 0) * 10) / 10;
+    return jsonRes({
+      generated_at: isoAgo(0),
+      servers: FLEET_SERVERS,
+      databases: FLEET_DATABASES,
+      top_tablespaces: DEMO_TABLESPACES,
+      alerts: DEMO_ALERTS,
+      recent_jobs: [
+        { id: 901, action_name: 'read_tablespaces', target_name: 'PRODDB1', status: 'COMPLETED', actor: 'scheduler', created_at: isoAgo(5) },
+        { id: 902, action_name: 'read_dataguard', target_name: 'PRODDB1_DR', status: 'COMPLETED', actor: 'scheduler', created_at: isoAgo(10) },
+      ],
+      transitions: [
+        { id: 1, target_name: 'RNDDB26', kind: 'db_down', from_sev: 'ok', to_sev: 'crit', changed_at: isoAgo(18) },
+        { id: 2, target_name: 'TESTDB26', kind: 'tablespace_pct', from_sev: 'ok', to_sev: 'warn', changed_at: isoAgo(140) },
+      ],
+      planned: [],
+      counts: {
+        servers: { ok: 3, warn: 2, offline: 0 },
+        databases: { ok: 5, warn: 1, down: 1 },
+        alerts: { crit: 1, warn: 2 },
+        total_db_gb: total_gb,
+      },
+    });
   }
-  if (p === '/api/alerts' || p.startsWith('/api/alerts/')) {
-    return jsonRes({ alerts: DEMO_ALERTS, items: DEMO_ALERTS, total: DEMO_ALERTS.length });
+
+  // Alerts & Runbooks
+  if (p === '/api/alerts') return jsonRes({ alerts: DEMO_ALERTS, items: DEMO_ALERTS, total: DEMO_ALERTS.length });
+  if (/^\/api\/alerts\/\d+$/.test(p)) return jsonRes({ alert: DEMO_ALERTS[0], timeline: [], runbook: null });
+  if (p === '/api/runbooks') return jsonRes({ runbooks: [{ kind: 'tablespace_pct', title: 'Tablespace High Usage', body: '1. Check autoextend maxsize.\n2. Identify top segments.\n3. Add datafile if needed.' }] });
+
+  // Current DB / Server / Tablespaces / PDBs / History
+  if (p === '/api/cur/database' || p === '/api/cur/db') {
+    const d = dbById(q.get('id') || q.get('database_id'));
+    return jsonRes({ db: d, ...d });
   }
-  if (p.startsWith('/api/broadcasts')) return jsonRes({ broadcasts: [], items: [], unread: 0 });
-  if (p.startsWith('/api/maintenance')) return jsonRes({ windows: [], items: [] });
-  if (p.startsWith('/api/audit')) return jsonRes({ events: [], items: [], total: 0 });
-  if (p.startsWith('/api/servers')) return jsonRes({ servers: DEMO_SERVERS, items: DEMO_SERVERS });
-  if (p.startsWith('/api/databases')) return jsonRes({ databases: DEMO_DATABASES, items: DEMO_DATABASES });
+  if (p === '/api/cur/pdbs') {
+    const d = dbById(q.get('database_id'));
+    return jsonRes({ pdbs: d.pdb_list || [] });
+  }
+  if (p === '/api/cur/tablespaces' || p === '/api/capacity/tablespaces') {
+    const id = q.get('database_id');
+    const rows = id ? DEMO_TABLESPACES.filter((t) => String(t.db_id) === String(id)) : DEMO_TABLESPACES;
+    return jsonRes({ tablespaces: rows.length ? rows : DEMO_TABLESPACES });
+  }
+  if (p === '/api/cur/arch-history') return jsonRes({ days: 7, points: DEMO_ARCH_POINTS, current: { fra_pct: 41 }, missing: false });
+  if (p === '/api/cur/backup-history') return jsonRes({ days: 14, jobs: DEMO_BACKUP_JOBS, current: DEMO_BACKUP_JOBS[0], missing: false });
+  if (p === '/api/cur/server') {
+    const id = Number(q.get('id') || q.get('server_id') || 1);
+    const s = FLEET_SERVERS.find((x) => x.id === id) || FLEET_SERVERS[0];
+    return jsonRes({
+      server: s,
+      filesystems: [
+        { mount: '/', size_gb: 80, used_gb: 34, used_pct: 42 },
+        { mount: '/u01', size_gb: 500, used_gb: 340, used_pct: s.disk_max || 68 },
+        { mount: '/backup', size_gb: 1000, used_gb: 410, used_pct: 41 },
+      ],
+    });
+  }
+
+  // Live DB tabs
+  if (p === '/api/cur/live/sessions') {
+    return jsonRes({
+      summary: { total: 42, active: 12, inactive: 30, blocked: 0 },
+      sessions: [
+        { sid: 142, serial: 4921, username: 'APP_SVC', osuser: 'appuser', machine: 'app-node-01', program: 'JDBC Thin Client', status: 'ACTIVE', sql_id: '7x9k2m1p8q3z', event: 'db file sequential read', seconds_in_wait: 1, logon_time: fmtTs(120) },
+        { sid: 218, serial: 1104, username: 'REPORT_RO', osuser: 'bi_svc', machine: 'bi-node-02', program: 'python@bi-node-02', status: 'ACTIVE', sql_id: '3n8v5b2w9r1t', event: 'CPU + Wait for CPU', seconds_in_wait: 0, logon_time: fmtTs(45) },
+        { sid: 305, serial: 8832, username: 'BATCH_ETL', osuser: 'etl', machine: 'etl-01', program: 'sqlplus@etl-01', status: 'INACTIVE', sql_id: null, event: 'SQL*Net message from client', seconds_in_wait: 14, logon_time: fmtTs(300) },
+      ],
+    });
+  }
+  if (p === '/api/cur/live/dataguard' || p === '/api/cur/live/dggroup') {
+    return jsonRes({
+      configured: true,
+      role: 'PRIMARY',
+      protection_mode: 'MAXIMUM PERFORMANCE',
+      sync_status: 'SYNC',
+      apply_lag_sec: 2,
+      transport_lag_sec: 0,
+      mrp_status: 'APPLYING_ON_STANDBY',
+      switchover_ready: true,
+      members: [
+        { id: 10, name: 'PRODDB1', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 0 },
+        { id: 11, name: 'PRODDB1_DR', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: 'ok', transport_lag_sec: 0, apply_lag_sec: 2 },
+      ],
+    });
+  }
+  if (p === '/api/cur/live/objects') {
+    return jsonRes({
+      summary: [{ object_type: 'TABLE', valid: 412, invalid: 0 }, { object_type: 'INDEX', valid: 680, invalid: 0 }, { object_type: 'PACKAGE', valid: 94, invalid: 1 }],
+      objects: [
+        { owner: 'APP_CORE', object_name: 'ORDERS', object_type: 'TABLE', status: 'VALID', last_ddl_time: fmtTs(4320) },
+        { owner: 'APP_CORE', object_name: 'INVOICES', object_type: 'TABLE', status: 'VALID', last_ddl_time: fmtTs(2880) },
+        { owner: 'APP_CORE', object_name: 'PKG_BILLING', object_type: 'PACKAGE BODY', status: 'INVALID', last_ddl_time: fmtTs(90) },
+      ],
+    });
+  }
+  if (p === '/api/cur/live/relations') {
+    return jsonRes({
+      nodes: [
+        { id: 'ORDERS', label: 'ORDERS', type: 'TABLE', rows: 1420000 },
+        { id: 'ORDER_ITEMS', label: 'ORDER_ITEMS', type: 'TABLE', rows: 4810000 },
+        { id: 'CUSTOMERS', label: 'CUSTOMERS', type: 'TABLE', rows: 185000 },
+        { id: 'INVOICES', label: 'INVOICES', type: 'TABLE', rows: 1390000 },
+      ],
+      edges: [
+        { from: 'ORDER_ITEMS', to: 'ORDERS', label: 'FK_ITEM_ORDER' },
+        { from: 'ORDERS', to: 'CUSTOMERS', label: 'FK_ORDER_CUST' },
+        { from: 'INVOICES', to: 'ORDERS', label: 'FK_INV_ORDER' },
+      ],
+    });
+  }
+  if (p === '/api/cur/live/backups') return jsonRes({ jobs: DEMO_BACKUP_JOBS, last_full: DEMO_BACKUP_JOBS[0], last_arch: DEMO_BACKUP_JOBS[1] });
+  if (p === '/api/cur/live/archivelog') return jsonRes({ log_mode: 'ARCHIVELOG', fra_used_pct: 41, fra_size_gb: 200, fra_used_gb: 82, destinations: [{ dest_name: 'LOG_ARCHIVE_DEST_1', status: 'VALID', target: 'PRIMARY' }] });
+  if (p === '/api/cur/live/redo') return jsonRes({ groups: [{ group: 1, thread: 1, bytes_mb: 512, members: 2, status: 'CURRENT' }, { group: 2, thread: 1, bytes_mb: 512, members: 2, status: 'INACTIVE' }, { group: 3, thread: 1, bytes_mb: 512, members: 2, status: 'INACTIVE' }] });
+  if (p === '/api/cur/live/instance') return jsonRes({ instance_name: 'PRODDB1', host_name: 'ora-prod-01.example.com', version: '19.22.0.0.0', status: 'OPEN', sga_gb: 32, pga_gb: 8, startup_time: fmtTs(43200) });
+  if (p === '/api/cur/live/users') return jsonRes({ users: [{ username: 'APP_CORE', account_status: 'OPEN', default_tablespace: 'APP_DATA', profile: 'APP_PROFILE', expiry_date: null }, { username: 'REPORT_RO', account_status: 'OPEN', default_tablespace: 'USERS', profile: 'DEFAULT', expiry_date: null }] });
+  if (p === '/api/cur/live/privileges') return jsonRes({ roles: [{ grantee: 'APP_CORE', granted_role: 'CONNECT' }, { grantee: 'APP_CORE', granted_role: 'RESOURCE' }], sys_privs: [] });
+  if (p === '/api/cur/live/parameters') return jsonRes({ parameters: [{ name: 'sga_target', value: '32G', isdefault: 'FALSE' }, { name: 'pga_aggregate_target', value: '8G', isdefault: 'FALSE' }, { name: 'processes', value: '1500', isdefault: 'FALSE' }] });
+  if (p === '/api/cur/live/alertlog') return jsonRes({ lines: [{ ts: fmtTs(12), level: 'INFO', text: 'Thread 1 advanced to log sequence 4821 (LGWR switch)' }, { ts: fmtTs(64), level: 'INFO', text: 'Completed checkpoint up to RBA [0x12d5.2.10]' }] });
+  if (p === '/api/cur/live/downtime') return jsonRes({ uptime_pct_30d: 99.98, incidents: [] });
+  if (/^\/api\/databases\/\d+\/alert-watch$/.test(p)) return jsonRes({ watching: true, ignore_count: 4, last_shutdown: 'NORMAL' });
+
+  // ATP Area & History
+  if (p === '/api/atp/databases') return jsonRes({ databases: FLEET_DATABASES.filter((d) => d.db_type === 'ATP') });
+  if (p === '/api/atp/history' || p === '/api/atp/history/all' || p === '/api/atp/history/autoscale') {
+    return jsonRes({ points: DEMO_ATP_HISTORY, autoscale: { enabled: true, base_ecpu: 4, max_ecpu: 12 }, storage_days_to_full: 218 });
+  }
+  if (p === '/api/atp/buckets') return jsonRes({ buckets: [{ label: 'bucket1', bucket_name: 'dbops-backups-1' }, { label: 'bucket2', bucket_name: 'dbops-backups-2' }] });
+  if (p === '/api/atp/bucket-objects/all') return jsonRes({ objects: [{ bucket: 'dbops-backups-1', name: 'full_backup_latest.dmp', bytes: 4294967296, last_modified: isoAgo(360) }] });
+  if (p === '/api/atp/findings') return jsonRes({ findings: [{ id: 1, category: 'compute', severity: 'INFO', title: 'Auto-scaling active during 02:00 UTC ETL window', detail: 'Peak 6.3 ECPUs observed.' }] });
+  if (p === '/api/atp/pack') return jsonRes({ ok: true, pack: q.get('pack') || 'overview', verdict: 'HEALTHY', tiles: [{ label: 'ECPUs', value: '4 → 12', status: 'ok' }, { label: 'Storage', value: '40%', status: 'ok' }, { label: 'Wait Queue', value: '0', status: 'ok' }] });
+
+  // Broadcasts, Maintenance, Audit, Admin
+  if (p.startsWith('/api/broadcasts')) return jsonRes({ broadcasts: [], items: [], unread: 0, templates: [], directory: [DEMO_USER] });
+  if (p.startsWith('/api/maintenance')) return jsonRes({ windows: [], items: [], active: [] });
+  if (p.startsWith('/api/audit')) return jsonRes({ events: [], items: [], total: 0, facets: { actors: [], categories: [] } });
+  if (p.startsWith('/api/notifications')) return jsonRes({ notifications: [], unread: 0 });
+  if (p === '/api/admin/users') return jsonRes({ users: [DEMO_USER] });
+  if (p === '/api/admin/alert-thresholds') return jsonRes({ settings: [], env_overrides: {} });
+  if (p === '/api/admin/retention') return jsonRes({ rules: [] });
+  if (p.startsWith('/api/admin/notify')) return jsonRes({ settings: {}, groups: [], destinations: [], rules: [], deliveries: [] });
+  if (p === '/api/credentials') return jsonRes({ credentials: [] });
 
   return jsonRes({ ok: true, demo: true, items: [], rows: [] });
 }
