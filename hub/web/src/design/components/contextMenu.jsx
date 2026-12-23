@@ -16,7 +16,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { createPortal } from 'react-dom';
 import {
   AlignJustify, ArrowUpRight, Bell, BellOff, BookOpen, CalendarClock, Check, ChevronRight, Clock, Cloud, Copy, Crosshair, Database, Download, ExternalLink,
-  EyeOff, Filter, GitBranch, Hand, Image, Keyboard, Lightbulb, Link2, PanelTop, Plug, Power, RefreshCw, Reply, Share2, Table, UserPlus, Users,
+  EyeOff, Filter, GitBranch, Hand, Image, Keyboard, KeyRound, Lightbulb, Link2, PanelTop, Plug, Power, RefreshCw, Reply, Share2, Table, UserPlus, Users,
 } from 'lucide-react';
 import { NATIVE_SEL, chartItems, firstIndex, lastIndex, nextIndex, normalize, placeMenu, placeSub, wantsNative } from '../../lib/menuModel';
 import { toCsv } from '../../lib/exportTables';
@@ -25,7 +25,7 @@ import { hexToRgba } from '../tokens';
 const ICON = { refresh: RefreshCw, link: Link2, share: Share2, keyboard: Keyboard, open: ArrowUpRight, tabs: PanelTop, external: ExternalLink, copy: Copy, plug: Plug,
   calendar: CalendarClock, power: Power, cloud: Cloud, clock: Clock, hand: Hand, user: UserPlus, bell: Bell, snooze: BellOff, database: Database, book: BookOpen,
   bulb: Lightbulb, rows: AlignJustify, table: Table, filter: Filter, eyeoff: EyeOff, image: Image, download: Download, check: Check, reply: Reply, users: Users,
-  branch: GitBranch, focus: Crosshair };
+  branch: GitBranch, focus: Crosshair, key: KeyRound };
 
 export const MenuCtx = createContext(null);
 const KBD_MS = 700; const PRESS_MS = 500;

@@ -345,6 +345,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
     refresh: () => { reload(); setTick((n) => n + 1); doRefresh(); },
     keys: () => setKeysOpen(true),
     plan: (scope_type, scope_id) => { handoff('dbops.plan', { scope_type, scope_id }); setSelectedId('maintenance'); },
+    atpAccess: (dbId) => { handoff('dbops.atpAccess', dbId); setSelectedId('db-' + dbId); },   // Batch 85: the database page opens its Access dialog
     instance: (db, op) => { const s = servers.find((x) => (x.databases || []).some((d) => d.id === db.id)); const d = s && (s.databases || []).find((x) => x.id === db.id); if (d) setInstFor({ op, db: { ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment } }); },
   };
   const fleetDb = (id) => ((fleet.data && fleet.data.databases) || []).find((x) => x.id === id);
@@ -384,7 +385,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedId.startsWith('cron-')) content = <CronPage c={c} tick={tick} server={servers.find((x) => `cron-${x.id}` === selectedId)} canManage={(user && user.perms || []).includes('manage.crontab') && (user && user.perms || []).includes('run.actions')} />;
   else if (selectedPdb) content = <DatabaseDetail db={selectedPdb} tab={dbTab} setTab={setDbTab} c={c} scope="pdb" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} />;
   else if (selectedDb) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="DATABASE" id={selectedDb.id} canManage={canMaint} /><DatabaseDetail db={selectedDb} tab={dbTab} setTab={setDbTab} c={c} scope="root" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} onNavigate={navigateTo} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} canRun={(user && user.perms || []).includes('run.actions')} canMaint={canMaint} isAdmin={((user && user.roles) || []).some((r) => String(r).toLowerCase() === 'admin')} /></div>);
-  else if (selectedServer && selectedServer.connectionMethod === 'hub_direct') content = <AtpNodePage c={c} server={selectedServer} fleetDbs={fleet.data ? fleet.data.databases : null} onNavigate={navigateTo} />;   // Batch 84
+  else if (selectedServer && selectedServer.connectionMethod === 'hub_direct') content = <AtpNodePage c={c} server={selectedServer} fleetDbs={fleet.data ? fleet.data.databases : null} onNavigate={navigateTo} canManage={(user && user.perms || []).includes('manage.settings')} />;   // Batch 84
   else if (selectedServer) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="SERVER" id={selectedServer.id} canManage={canMaint} /><ServerDetail server={selectedServer} c={c} canRun={(user && user.perms || []).includes('run.actions')} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} onNavigate={navigateTo} /></div>);
   else content = <Overview c={c} fleet={fleet} onNavigate={navigateTo} />;
 

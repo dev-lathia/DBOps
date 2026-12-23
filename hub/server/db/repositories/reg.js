@@ -442,3 +442,13 @@ export async function deleteDbAccountsNotReported(conn, databaseId, seen) {
     await conn.execute(SQL.SAVE_DB_ACCOUNTS_DELETE_DB_CREDENTIAL_META, { d: databaseId });
   }
 }
+
+// ---------------------------------------------------------------- Batch 85: the ATP account and wallet
+// { id, name, environment, dbType, alias, user, walletName } or null
+export async function atpAccessTarget(conn, databaseId) {
+  const r = (await conn.execute(SQL.ATP_ACCESS_SELECT_DATABASE, { id: Number(databaseId) })).rows[0];
+  return r ? { id: Number(r[0]), name: r[1], environment: r[2], dbType: r[3], alias: r[4], user: r[5], walletName: r[6] } : null;
+}
+export async function setAtpUserAlias(conn, databaseId, user, alias) {
+  await conn.execute(SQL.ATP_ACCESS_UPDATE_USER_ALIAS, { u: String(user).slice(0, 128), a: String(alias).slice(0, 256), i: Number(databaseId) });
+}

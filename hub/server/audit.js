@@ -40,6 +40,7 @@ export const outcomeOf = (code) => (code < 400 ? 'OK' : (code === 401 || code ==
 const NOISE = [
   /^\/api\/agent\/(telemetry|db-telemetry|poll-jobs|job-result|update-package)$/,
   /^\/api\/notifications\/read$/, /^\/api\/atp\/test$/, /^\/api\/atp\/stage\//,
+  /^\/api\/atp\/check-grants$/,   // Batch 85: a read, recorded in ACT_RUN_LOG (read_atp_grants)
   // these queue agent jobs, which ACT_RUN_LOG already records in full (params, output, result)
   /^\/api\/registry\/servers\/\d+\/(detect-database|provision-database)$/, /^\/api\/registry\/databases\/\d+\/(verify|sync-pdbs)$/,
 ];
@@ -68,6 +69,9 @@ const ROUTES = [
   { m: 'DELETE', re: /^\/api\/registry\/databases\/(\d+)$/, cat: 'REGISTRY', action: 'database_removed', tt: 'DATABASE', id: 1 },
   { m: 'POST', re: /^\/api\/atp\/wallet$/, cat: 'REGISTRY', action: 'atp_wallet_uploaded', fields: [] },
   { m: 'POST', re: /^\/api\/atp\/databases$/, cat: 'REGISTRY', action: 'atp_database_added', tt: 'DATABASE', fields: ['alias', 'name', 'environment'] },
+  // Batch 85: the DBOps account on an ATP database changed / its wallet replaced (detail.applied = false when the login test failed)
+  { m: 'POST', re: /^\/api\/atp\/account$/, cat: 'REGISTRY', action: 'atp_account_changed', tt: 'DATABASE', fields: ['database_id', 'user', 'alias'] },
+  { m: 'POST', re: /^\/api\/atp\/wallet\/replace$/, cat: 'REGISTRY', action: 'atp_wallet_replaced', tt: 'DATABASE', fields: ['database_id'] },
   // ---- agents
   { m: 'POST', re: /^\/api\/agent\/enroll$/, cat: 'AGENT', action: 'agent_enrolled', tt: 'SERVER', label: (b) => dig(b, 'host.hostname'), fields: ['host.hostname', 'host.install_dir', 'version'] },
   { m: 'POST', re: /^\/api\/registry\/servers\/(\d+)\/(regenerate|revoke|setup)$/, cat: 'AGENT', action: (o, m) => 'agent_' + m[2], tt: 'SERVER', id: 1 },

@@ -363,3 +363,8 @@ export function deleteDbAccountsNotReported(did, seen) {
   const b = { d: did }; seen.forEach((u, i) => { b['n' + i] = u; });
   return { sql: `DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d AND username NOT IN (${seen.map((_, i) => ':n' + i).join(', ')})`, binds: b };
 }
+
+// ---- Batch 85: the ATP account and wallet — what the hub needs to know about one ATP database (bind :id)
+export const ATP_ACCESS_SELECT_DATABASE = `SELECT id, db_name, environment, db_type, atp_alias, atp_user, atp_wallet_name FROM dbops_admin.reg_databases WHERE id = :id`;
+// "Use this account": the registry shows the new user and service (binds: u a i)
+export const ATP_ACCESS_UPDATE_USER_ALIAS = `UPDATE dbops_admin.reg_databases SET atp_user = :u, atp_alias = :a WHERE id = :i AND db_type = 'ATP'`;

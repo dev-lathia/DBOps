@@ -2,9 +2,14 @@
 // Each test checks the statement sent, the binds, and how rows become objects. No database is used (test/fakeConn.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import { fakeConn, rowsFor } from '../fakeConn.mjs';
-import * as repo from '../../db/repositories/cur.js';
-import * as SQL from '../../db/sql/cur.js';
+
+// Batch 85: the repository imports `oracledb` (a bind type constant for the ATP check CLOB) — a constants stand-in here
+const ORA = 'data:text/javascript,' + encodeURIComponent('export default { NUMBER: 2010, STRING: 2001, BIND_OUT: 3003 };');
+register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { return s === 'oracledb' ? { url: ${JSON.stringify(ORA)}, shortCircuit: true } : n(s, c); }`), import.meta.url);
+const repo = await import('../../db/repositories/cur.js');
+const SQL = await import('../../db/sql/cur.js');
 
 const T = new Date('2026-11-26T10:00:00Z'), ISO = '2026-11-26T10:00:00.000Z';
 const one = (sql, rows) => fakeConn(rowsFor(new Map([[sql, rows]])));

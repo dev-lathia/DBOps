@@ -45,7 +45,9 @@ function openCreds(text) {
 }
 function saveCreds(dbId, obj) {
   ensureDirs(); const f = path.join(dirs.creds, `${Number(dbId)}.json`);
-  fs.writeFileSync(f, sealCreds(obj), { mode: 0o600 }); fs.chmodSync(f, 0o600);
+  const tmp = f + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';   // Batch 85: atomic swap — never a half-written credential file
+  fs.writeFileSync(tmp, sealCreds(obj), { mode: 0o600 }); fs.chmodSync(tmp, 0o600);
+  fs.renameSync(tmp, f);
 }
 function loadCreds(dbId) {
   const f = path.join(dirs.creds, `${Number(dbId)}.json`);
@@ -84,8 +86,9 @@ async function stageWallet(buf, filename) {
   let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
   if (!j || !j.ok) { fs.rmSync(dir, { recursive: true, force: true }); throw httpErr((j && j.message) || 'could not read the wallet zip: ' + (r.stderr || '').slice(0, 160)); }
   if (!j.services.length) { fs.rmSync(dir, { recursive: true, force: true }); throw httpErr('the wallet has no database services in tnsnames.ora'); }
-  fs.writeFileSync(path.join(dir, '.meta.json'), JSON.stringify({ filename: safeName, at: Date.now() }), { mode: 0o600 });
-  return { stage_id: id, filename: safeName, services: j.services.map(({ alias, host, port, service_name }) => ({ alias, host, port, service_name })), wallet: j.wallet };
+  const expiry = j.expiry && typeof j.expiry === 'object' ? { expires_at: j.expiry.expires_at || null, source: j.expiry.source || null } : { expires_at: null, source: null };
+  fs.writeFileSync(path.join(dir, '.meta.json'), JSON.stringify({ filename: safeName, at: Date.now(), expiry }), { mode: 0o600 });
+  return { stage_id: id, filename: safeName, services: j.services.map(({ alias, host, port, service_name }) => ({ alias, host, port, service_name })), wallet: j.wallet, expiry };
 }
 async function stageServices(id) {
   const r = await runPy(TOOLS, ['services', stageDir(id)], undefined, 15000);
@@ -176,4 +179,72 @@ async function runPack(dbId, pack, heavy = false, timeoutMs = 180000) {
   return j || { ok: false, kind: 'other', message: 'the monitoring run could not start: ' + (r.stderr || 'no output').slice(0, 200) };
 }
 
+// ---------------------------------------------------------------- Batch 85: the DBOps account and the wallet (feature plan 14.5 AT-15, AT-16)
+const walletDir = (dbId) => path.join(dirs.wallets, String(Number(dbId)));
+function readMeta(dir) { try { return JSON.parse(fs.readFileSync(path.join(dir, '.meta.json'), 'utf8')); } catch (_) { return {}; } }
+// { name, expires_at, source } of a registered database's wallet. A wallet registered before Batch 85 has no expiry in its
+// .meta.json yet: it is read once from the wallet files (README / certificate dates) and kept there.
+async function walletInfo(dbId) {
+  const dir = walletDir(dbId);
+  if (!fs.existsSync(dir)) throw httpErr('no wallet is stored for this ATP database', 404);
+  const meta = readMeta(dir);
+  if (!meta.expiry) {
+    const r = await runPy(TOOLS, ['expiry', dir], undefined, 15000);
+    let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
+    if (j && j.ok) {
+      meta.expiry = { expires_at: j.expires_at || null, source: j.source || null };
+      try { fs.writeFileSync(path.join(dir, '.meta.json'), JSON.stringify(meta), { mode: 0o600 }); } catch (_) { /* read-only: computed again next time */ }
+    }
+  }
+  return { name: meta.filename || null, expires_at: (meta.expiry && meta.expiry.expires_at) || null, source: (meta.expiry && meta.expiry.source) || null };
+}
+// the service aliases in this database's own wallet (to choose the service DBOps reads through)
+async function walletServicesForDb(dbId) {
+  const r = await runPy(TOOLS, ['services', walletDir(dbId)], undefined, 15000);
+  let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
+  return j && j.ok ? j.services.map(({ alias }) => alias) : [];
+}
+// the stored user and service — never the password
+function storedAccount(dbId) { const c = loadCreds(dbId); return { user: c.user, alias: c.alias }; }
+// Check grants: who DBOps logs in as and what it can read (tables = the log tables as OWNER.TABLE; credentials = bucket credential names)
+async function runGrantCheck(dbId, { tables = [], credentials = [] } = {}, timeoutMs = 90000) {
+  const r = await runPy(TOOLS, ['grants'], { spec: specForDb(dbId), tables, credentials }, timeoutMs);
+  let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
+  return j || { ok: false, kind: 'other', message: 'the check could not run: ' + (r.stderr || 'no output').slice(0, 160) };
+}
+// "Use this account": log in once with the new user / password / service through THIS database's wallet; nothing is stored yet
+async function testAccountForDb(dbId, { user, password, alias }) {
+  const c = loadCreds(dbId);
+  if (!(await walletServicesForDb(dbId)).includes(alias)) throw httpErr('that service is not in this database\'s wallet');
+  const r = await runPy(TOOLS, ['test'], specFor({ dir: walletDir(dbId), alias, user, password, wallet_password: c.wallet_password }), 40000);
+  let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
+  return j || { ok: false, kind: 'other', message: 'the test could not run: ' + (r.stderr || 'no output').slice(0, 160) };
+}
+// …and only after that test passed: the new user / password / service replace the stored ones (atomic; the wallet password stays)
+function useAccountForDb(dbId, { user, password, alias }) {
+  const c = loadCreds(dbId);
+  saveCreds(dbId, { user, password, wallet_password: c.wallet_password || null, alias });
+}
+// "Replace wallet": the STORED account logs in once through the NEWLY uploaded wallet; nothing is replaced yet
+async function testWalletForDb(dbId, stageId) {
+  const dir = stageDir(stageId); if (!fs.existsSync(dir)) throw httpErr('the wallet upload expired — upload it again', 410);
+  const c = loadCreds(dbId);
+  if (!(await stageServices(stageId)).some((x) => x.alias === c.alias)) throw httpErr('the new wallet has no service ' + c.alias + ' — is it the wallet of this database?');
+  const r = await runPy(TOOLS, ['test'], specFor({ dir, alias: c.alias, user: c.user, password: c.password, wallet_password: c.wallet_password }), 40000);
+  let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
+  return j || { ok: false, kind: 'other', message: 'the test could not run: ' + (r.stderr || 'no output').slice(0, 160) };
+}
+// …and only after that test passed: the new wallet takes the old one's place (the old one is kept aside until the swap is done)
+function replaceWalletForDb(dbId, stageId) {
+  const src = stageDir(stageId); if (!fs.existsSync(src)) throw httpErr('the wallet upload expired — upload it again', 410);
+  const dest = walletDir(dbId); const old = dest + '.old-' + Date.now();
+  if (fs.existsSync(dest)) fs.renameSync(dest, old);
+  try { fs.renameSync(src, dest); fs.chmodSync(dest, 0o700); }
+  catch (e) { if (fs.existsSync(old)) fs.renameSync(old, dest); throw e; }
+  fs.rmSync(old, { recursive: true, force: true });
+  const meta = readMeta(dest);
+  return { walletName: meta.filename || null, expiry: meta.expiry || { expires_at: null, source: null } };
+}
+
+export { walletInfo, walletServicesForDb, storedAccount, runGrantCheck, testAccountForDb, useAccountForDb, testWalletForDb, replaceWalletForDb };
 export { runPack, listBucketObjects, ensureDirs, stageWallet, testStage, commitStage, discardStage, sweepStaging, removeFiles, hasFiles, collectOne, runReadScript, saveCreds, loadCreds, ATP_HOME, MAX_ZIP, STAGE_RE, sealCreds, openCreds };

@@ -124,6 +124,7 @@ export function dbItems(db, act, can) {
       '-',
       { id: 'tell', label: 'Tell the team about it', icon: 'share', run: () => act.tell(view) },
       { id: 'plan', label: 'Planned downtime…', icon: 'calendar', show: !!can.maint && !db.isPdb, run: () => act.plan('DATABASE', db.id) },
+      { id: 'access', label: 'DBOps access…', icon: 'key', show: !!db.atp, run: () => act.atpAccess(db.id) },   // Batch 85
       { id: 'instance', label: db.down ? 'Start…' : 'Start / stop…', icon: 'power', risky: true, show: !db.isPdb && !db.atp,
         disabled: !!stopWhy, why: stopWhy, run: () => act.instance(db, db.down ? 'start' : 'shutdown') },
     ],

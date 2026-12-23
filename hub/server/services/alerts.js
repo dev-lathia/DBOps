@@ -12,6 +12,8 @@ import { listRecentJobs } from './agentBus.js';
 import { dbopsInputs, forecastInputs } from './intelligence.js';   // Batch 79
 import { forecastAlerts } from '../lib/forecast.js';   // Batch 79
 import { dbopsAlerts } from '../lib/dbopsChecks.js';   // Batch 79
+import { accessAlerts } from '../lib/atpAccess.js';   // Batch 85
+import { accessAlertRows } from './atpAccess.js';   // Batch 85
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
@@ -154,6 +156,12 @@ export async function evaluateLive(conn, t) {
     alerts.push(...dbopsAlerts({ ...di, t: tFor(null) }));
     if (di.ok) evaluated.add('dbops');
   } catch (e) { console.warn('[alerts] DBOps self-check skipped: ' + String(e.message).split(/\r?\n/)[0]); }
+  // Batch 85 (feature plan 14.5 AT-15, AT-16): ATP wallet expiry (60 / 30 / 7 days) and the DBOps account on each ATP
+  try {
+    let warnDays = 14; try { const w = await cfgRepo.readWarnDays(conn); if (w != null) warnDays = Number(w); } catch (_) { /* default */ }
+    alerts.push(...accessAlerts(await accessAlertRows(conn), { warnDays, critDays: tFor(null).account_crit_days || 3 }));
+    evaluated.add('atp');
+  } catch (e) { if (!/ORA-00942/.test(String(e.message))) console.warn('[alerts] ATP access check skipped: ' + String(e.message).split(/\r?\n/)[0]); }
   return { alerts, meta: { evaluated, known } };
 }
 // The sweep (index.js, about every 60 s): evaluate and write the alert lifecycle (services/alertLifecycle.js).

@@ -11,6 +11,11 @@
                            (each one isolated: a missing grant empties one section, never the page)
   bucket                   STDIN {spec, bucket:{credential_name, location_uri}, limit}: list the backup objects of ONE Object-Storage
                            bucket with DBMS_CLOUD.LIST_OBJECTS (metadata only; a SELECT; nothing is written, nothing is downloaded)
+  expiry <dir>             Batch 85: when the wallet in <dir> expires — from its README, else from the end date of its certificates
+                           (only dates leave this tool; no key, no certificate content)
+  grants                   STDIN {spec, tables?:[OWNER.TABLE], credentials?:[NAME]}: Batch 85 "Check grants" — who DBOps logs in as
+                           (user, account status, password expiry, roles, privileges) and which dictionary views of config/atpGrants.json
+                           it can read (one SELECT ... WHERE ROWNUM <= 1 each; nothing is written)
 
 spec = {user, password, dsn (alias or descriptor), config_dir, wallet_location?, wallet_password?, timeout?}
 Secrets arrive on STDIN only. Output is ONE JSON line on stdout (exit 0 unless the tool itself crashed).
@@ -21,6 +26,7 @@ import re
 import stat
 import sys
 import zipfile
+from datetime import datetime, timezone
 
 # Batch 66: no hard-coded fallback path; the hub passes DBOPS_AGENT_SRC (its own env). Not set -> stop with a clear message.
 AGENT_SRC = os.environ.get("DBOPS_AGENT_SRC") or ""
@@ -155,6 +161,150 @@ def cmd_test(spec):
                                          "type": "NONCDB" if not cdb_arch else ("CDB" if con_id in (0, 1) else "PDB")}}
     except Exception as e:
         return {"ok": False, "kind": "other", "message": "connected, but the identity query failed: " + (str(e).splitlines() or [""])[0][:200]}
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+# ------------------------------------------------------------------ Batch 85: wallet expiry (AT-15)
+# The OCI wallet README says e.g. "The SSL certificates provided in this wallet will expire on 2029-04-30 10:00:00.0 UTC."
+_README_RE = re.compile(r"expire[sd]?\s+on\s*:?\s*(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(?::(\d{2}))?)?", re.I)
+_CERT_RE = re.compile(r"-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+?-----END CERTIFICATE-----")
+
+
+def readme_expiry(txt):
+    m = _README_RE.search(txt or "")
+    if not m:
+        return None
+    return "%sT%s:%s" % (m.group(1), m.group(2) or "00:00", m.group(3) or "00")
+
+
+def wallet_expiry(d):
+    """-> {expires_at: 'YYYY-MM-DDTHH:MM:SS' (UTC) | None, source: 'readme' | 'certificate' | None}. Reads only README and the
+    CERTIFICATE blocks of ewallet.pem (public); the private key in that file is never parsed or copied."""
+    for n in ("readme", "readme.txt"):
+        p = os.path.join(d, n)
+        if os.path.isfile(p):
+            with open(p, "r", errors="replace") as f:
+                at = readme_expiry(f.read(20000))
+            if at:
+                return {"expires_at": at, "source": "readme"}
+    p = os.path.join(d, "ewallet.pem")
+    if os.path.isfile(p):
+        import ssl
+        import tempfile
+        with open(p, "r", errors="replace") as f:
+            blocks = _CERT_RE.findall(f.read(MAX_TOTAL))
+        ends = []
+        for b in blocks[:20]:
+            fd, tmp = tempfile.mkstemp(suffix=".pem")
+            try:
+                os.write(fd, (b + "\n").encode("ascii", "ignore"))
+                os.close(fd)
+                na = ssl._ssl._test_decode_cert(tmp).get("notAfter")
+                if na:
+                    ends.append(ssl.cert_time_to_seconds(na))
+            except Exception:
+                pass
+            finally:
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+        if ends:
+            return {"expires_at": datetime.fromtimestamp(min(ends), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S"), "source": "certificate"}
+    return {"expires_at": None, "source": None}
+
+
+# ------------------------------------------------------------------ Batch 85: Check grants (AT-16)
+_GRANTS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config", "atpGrants.json")
+_OBJ_RE = re.compile(r"^(G?V\$|DBA_)[A-Z0-9_$]{1,60}$")
+_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_$#]{0,127}$")
+
+
+def grant_objects():
+    """The views of config/atpGrants.json, each once, in file order (validated: V$ / GV$ / DBA_ names only)."""
+    with open(_GRANTS_FILE, "r", encoding="utf-8") as f:
+        g = json.load(f)
+    seen, out = set(), []
+    for grp in g["groups"]:
+        for o in grp["objects"]:
+            o = str(o).upper()
+            if not _OBJ_RE.match(o):
+                raise ValueError("bad object name in atpGrants.json: %r" % o[:60])
+            if o not in seen:
+                seen.add(o)
+                out.append(o)
+    return out
+
+
+def _code(e):
+    m = re.search(r"ORA-\d{5}", str(e or ""))
+    return m.group(0) if m else "error"
+
+
+def cmd_grants(req):
+    import _dbread
+    objs = grant_objects()
+    tables = []
+    for t in (req.get("tables") or [])[:20]:
+        parts = str(t or "").upper().split(".")
+        if len(parts) == 2 and all(_NAME_RE.match(p) for p in parts):
+            tables.append(parts[0] + "." + parts[1])
+    creds = [str(c).upper() for c in (req.get("credentials") or [])[:20] if _NAME_RE.match(str(c or "").upper())]
+    try:
+        conn = _dbread.atp_connect(req.get("spec"))
+    except Exception as e:
+        kind, _i, _s, why = classify_remote_error(e)
+        return {"ok": False, "kind": kind, "message": why}
+    try:
+        try:
+            conn.call_timeout = 15000
+        except Exception:
+            pass
+        cur = conn.cursor()
+        who = cur.execute("SELECT USER, SYS_CONTEXT('USERENV','SERVICE_NAME') FROM dual").fetchone()
+        acct = {"username": who[0], "service": who[1], "account_status": None, "expiry_date": None}
+        try:
+            r = cur.execute("SELECT account_status, TO_CHAR(expiry_date, 'YYYY-MM-DD\"T\"HH24:MI:SS') FROM user_users").fetchone()
+            if r:
+                acct["account_status"], acct["expiry_date"] = r[0], r[1]
+        except Exception:
+            pass
+        privs, roles = [], []
+        try:
+            privs = sorted(x[0] for x in cur.execute("SELECT privilege FROM session_privs").fetchall())
+        except Exception:
+            pass
+        try:
+            roles = sorted(x[0] for x in cur.execute("SELECT role FROM session_roles").fetchall())
+        except Exception:
+            pass
+        reads = []
+        for o in objs + tables:
+            try:
+                cur.execute("SELECT COUNT(*) FROM (SELECT 1 FROM %s WHERE ROWNUM <= 1)" % o).fetchone()
+                reads.append({"object": o, "ok": True})
+            except Exception as e:
+                reads.append({"object": o, "ok": False, "code": _code(e)})
+        bucket = {"dbms_cloud": None, "credentials": []}
+        try:
+            bucket["dbms_cloud"] = cur.execute("SELECT COUNT(*) FROM all_objects WHERE object_name = 'DBMS_CLOUD' AND object_type = 'PACKAGE'").fetchone()[0] > 0
+        except Exception:
+            pass
+        if creds:
+            try:
+                binds = {"c%d" % i: c for i, c in enumerate(creds)}
+                sql = "SELECT owner, credential_name FROM all_credentials WHERE credential_name IN (%s)" % ", ".join(":" + k for k in binds)
+                seen = {(r[1], r[0]) for r in cur.execute(sql, binds).fetchall()}
+                bucket["credentials"] = [{"name": c, "owners": sorted(o for n, o in seen if n == c)} for c in creds]
+            except Exception as e:
+                bucket["credentials"] = [{"name": c, "owners": None, "code": _code(e)} for c in creds]
+        return {"ok": True, "account": acct, "privileges": privs, "roles": roles, "reads": reads, "bucket": bucket}
+    except Exception as e:
+        return {"ok": False, "kind": "other", "message": "connected, but the check failed: " + (str(e).splitlines() or [""])[0][:200]}
     finally:
         try:
             conn.close()
@@ -444,9 +594,14 @@ def main():
             written, skipped = safe_unzip(a[1], a[2])
             svc = services(a[2])
             out({"ok": True, "files": written, "skipped": skipped, "services": svc,
-                 "wallet": {"ewallet_pem": "ewallet.pem" in written, "cwallet_sso": "cwallet.sso" in written}})
+                 "wallet": {"ewallet_pem": "ewallet.pem" in written, "cwallet_sso": "cwallet.sso" in written},
+                 "expiry": wallet_expiry(a[2])})
         elif c == "services":
             out({"ok": True, "services": services(a[1])})
+        elif c == "expiry":
+            out(dict(wallet_expiry(a[1]), ok=True))
+        elif c == "grants":
+            out(cmd_grants(json.loads(sys.stdin.read())))
         elif c == "test":
             out(cmd_test(json.loads(sys.stdin.read())))
         elif c == "collect":

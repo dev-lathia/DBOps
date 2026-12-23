@@ -120,6 +120,7 @@ export async function runRead(actionName, target, user, opts = {}) {
 // Batch 66: which tabs of an ATP database can really read (option c: the others are greyed out with the reason).
 // Runs each deciding read once (SELECT-only, fail-soft) and keeps the answer for ATP_TAB_CHECK_TTL_MS; refresh=true re-checks.
 const ATP_TAB_CHECK = new Map();   // database id -> { at, tabs }
+export function forgetAtpTabCheck(id) { ATP_TAB_CHECK.delete(Number(id)); }   // Batch 85: after Check grants / a new account / a new wallet
 export async function atpTabCheck(id, user, refresh = false) {
   const dbId = Number(id);
   if (!Number.isInteger(dbId) || dbId <= 0) throw httpErr('database_id required', 400);

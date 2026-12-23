@@ -33,8 +33,10 @@ Created by the agent, running as the OS user `oracle` with `sqlplus / as sysdba`
 | | |
 |---|---|
 | How DBOps connects | the **hub** connects itself (no agent), through the ATP wallet's `cwallet.sso` (auto-login, **no wallet password**), Thick mode |
-| Account today | an existing application-side account (to be replaced) |
-| Planned (feature plan §14.5) | a dedicated **`DBOPS_ATP_MON`** (profile `DBOPS_ATP_SVC`) created by **you, as ADMIN, from a script DBOps shows** ("Show me the script"); DBOps never asks for or uses the ADMIN password; a "Check grants" button shows which reads work |
+| Account | **`DBOPS_ATP_MON`** (profile `DBOPS_ATP_SVC`: `PASSWORD_LIFE_TIME 180`, `GRACE 14`, `FAILED_LOGIN_ATTEMPTS 10`, `LOCK_TIME 1/24`, `SESSIONS_PER_USER 8`), created by **you, as ADMIN, from the script DBOps shows** ("Show me the script", Batch 85); DBOps never asks for or uses the ADMIN password. Until you switch, the existing account stays — the dialog says if it is ADMIN or can do more than read |
+| Its grants | `CREATE SESSION`, `SELECT ANY DICTIONARY` (where ATP allows it) and `SELECT` on each view in `server/config/atpGrants.json` (49 V$ / DBA_ views) plus your registered log tables. **Nothing else** — no table, no write, no role |
+| Check grants | logs in once and tries `SELECT 1 FROM <view> WHERE ROWNUM <= 1` per view (reads no data); reports privileges and roles beyond reading; daily by DBOps, or on the button (audited `read_atp_grants`) |
+| Service | `…_low` recommended (monitoring never takes CPU or a concurrency slot from applications); new ATP databases default to it |
 | What DBOps may run | **SELECT only**: fixed statements in `atp_tools.py` (checked at start: no DML / DDL / PL/SQL), the agent's read scripts in `--atp` mode, `DBMS_CLOUD.LIST_OBJECTS` for the bucket (names and sizes only; nothing downloaded) |
 | Where its password is | `_atp/creds/<id>.json` on the hub (mode 0600 in a 0700 folder), **sealed** with the hub's `DBOPS_SECRET_KEY`; wallets in `_atp/wallets/<id>/` (0700) |
 
@@ -86,8 +88,14 @@ Created by the agent, running as the OS user `oracle` with `sqlplus / as sysdba`
 ### 4.x Added in Batch 84 (migration 058)
 - **The ATP tabs read nothing new and change nothing:** the same SELECT-only statements in `atp_tools.py`, regrouped into six packs (checked at import). Each read is audited as `read_atp_<pack>` (overview, compute, workload, storage, autonomous, checks) with who, which database and whether the heavy checks ran. The dictionary-wide checks run only when a person presses "Run the checks". A tab that cannot read a view because a grant is missing says "Waiting for a grant" and shows no error text from the database.
 
+### 4.x Added in Batch 85 (migration 059)
+- **The new ATP account is made by you, not by DBOps:** the script is shown with the password as dots; the password is generated in your browser and is only in what you copy. The hub receives it once, when you press "Use this account", over the same session as everything else; it is tested, sealed into `_atp/creds/<id>.json` (0600, written to a temp file and renamed) and never returned, logged or audited. The audit row `atp_account_changed` keeps the database, the user name and the service, and whether the login test passed.
+- **ADMIN and built-in names are refused** as DBOps' account; the script never grants anything but `CREATE SESSION` and `SELECT`.
+- **Wallet:** DBOps reads the expiry from the wallet's README or its certificates (never the private key) and alerts at 60 / 30 / 7 days. "Replace wallet" (manage.settings, audited `atp_wallet_replaced`) logs in through the new wallet before it is swapped in; the old one is kept until that works.
+- **Not yet:** DBOps does not rotate the ATP account's password (that needs a write on the ATP: Batch 89, with a typed confirmation). The bucket credential stays with the account that owns it (Batch 88).
+
 ## 5. Rotation
-`CFG_CREDENTIAL_POLICY`: expiry **180** days, rotate after **150**, warn **14** days before; **RND / DEV / TEST rotate automatically**; **PROD only after an approval click** (and a notification). Rotation = new random password in a temp file → `ALTER USER` → test login → atomic swap of the file → audit row. ATP's account is not rotated by DBOps yet (to change with the dedicated account).
+`CFG_CREDENTIAL_POLICY`: expiry **180** days, rotate after **150**, warn **14** days before; **RND / DEV / TEST rotate automatically**; **PROD only after an approval click** (and a notification). Rotation = new random password in a temp file → `ALTER USER` → test login → atomic swap of the file → audit row. ATP's account is not rotated by DBOps yet: the dedicated account exists from Batch 85; rotating it (a write on the ATP) comes with Batch 89. Its password expiry is watched (alert `atp_access`).
 
 ## 6. People, sessions and permissions
 - Sign-in: username + password (scrypt). Sessions are server-side, **8 hours**, cookie `ops_session`; expired on the server, not only in the browser.

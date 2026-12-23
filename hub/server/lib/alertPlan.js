@@ -13,6 +13,7 @@ export const KIND_FAMILY = {
   db_account: 'account', db_rotation: 'rotation',
   block_corruption: 'corruption',   // Batch 78
   forecast: 'forecast', dbops_health: 'dbops',   // Batch 79
+  atp_access: 'atp',   // Batch 85: ATP wallet expiry, the DBOps account on an ATP
 };
 // kinds that mean "we cannot see this target right now": the target's OTHER alerts are held while one of these is open
 export const BLIND_KINDS = new Set(['server_offline', 'db_down', 'no_data', 'stale']);

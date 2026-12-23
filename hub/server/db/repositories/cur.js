@@ -6,6 +6,7 @@
 // services keep their migration fallbacks). Writes take the values the services already validated and clipped, under the
 // statement's own bind names; the agent-payload rules (what is valid, what is a guess) stay in services/ingest.js.
 // Unit tests: server/test/repositories/cur.test.mjs (node --test).
+import oracledb from 'oracledb';
 import * as SQL from '../sql/cur.js';
 
 const iso = (d) => (d ? new Date(d).toISOString() : null);
@@ -190,4 +191,31 @@ export async function latestCollected(conn, table, idCol, idVal) {
 export async function collectorFreshness(conn, table, thr) {
   const r = await conn.execute(SQL.selectCollectorFreshness(table, thr));
   return { last: r.rows[0][0] ? new Date(r.rows[0][0]).toISOString() : null, total: Number(r.rows[0][1]), fresh: Number(r.rows[0][2]) };
+}
+
+// ---------------------------------------------------------------- Batch 85 (migration 059): the DBOps account on each ATP database
+const JSON_AS_TEXT = { fetchInfo: { RESULT_JSON: { type: oracledb.STRING } } };   // the check CLOB as text
+const atpAccountOf = (r) => {
+  let result = null; try { result = r[9] ? JSON.parse(String(r[9])) : null; } catch (_) { result = null; }
+  return { databaseId: Number(r[0]), username: r[1], isAdmin: Number(r[2]) === 1, serviceAlias: r[3], accountStatus: r[4], expiryDate: iso(r[5]),
+    readsOk: r[6] == null ? null : Number(r[6]), readsTotal: r[7] == null ? null : Number(r[7]), extraPrivs: r[8], result, checkOk: Number(r[10]) === 1,
+    checkMessage: r[11], checkedAt: iso(r[12]), checkedBy: r[13], walletExpiresAt: iso(r[14]), walletSource: r[15], walletName: r[16],
+    ...(r.length > 17 ? { dbName: r[17], env: r[18] } : {}) };
+};
+// Store one grant check (c = the values services/atpAccess.js prepared; exp as 'YYYY-MM-DDTHH:MM:SS' UTC or null).
+export async function saveAtpCheck(conn, databaseId, c) {
+  await conn.execute(SQL.ATP_ACCOUNT_MERGE_CHECK, { d: Number(databaseId), u: c.username || null, adm: c.isAdmin ? 1 : 0, svc: c.service || null,
+    st: c.accountStatus || null, exp: c.expiry || null, rok: c.readsOk == null ? null : Number(c.readsOk), rtot: c.readsTotal == null ? null : Number(c.readsTotal),
+    xp: c.extraPrivs || null, js: c.json || null, ok: c.ok ? 1 : 0, msg: c.message || null, by: c.by || null });
+}
+// Store when the wallet expires (at as 'YYYY-MM-DDTHH:MM:SS' UTC or null).
+export async function saveAtpWallet(conn, databaseId, w) {
+  await conn.execute(SQL.ATP_ACCOUNT_MERGE_WALLET, { d: Number(databaseId), at: w.expiresAt || null, src: w.source || null, nm: w.name || null });
+}
+export async function atpAccount(conn, databaseId) {
+  const r = (await conn.execute(SQL.ATP_ACCOUNT_SELECT_ONE, { d: Number(databaseId) }, JSON_AS_TEXT)).rows[0];
+  return r ? atpAccountOf(r) : null;
+}
+export async function atpAccounts(conn) {
+  return (await conn.execute(SQL.ATP_ACCOUNT_SELECT_ALL, {}, JSON_AS_TEXT)).rows.map(atpAccountOf);
 }

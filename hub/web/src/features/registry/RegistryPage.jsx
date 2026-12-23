@@ -496,7 +496,7 @@ export function AddAtpForm({ c, onDone, onClose }) {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
       setStage(d);
-      const pick = d.services.find((s) => /_high$/i.test(s.alias)) || d.services[0];
+      const pick = d.services.find((s) => /_low$/i.test(s.alias)) || d.services[0];   // Batch 85: monitoring belongs on LOW
       setF((p) => ({ ...p, alias: pick ? pick.alias : '' }));
     } catch (e) { setErr(e.message); setStage(null); }
     setUpBusy(false);
@@ -529,9 +529,9 @@ export function AddAtpForm({ c, onDone, onClose }) {
       {stage && (<>
         <div className="flex flex-wrap gap-2 text-xs">{[['File', stage.filename], ['Services found', String(stage.services.length)], ['ewallet.pem', stage.wallet.ewallet_pem ? 'yes' : 'no'], ['cwallet.sso', stage.wallet.cwallet_sso ? 'yes' : 'no']].map(([k, v]) => (<span key={k} className="px-2.5 py-1 rounded-md" style={{ backgroundColor: c.raised, border: `1px solid ${c.hairline}` }}><span style={{ color: c.textTertiary }}>{k} </span><span className="mono">{v}</span></span>))}</div>
         <div className="grid grid-cols-2 gap-3">
-          <Field c={c} label="2 · Service *" hint="_high = most resources, _low = least. Listed from the wallet itself."><Select value={f.alias} onChange={(e) => { setF({ ...f, alias: e.target.value }); setTest(null); }} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{stage.services.map((s) => <option key={s.alias} value={s.alias}>{s.alias} — {s.host}:{s.port}</option>)}</Select></Field>
+          <Field c={c} label="2 · Service *" hint="_low is meant for monitoring (it never takes CPU from your applications). Listed from the wallet itself."><Select value={f.alias} onChange={(e) => { setF({ ...f, alias: e.target.value }); setTest(null); }} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{stage.services.map((s) => <option key={s.alias} value={s.alias}>{s.alias} — {s.host}:{s.port}</option>)}</Select></Field>
           <Field c={c} label="Environment" hint="Decides who can see and act on it."><Select value={f.environment} onChange={(e) => setF({ ...f, environment: e.target.value })} className="focusable text-sm px-3 py-1.5 rounded-md w-full" style={inp}>{ENV_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}</Select></Field>
-          <Field c={c} label="3 · Database user *" hint="A read-only monitoring user is best; ADMIN works."><input value={f.user} onChange={(e) => { setF({ ...f, user: e.target.value }); setTest(null); }} autoComplete="off" className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
+          <Field c={c} label="3 · Database user *" hint="Best: DBOps' own read-only account (after adding: ATP node › the card's key line › Show me the script). Avoid ADMIN."><input value={f.user} onChange={(e) => { setF({ ...f, user: e.target.value }); setTest(null); }} autoComplete="off" className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
           <Field c={c} label="Password *" hint="Stored on the hub only; never returned to the browser."><input type="password" value={f.password} onChange={(e) => { setF({ ...f, password: e.target.value }); setTest(null); }} autoComplete="new-password" className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
           <Field c={c} label="Display name" hint="Optional — taken from the database when the test succeeds."><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className="text-sm px-3 py-1.5 rounded-md w-full" style={inp} /></Field>
         </div>

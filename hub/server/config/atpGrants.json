@@ -1,0 +1,28 @@
+{
+  "_comment": "Batch 85 (feature plan 14.5, AT-16): what the DBOps account on an ATP database must be able to read. ONE list, used by lib/atpAccess.js (the script DBOps shows) and atp_tools.py (Check grants). Every entry is a dictionary view read with SELECT only. Groups = the tabs that need them.",
+  "account": "DBOPS_ATP_MON",
+  "profile": "DBOPS_ATP_SVC",
+  "profile_limits": "PASSWORD_LIFE_TIME 180 PASSWORD_GRACE_TIME 14 FAILED_LOGIN_ATTEMPTS 10 PASSWORD_LOCK_TIME 1/24 SESSIONS_PER_USER 8",
+  "groups": [
+    { "id": "core", "label": "Telemetry, Overview, Compute, Workload", "tabs": ["overview", "compute", "workload"],
+      "objects": ["V$INSTANCE", "V$DATABASE", "V$PDBS", "V$PARAMETER", "V$SESSION", "V$RSRCPDBMETRIC", "V$RSRCPDBMETRIC_HISTORY", "V$RSRCMGRMETRIC",
+                  "DBA_RSRC_PLAN_DIRECTIVES", "DBA_HIST_SYSMETRIC_SUMMARY", "V$SGA", "V$PGASTAT", "V$CLIENT_ERRORS"] },
+    { "id": "storage", "label": "Storage and Tablespaces", "tabs": ["storage"],
+      "objects": ["DBA_TABLESPACES", "DBA_DATA_FILES", "DBA_FREE_SPACE", "DBA_TEMP_FILES", "DBA_TEMP_FREE_SPACE", "DBA_UNDO_EXTENTS", "DBA_RECYCLEBIN",
+                  "V$UNDOSTAT", "V$TEMPSEG_USAGE"] },
+    { "id": "autonomous", "label": "Autonomous", "tabs": ["autonomous"],
+      "objects": ["DBA_AUTO_INDEX_CONFIG", "DBA_AUTO_INDEX_EXECUTIONS", "DBA_AUTO_INDEX_IND_ACTIONS", "DBA_AUTOTASK_CLIENT", "DBA_OPTSTAT_OPERATIONS"] },
+    { "id": "checks", "label": "Checks", "tabs": ["checks"],
+      "objects": ["DBA_SEQUENCES", "DBA_TABLES", "DBA_CONSTRAINTS", "DBA_SEGMENTS", "DBA_ADVISOR_FINDINGS"] },
+    { "id": "sessions", "label": "Sessions", "tabs": ["sessions"],
+      "objects": ["V$SESSION", "V$PROCESS", "V$SQL", "V$TRANSACTION"] },
+    { "id": "objects", "label": "Objects, Users, Fragmentation", "tabs": ["objects", "users", "fragmentation"],
+      "objects": ["DBA_OBJECTS", "DBA_USERS", "DBA_ROLE_PRIVS", "DBA_INDEXES", "DBA_TAB_STATISTICS"] },
+    { "id": "privileges", "label": "Privileges", "tabs": ["privileges"],
+      "objects": ["DBA_SYS_PRIVS", "DBA_TAB_PRIVS", "DBA_ROLES"] },
+    { "id": "instance", "label": "Instance and Parameters", "tabs": ["instance", "parameters"],
+      "objects": ["V$OSSTAT", "V$SGAINFO", "V$SGA_DYNAMIC_COMPONENTS", "V$SPPARAMETER"] },
+    { "id": "logs", "label": "Backups, Alert log, Downtime (finds your log tables)", "tabs": ["backups", "alertlog", "downtime"],
+      "objects": ["DBA_TAB_COLUMNS", "V$RMAN_BACKUP_JOB_DETAILS"] }
+  ]
+}

@@ -19,6 +19,7 @@ export const RUNBOOK_KINDS = [
   ['cpu', 'CPU high'], ['mem', 'Memory high'], ['redo_switch', 'Redo logs switch too often'], ['db_crit', 'Database reports a critical state'], ['db_warn', 'Database reports a warning'],
   ['two_primaries', 'Two primaries (Data Guard)'], ['primary_unmonitored', 'Primary not monitored (Data Guard)'], ['config_gap', 'Data Guard configuration gap'],
   ['db_account', 'DBOps account expiring / locked'], ['db_rotation', 'Password rotation due / failed'],
+  ['atp_access', 'ATP wallet expiring / DBOps account on an ATP'],   // Batch 85
   ['ora_error', 'ORA- error in the alert log'], ['block_corruption', 'Block corruption'],
   ['stale', 'Telemetry stale'], ['unregistered', 'Database not registered'], ['dbops_health', 'DBOps itself (collectors, own space, notifications, clean-up job)'],
 ];
@@ -250,6 +251,13 @@ export const STARTERS = {
     '2. Use the rotation there (it asks for a PROD approval) instead of changing the password by hand.',
     '! Never paste the password into a note, a runbook or a chat.',
     `3. ${LAST}`].join('\n') },
+  atp_access: { title: 'ATP wallet / DBOps account on an ATP', body: [
+    '# ATP wallet expiring, or the DBOps account on an ATP',
+    '1. Wallet: in the OCI console open the Autonomous Database › Database connection › Download wallet (instance wallet).',
+    '2. In DBOps: the ATP node › the database\'s card › its key line (DBOps access) › Wallet › Replace wallet. DBOps tests the login through the new wallet before it swaps it in.',
+    '3. Account: the same dialog, step 1. Use "Show me the script" (run it as ADMIN), then "Use this account" with the same password.',
+    '! Never paste a password or a wallet file into a note, a runbook or a chat.',
+    `4. ${LAST}`].join('\n') },
   dbops_health: { title: 'DBOps itself', body: [
     '# DBOps itself',
     '1. A collector stopped: check Admin › Collectors and the agents on the servers.',

@@ -15,6 +15,8 @@ import { useDbDetail } from '../../hooks/useDbDetail';
 import { StandbyMountedCard, UnavailableCard } from './states';
 import { MapButton, RelationMapModal } from '../maps/relations';
 import { AtpTab } from '../atp/AtpArea';   // Batch 84: the ATP area (Overview, Compute, Workload, Storage, Autonomous, Checks)
+import { AccessDialog } from '../atp/AtpAccess';   // Batch 85: the DBOps account and the wallet
+import { useHandoff } from '../../hooks/useHandoff';
 import { BucketView } from '../bucket/BucketView';
 import { HealthTab } from './tabs/HealthTab';
 import { PdbsTab } from './tabs/PdbsTab';
@@ -161,6 +163,8 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const isAtp = !isPdb && db.dbType === 'ATP';       // reached by the hub through a wallet: no OS, no agent, no instance lifecycle
   // Batch 66: on an ATP database, ask the hub once which tabs can really read (SELECT-only, cached 6 h on the hub); the others are greyed out with the reason.
   const [atpCheck, setAtpCheck] = useState(null);
+  const [accessOpen, setAccessOpen] = useState(false);   // Batch 85
+  useHandoff('dbops.atpAccess', (id) => { if (Number(id) === Number(dbId)) setAccessOpen(true); });
   const recheckAtp = useCallback((fresh) => {
     if (!isAtp) { setAtpCheck(null); return () => {}; }
     let on = true;
@@ -260,6 +264,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       {!(dbDown || pdbClosed) && (<div className="sticky top-0 z-10 -mx-6 px-6 flex items-end justify-between gap-3" style={{ backgroundColor: c.void, borderBottom: `1px solid ${c.hairline}` }}>
         <TabStrip c={c} tabs={tabs} sel={selTab} onPick={setTab} barRef={tabBarRef} />
         <div className="pb-3 shrink-0 flex items-center gap-2">
+          {isAtp && <button type="button" onClick={() => setAccessOpen(true)} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }} data-tip="How DBOps logs in, what it can read, the wallet">DBOps access</button>}
           {isAtp && tabs.some((t) => t.disabled) && <button onClick={() => recheckAtp(true)} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, border: `1px solid ${c.hairline}` }} data-tip="Some tabs are greyed out because their read is not available on this ATP database. Check again (for example after a grant).">Re-check tabs</button>}
           <RefreshBadge c={c} meta={d.meta(selTab)} />
           {(() => { const m = d.meta(selTab); return m && m.at && !m.refreshing && !m.error ? <DataAgeBadge c={c} live at={m.at} /> : null; })()}
@@ -314,6 +319,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       {activeTab === 'alertlog' && !isPdb && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
       {activeTab === 'downtime' && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
       </ErrorBoundary>
+      {isAtp && <AccessDialog c={c} dbId={dbId} open={accessOpen} onClose={() => { setAccessOpen(false); recheckAtp(false); }} canManage={canAdmin} />}
     </div>
     </ExportCtx.Provider>
   );

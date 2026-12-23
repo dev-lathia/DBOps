@@ -30,6 +30,7 @@ const CAT = {
   stale: 'dbops', unregistered: 'dbops',
   ora_error: 'errors', block_corruption: 'errors',   // Batch 78
   forecast: 'space', dbops_health: 'dbops',   // Batch 79
+  atp_access: 'accounts',   // Batch 85
 };
 export const categoryOf = (kind) => CAT[kind] || 'dbops';
 const hm = (d) => (d ? String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') : '');

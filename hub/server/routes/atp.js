@@ -4,6 +4,8 @@
 import { requirePerm } from '../http/helpers.js';
 import * as agent from '../agent.js';
 import * as atp from '../atp.js';
+import * as audit from '../audit.js';
+import { checkGrants, getAccess, listAccess, replaceWallet, scriptFor, useAccount } from '../services/atpAccess.js';   // Batch 85
 import { NOT_HANDLED } from './notHandled.js';
 
 export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
@@ -48,6 +50,53 @@ export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
     const sp = new URL(req.url, 'http://x').searchParams;
     try { return send(200, await agent.readAtpPack(sp.get('database_id'), sp.get('pack'), guard.user, { heavy: sp.get('heavy') === '1', refresh: sp.get('refresh') === '1' })); }
     catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+
+  // ===== Batch 85 (feature plan 14.5 AT-15, AT-16): the DBOps account on an ATP database and its wallet =====
+  // Reading what DBOps knows and running the grant check (SELECT-only, audited as read_atp_grants) = view.details, env-scoped.
+  // The script, changing the account and replacing the wallet = manage.settings. A password is never returned, logged or audited.
+  if (pathname === '/api/atp/access' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await getAccess(new URL(req.url, 'http://x').searchParams.get('database_id'), guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/access/all' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await listAccess(guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/account-script' && req.method === 'GET') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    try { return send(200, await scriptFor(sp.get('database_id'), sp.get('user'), guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/check-grants' && req.method === 'POST') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await checkGrants(body && body.database_id, guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/account' && req.method === 'POST') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try {
+      const r = await useAccount(body && body.database_id, body || {}, guard.user);
+      audit.annotate({ label: r.database ? r.database.name : null, flags: { applied: !!r.ok } });
+      return send(200, r);
+    } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/wallet/replace' && req.method === 'POST') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try {
+      const r = await replaceWallet(body && body.database_id, body && body.stage_id, guard.user);
+      audit.annotate({ label: r.database ? r.database.name : null, flags: { applied: !!r.ok } });
+      return send(200, r);
+    } catch (e) { return send(e.status || 500, { error: e.message }); }
   }
 
   // ===== Batch 15: Oracle ATP (wallet) — all admin-only; secrets never returned =====

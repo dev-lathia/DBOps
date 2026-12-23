@@ -233,3 +233,24 @@ export const CAPACITY_SELECT_TABLESPACE_STATUS_ALL = `SELECT c.db_id, c.ts_name,
                 c.autoextensible, c.free_gb, c.status,
                 TO_CHAR(c.collected_at,'YYYY-MM-DD HH24:MI:SS')
          FROM dbops_admin.cur_tablespace_status c ORDER BY c.db_id, c.ts_name`;
+
+// ---- Batch 85 (migration 059): CUR_ATP_ACCOUNT — the DBOps account on each ATP database, and its wallet
+// services/atpAccess.js saveCheck — the result of one grant check (binds: d u adm svc st exp rok rtot xp js ok msg by)
+export const ATP_ACCOUNT_MERGE_CHECK = `MERGE INTO dbops_admin.cur_atp_account c USING (SELECT :d AS database_id FROM dual) s ON (c.database_id = s.database_id)
+         WHEN MATCHED THEN UPDATE SET c.username = :u, c.is_admin = :adm, c.service_alias = :svc, c.account_status = :st,
+           c.expiry_date = TO_TIMESTAMP(:exp, 'YYYY-MM-DD"T"HH24:MI:SS'), c.reads_ok = :rok, c.reads_total = :rtot, c.extra_privs = :xp,
+           c.result_json = :js, c.check_ok = :ok, c.check_message = :msg, c.checked_at = SYSTIMESTAMP, c.checked_by = :by, c.updated_at = SYSTIMESTAMP
+         WHEN NOT MATCHED THEN INSERT (database_id, username, is_admin, service_alias, account_status, expiry_date, reads_ok, reads_total, extra_privs,
+           result_json, check_ok, check_message, checked_at, checked_by)
+         VALUES (:d, :u, :adm, :svc, :st, TO_TIMESTAMP(:exp, 'YYYY-MM-DD"T"HH24:MI:SS'), :rok, :rtot, :xp, :js, :ok, :msg, SYSTIMESTAMP, :by)`;
+// services/atpAccess.js saveWallet — when the wallet expires (binds: d at src nm)
+export const ATP_ACCOUNT_MERGE_WALLET = `MERGE INTO dbops_admin.cur_atp_account c USING (SELECT :d AS database_id FROM dual) s ON (c.database_id = s.database_id)
+         WHEN MATCHED THEN UPDATE SET c.wallet_expires_at = TO_TIMESTAMP(:at, 'YYYY-MM-DD"T"HH24:MI:SS'), c.wallet_source = :src, c.wallet_name = :nm, c.updated_at = SYSTIMESTAMP
+         WHEN NOT MATCHED THEN INSERT (database_id, wallet_expires_at, wallet_source, wallet_name) VALUES (:d, TO_TIMESTAMP(:at, 'YYYY-MM-DD"T"HH24:MI:SS'), :src, :nm)`;
+const ATP_ACCOUNT_COLS = `a.database_id, a.username, a.is_admin, a.service_alias, a.account_status, a.expiry_date, a.reads_ok, a.reads_total, a.extra_privs,
+                a.result_json, a.check_ok, a.check_message, a.checked_at, a.checked_by, a.wallet_expires_at, a.wallet_source, a.wallet_name`;
+// services/atpAccess.js — one database's row (bind :d)
+export const ATP_ACCOUNT_SELECT_ONE = `SELECT ${ATP_ACCOUNT_COLS} FROM dbops_admin.cur_atp_account a WHERE a.database_id = :d`;
+// services/alerts.js + the ATP node page — every ATP database's row, with its name and environment
+export const ATP_ACCOUNT_SELECT_ALL = `SELECT ${ATP_ACCOUNT_COLS}, d.db_name, d.environment
+         FROM dbops_admin.cur_atp_account a JOIN dbops_admin.reg_databases d ON d.id = a.database_id WHERE d.db_type = 'ATP' ORDER BY d.id`;

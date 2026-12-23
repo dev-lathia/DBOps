@@ -33,7 +33,7 @@ test('the hub accepts exactly the six ATP packs and keeps a light read for a min
   assert.deepEqual([...ATP_PACKS], SIX);
   assert.equal(ATP_PACK_CACHE_MS, 60000);
   assert.match(src('atp.js'), /\^\(overview\|compute\|workload\|storage\|autonomous\|checks\)\$/);
-  assert.equal(MIN_SCHEMA, '058');
+  assert.ok(MIN_SCHEMA >= '058');   // 059 from Batch 85
 });
 
 test('the pack read: cached, one at a time per database, audited, heavy only on request', () => {

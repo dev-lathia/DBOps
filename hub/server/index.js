@@ -55,6 +55,7 @@ import { reportTick } from './services/reports.js';              // Batch 77: da
 import { reportRoutes } from './routes/reports.js';             // Batch 77: the report page (any signed-in user)
 import { startupVersionCheck } from './services/version.js';
 import { startDgGroupSweep } from './services/dataguard.js';   // Batch 72
+import { startAtpAccessDaily } from './services/atpAccess.js';   // Batch 85
 const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, broadcastRoutes, instanceRoutes, reachRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes, oraIgnoreRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
@@ -179,6 +180,7 @@ process.on('unhandledRejection', (e) => { console.error('[hub] unhandled rejecti
 server.listen(PORT, () => {
   console.log(`[ops-console] on http://0.0.0.0:${PORT}  (dist: ${DIST})`);
   agent.startAtpCollector();        // agentless ATP databases: the hub polls them on the shared db cadence
+  startAtpAccessDaily();            // Batch 85: each ATP's account and wallet checked once a day
   startupVersionCheck();            // Batch 67: one clear log line (version, schema, agent package) + warnings
   startDgGroupSweep();              // Batch 72: Data Guard groups refreshed daily
   creds.startCredentialScheduler(); // Phase C2: hourly — finish rotation records, open new rotations that are due
