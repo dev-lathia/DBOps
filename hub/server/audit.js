@@ -74,6 +74,13 @@ const ROUTES = [
   { m: 'PUT', re: /^\/api\/admin\/collectors\/([a-z]+)$/, cat: 'SETTINGS', action: 'collector_changed', label: (b, o, m) => m && m[1], fields: ['key', 'enabled', 'interval', 'interval_sec', 'preset'] },
   // ---- actions: ACT_RUN_LOG already records every queued job; here we record only the ones refused BEFORE a job existed
   { m: 'POST', re: /^\/api\/actions\/trigger$/, cat: 'ACTION', action: 'action_refused', tt: 'ACTION', label: (b) => b && b.action_name, failOnly: true, fields: ['action_name', 'server_id', 'database_id'] },
+  // ---- DBOps database accounts (Phase C2, batch 42). The agent job itself is also in ACT_RUN_LOG; this records the decision.
+  { m: 'POST', re: /^\/api\/credentials\/action$/, cat: 'ACTION', tt: 'DATABASE', label: (b, o) => (o && o.db_name) || (b && 'database ' + b.db_id),
+    action: (o) => (o === 'OK' ? 'db_accounts_action' : 'db_accounts_action_failed'), fields: ['db_id', 'kind', 'dry_run'] },
+  { m: 'POST', re: /^\/api\/credentials\/approve$/, cat: 'ACTION', tt: 'DATABASE', label: (b, o) => o && o.db_name,
+    action: (o) => (o === 'OK' ? 'password_rotation_approved' : 'password_rotation_approve_failed'), fields: ['request_id'] },
+  { m: 'POST', re: /^\/api\/credentials\/cancel$/, cat: 'ACTION', tt: 'DATABASE', label: (b, o) => o && o.db_name,
+    action: 'password_rotation_cancelled', fields: ['request_id'] },
 ];
 
 // DETAIL is VARCHAR2(2000): never cut the JSON in half (an unparsable record is useless) — drop the bulkiest optional

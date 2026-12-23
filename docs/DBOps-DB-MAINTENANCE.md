@@ -89,3 +89,18 @@ No licensed option is used. With the Partitioning option, the `MET_*_RAW` tables
 - **Legacy accounts** (`C##DBOPS_RO/WR`, `DBOPS_RO/WR`) keep working, with no expiry, on a `*_LEGACY` profile. Phase C2 retires them.
 - **Moving a database to the new names:** run `scripts/migrate_db_accounts.py --dbsid SID` on its server as `oracle`, adding `--dry_run true` first. It creates the new accounts, logs in with them, and only then switches `db_creds/<SID>.json`.
 - **Where the passwords are:** only on the database's own server (`db_creds/<SID>.json`). The file is mode 0600 in a 0700 folder, owned by `oracle`. The agent tightens looser permissions and refuses files owned by anyone else, or symlinks. The hub stores no passwords, only the account state (`REG_DB_CREDENTIAL_META`).
+
+### 6.1 Rotation (since Batch 42, Phase C2)
+- **Where:** Admin → **Database accounts** lists every database's DBOps accounts: in use, expiry, last rotation, next due, and the state of any request.
+- **Automatic:** RND, DEV and TEST are rotated by the hub once the passwords are 150 days old. The hub checks hourly and acts as `dbops-scheduler`, a disabled, no-login identity, so automatic work is never attributed to a person.
+- **PROD:** a request appears as **Needs approval**, with an alert and a notification. A person approves it (with the PROD confirmation), and the rotation runs immediately under their name. **Rotate now** by a person counts as the approval.
+- **What a rotation does** (`rotate_db_credential`, on the database's own server, on the primary):
+  1. stage the new password in `db_creds/<SID>.json.pending`;
+  2. `ALTER USER`;
+  3. switch the file atomically;
+  4. log in to verify.
+
+  A failed `ALTER USER` changes nothing. A failed login check after a successful `ALTER USER` keeps the new password in the file, because that is what the database has, and is reported as a failure. An interrupted run is recovered on the next run.
+- **Legacy accounts:** **Move to new names** runs `migrate_db_accounts`, then **Lock legacy** runs `retire_legacy_accounts`. It only locks, which is reversible, and only accounts with no session, no login in 24 h and no credential file on the server using them. Dropping stays with removing the database.
+- **History:** `SEC_CRED_ROTATIONS` (kept 2 years). Each job is also in `ACT_RUN_LOG`, and each decision in the audit log.
+- **ATP:** its accounts are created by ADMIN on the ATP side and are not rotated by DBOps yet.

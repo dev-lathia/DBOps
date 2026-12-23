@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.21.0"   # 41: Phase C1 hardened credential files, MON/OPS account names + 180-day profile, account expiry reporting
+__version__ = "1.22.0"   # 42: Phase C2 rotate_db_credential, retire_legacy_accounts, password age in the account report
 
 _LAST_CATALOG_SIG = None
 
@@ -134,7 +134,7 @@ JOB_RUN_TIMEOUT = 60     # per-job execution timeout (subprocess)
 # Onboarding actions legitimately take longer (sqlplus / CREATE USER / CONTAINER=ALL grants across PDBs).
 # The hub's own TIMED_OUT sweep (JOB_TIMEOUT_S) is larger than every value here.
 ACTION_TIMEOUTS = {"detect_database": 90, "provision_database": 170, "deprovision_database": 170, "startup_database": 200,
-                   "migrate_db_accounts": 230,
+                   "migrate_db_accounts": 230, "rotate_db_credential": 150, "retire_legacy_accounts": 120,
                    "purge_archivelogs": 230, "add_redo_group": 150, "add_redo_member": 150, "drop_redo_group": 150}
 
 
@@ -726,6 +726,28 @@ def _dbops_accounts(cur, did, me):
     return out
 
 
+def _annotate_accounts(accounts, sid):
+    """1.22.0: mark the accounts this server's db_creds/<SID>.json holds as in use (MON and OPS), with the time their
+    password was last set by DBOps (set_at; no secrets). The hub derives the next rotation date from it."""
+    if not accounts or not sid:
+        return accounts
+    try:
+        doc = _sec().read_json(os.path.join(DB_CREDS_DIR, sid + ".json"))
+    except Exception:
+        return accounts
+    held = {}
+    for k in ("ro", "wr"):
+        slot = doc.get(k) or {}
+        if slot.get("user"):
+            held[str(slot["user"]).upper()] = slot.get("set_at")
+    for a in accounts:
+        u = str(a.get("username") or "").upper()
+        if u in held:
+            a["in_use"] = True
+            a["pw_set_at"] = held[u]
+    return accounts
+
+
 def _collect_one(conn, did):
     """Collect identity + instance status + CDB/PDB inventory + per-tablespace metrics from ONE open
     connection for REG_DATABASES id `did`. Read-only (monitoring account). Closes the connection.
@@ -966,6 +988,8 @@ def collect_db(target, db_cred=None):
                 "listener_status": lst, "uptime": None, "tablespaces": [], "pdbs": None, "error": why}
     try:
         rec = _collect_one(conn, did)
+        if rec.get("dbops_accounts"):
+            _annotate_accounts(rec["dbops_accounts"], sid)
     except Exception as e:
         log("db telemetry query failed for database id %s: %s" % (did, e))
         return {"database_id": did, "status": "WARN", "instance_status": "UNKNOWN", "open_mode": None,

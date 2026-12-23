@@ -2490,6 +2490,10 @@ const DBOPS_ACCT_RE = /^(C##)?DBOPS_[A-Z_]{2,20}$/;
 const ACCT_TS_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
 async function saveDbAccounts(conn, did, list) {
   const seen = [];
+  // Phase C2: the policy turns "password set at" into the next rotation date (rotate at 150 of 180 days by default)
+  let expd = 180, rot = 150;
+  try { const p = (await conn.execute(`SELECT expiry_days, rotate_after_days FROM dbops_admin.cfg_credential_policy WHERE id = 1`)).rows; if (p.length) { expd = Number(p[0][0]); rot = Number(p[0][1]); } } catch (_) {}
+  const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
   for (const a of list.slice(0, 20)) {
     const u = String((a && a.username) || '').toUpperCase();
     if (!DBOPS_ACCT_RE.test(u)) continue;
@@ -2500,13 +2504,19 @@ async function saveDbAccounts(conn, did, list) {
        USING (SELECT :d AS database_id, :u AS username FROM dual) s ON (m.database_id = s.database_id AND m.username = s.username)
        WHEN MATCHED THEN UPDATE SET m.kind = :k, m.is_legacy = :lg, m.in_use = :iu, m.account_status = :st, m.profile = :pf,
          m.created_at = TO_DATE(:cr, 'YYYY-MM-DD HH24:MI:SS'), m.expiry_date = TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS'),
-         m.lock_date = TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), m.reported_at = SYSTIMESTAMP
-       WHEN NOT MATCHED THEN INSERT (database_id, username, kind, is_legacy, in_use, account_status, profile, created_at, expiry_date, lock_date, reported_at)
+         m.lock_date = TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), m.reported_at = SYSTIMESTAMP,
+         m.last_rotated_at = NVL(TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), m.last_rotated_at),
+         m.next_due = CASE WHEN :lg = 1 THEN NULL
+                           ELSE NVL(NVL(TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), m.last_rotated_at), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS') - :expd) + :rot END
+       WHEN NOT MATCHED THEN INSERT (database_id, username, kind, is_legacy, in_use, account_status, profile, created_at, expiry_date, lock_date, reported_at,
+                                     last_rotated_at, next_due)
          VALUES (:d, :u, :k, :lg, :iu, :st, :pf, TO_DATE(:cr, 'YYYY-MM-DD HH24:MI:SS'), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS'),
-                 TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), SYSTIMESTAMP)`,
+                 TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), SYSTIMESTAMP, TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                 CASE WHEN :lg = 1 THEN NULL ELSE NVL(TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS') - :expd) + :rot END)`,
       { d: did, u, k: a.kind === 'mon' || a.kind === 'ops' ? a.kind : null, lg: a.legacy ? 1 : 0, iu: a.in_use ? 1 : 0,
         st: String(a.account_status || '').slice(0, 32) || null, pf: String(a.profile || '').slice(0, 128) || null,
-        cr: ts(a.created), ex: ts(a.expiry_date), lk: ts(a.lock_date) });
+        cr: ts(a.created), ex: ts(a.expiry_date), lk: ts(a.lock_date),
+        ps: ISO_Z.test(String(a.pw_set_at || '')) ? String(a.pw_set_at) : null, expd, rot });
   }
   // accounts no longer present in that database (dropped) leave the table
   if (seen.length) {
@@ -2634,6 +2644,20 @@ async function buildAlerts(conn) {
       }
     }
   } catch (_) { /* migration 045 not applied yet */ }
+  try {   // Phase C2 (migration 046): rotations waiting for a person, and rotations that failed in the last 7 days
+    const rq = (await conn.execute(
+      `SELECT r.database_id, d.db_name, d.environment, s.hostname, r.status, r.result, r.requested_at
+         FROM dbops_admin.sec_cred_rotations r JOIN dbops_admin.reg_databases d ON d.id = r.database_id
+         JOIN dbops_admin.reg_servers s ON s.id = d.server_id
+        WHERE r.status = 'AWAITING_APPROVAL'
+           OR (r.status = 'FAILED' AND r.updated_at > SYSTIMESTAMP - 7
+               AND NOT EXISTS (SELECT 1 FROM dbops_admin.sec_cred_rotations r2 WHERE r2.database_id = r.database_id AND r2.status = 'DONE' AND r2.id > r.id))`)).rows;
+    for (const [id, name, env, host, st, res, at] of rq) {
+      const base = { source: name, host, env, db_id: Number(id), kind: 'db_rotation' };
+      if (st === 'AWAITING_APPROVAL') alerts.push({ ...base, sev: 'warn', msg: 'Password rotation is due and needs an approval (Admin → Database accounts)', since: iso(at) });
+      else alerts.push({ ...base, sev: 'crit', msg: 'Password rotation failed: ' + String(res || '').slice(0, 160), since: iso(at) });
+    }
+  } catch (_) { /* migration 046 not applied yet */ }
   alerts.sort((a, b) => rank[a.sev] - rank[b.sev]);
   return alerts;
 }
@@ -3195,5 +3219,6 @@ export { getPool, generateInstall, enroll, ingestTelemetry, ingestDbTelemetry, c
          authenticateAgent, pollJobs, reportJobResult, sweepTimedOut, sweepExpiredPending, sweepOffline, triggerAction, listRecentJobs, activeCatalog, catalogStats,
          listCapacityTablespaces, listAuditLog, close, notifyEvent, listNotifications, markNotificationsRead, purgeNotifications,
          readLive, resolveLogTables, listLogTables, updatePackage, readCron, readCronScript, syncPdbs, listOratab, detectDatabase, testConnection, provisionDatabase, verifyDatabase, removeDatabase, removeServer, archHistory, backupHistory, ingestOneDb, listCollectors, setCollector, invalidateAgentConfig, getJob, streamAgentPackage, checkBootstrapToken, dbIdsForServer, agentStatuses, latestAgentVersion, fleetOverview, listAlerts, registerAtpDatabase, setAtpWalletName, listAtpDatabases, listAtpBuckets, readAtpBucket, readAtpBucketsAll, readAtpPack, startAtpCollector, atpPollOnce, sweepAbandonedSetups,
+         envScoped, emitNotification,
          renderInstaller, installerErrorScript, quickAddServer, regenerateInstall, revokeCredential, serverSetupState, completeServerSetup, DEFAULT_AGENT_HOME
 };
