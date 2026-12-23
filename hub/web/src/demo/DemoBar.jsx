@@ -8,7 +8,7 @@ export function DemoBar() {
   const active = DEMO_SCENARIOS.find((s) => s.id === current) || DEMO_SCENARIOS[0];
 
   return (
-    <div style={{ position: 'fixed', right: 16, bottom: 16, zIndex: 95, fontFamily: "'Geist', 'Inter', system-ui, sans-serif" }}>
+    <div style={{ position: 'fixed', right: 74, bottom: 16, zIndex: 95, fontFamily: "'Geist', 'Inter', system-ui, sans-serif" }}>
       {open && (
         <div
           style={{

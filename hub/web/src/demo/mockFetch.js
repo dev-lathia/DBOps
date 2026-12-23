@@ -370,6 +370,8 @@ function handleDemoApi(url, opts = {}) {
       checks: {
         invalid_objects: { count: d.id === 10 ? 1 : 0, details: d.id === 10 ? [{ owner: 'APP_CORE', object_name: 'PKG_BILLING', object_type: 'PACKAGE BODY' }] : [] },
         unusable_indexes: { count: 0, details: [] },
+        disabled_triggers: { count: 0, details: [] },
+        failed_jobs: { count: 0, details: [] },
         disabled_constraints: { count: 0, details: [] },
         stale_stats: { count: 0, details: [] },
       },
@@ -395,8 +397,8 @@ function handleDemoApi(url, opts = {}) {
     const dg = {
       available: true, configured: true, role: 'PRIMARY', protection_mode: 'MAXIMUM PERFORMANCE', sync_status: lag > 60 ? 'LAG' : 'SYNC',
       apply_lag_sec: lag, transport_lag_sec: 0, mrp_status: 'APPLYING_ON_STANDBY', switchover_ready: lag <= 60,
-      primary: { id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', role: 'PRIMARY', open_mode: 'READ WRITE', status: 'ok', current_seq: 4821, host: 'ora-prod-01.example.com' },
-      standbys: [{ id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: lag > 60 ? 'crit' : 'ok', transport_lag_s: 0, apply_lag_s: lag, mrp_status: 'APPLYING_ON_STANDBY', host: 'ora-prod-02.example.com' }],
+      primary: { id: 10, name: 'PRODDB1', db_unique_name: 'PRODDB1_PRIM', role: 'PRIMARY', open_mode: 'READ WRITE', status: ['OK'], current_seq: 4821, host: 'ora-prod-01.example.com' },
+      standbys: [{ id: 11, name: 'PRODDB1_DR', db_unique_name: 'PRODDB1_STBY', role: 'PHYSICAL STANDBY', open_mode: 'MOUNTED', status: lag > 60 ? ['APPLY LAG'] : ['OK'], transport_lag_s: 0, apply_lag_s: lag, mrp_status: 'APPLYING_ON_STANDBY', host: 'ora-prod-02.example.com' }],
       history: { daily: [{ day: isoAgo(1440), max_apply_lag_s: 4, episodes: 0 }, { day: isoAgo(0), max_apply_lag_s: lag, episodes: lag > 60 ? 2 : 0 }] },
     };
     return jsonRes({ dataguard: dg, ...dg });
@@ -571,7 +573,7 @@ function handleDemoApi(url, opts = {}) {
   }
   if (p.startsWith('/api/maintenance')) return jsonRes({ windows: st.maintenance, items: st.maintenance, active: [] });
   if (p === '/api/audit/facets') return jsonRes({ actors: ['demo.dba', 'scheduler'], actions: ['read_tablespaces', 'ack_alert'], ips: ['10.0.10.11'] });
-  if (p === '/api/audit/summary') return jsonRes({ total: 24, failed: 0, changes: 5, loginOk: 12, loginFailed: 0, denied: 0, people: 2 });
+  if (p === '/api/audit/summary') return jsonRes({ total: 24, failed: 0, writes: 3, adminChanges: 2, actors: 2, changes: 5, loginOk: 12, loginFailed: 0, denied: 0, people: 2, eventsReady: true });
   if (p === '/api/audit/signins') return jsonRes({ byIp: [{ ip: '10.0.10.11', ok: 12, failed: 0, accounts: 0, lastAt: isoAgo(1) }], byUser: [{ username: 'demo.dba', ok: 12, failed: 0, lastAt: isoAgo(1) }], ready: true });
   if (p === '/api/audit/people') return jsonRes({ people: [{ actor: 'demo.dba', count: 14, failed: 0 }, { actor: 'scheduler', count: 10, failed: 0 }] });
   if (p === '/api/audit/sessions') return jsonRes({ sessions: [{ id: 1, username: 'demo.dba', role: 'DBA_ADMIN', scope: 'PROD, TEST, DEV, RND', ip: '10.0.10.11', created_at: isoAgo(30), last_seen: isoAgo(1), expires_at: isoAgo(-450) }] });
