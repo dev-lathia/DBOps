@@ -42,7 +42,9 @@ import { notificationRoutes } from './routes/notifications.js';
 import { jobRoutes } from './routes/jobs.js';
 import { currentDetailRoutes } from './routes/currentDetail.js';
 import { alertRoutes } from './routes/alerts.js';   // Batch 54: alert thresholds (Admin > Settings)
-const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
+import { versionRoutes } from './routes/version.js';   // Batch 67: the About page
+import { startupVersionCheck } from './services/version.js';
+const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -163,6 +165,7 @@ process.on('unhandledRejection', (e) => { console.error('[hub] unhandled rejecti
 server.listen(PORT, () => {
   console.log(`[ops-console] on http://0.0.0.0:${PORT}  (dist: ${DIST})`);
   agent.startAtpCollector();        // agentless ATP databases: the hub polls them on the shared db cadence
+  startupVersionCheck();            // Batch 67: one clear log line (version, schema, agent package) + warnings
   creds.startCredentialScheduler(); // Phase C2: hourly — finish rotation records, open new rotations that are due
 });
 

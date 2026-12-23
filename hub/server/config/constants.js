@@ -82,6 +82,10 @@ export const ATP_SOFT_READS = new Set(['read_instance', 'read_parameters', 'read
 // Batch 66: which read decides whether an ATP tab can work (the tab check greys out the others, with the reason).
 export const ATP_TAB_READS = { privileges: 'read_privileges', instance: 'read_instance', parameters: 'read_parameters', alertlog: 'read_alert_history', downtime: 'read_downtime' };
 export const ATP_TAB_CHECK_TTL_MS = 6 * 3600 * 1000;
+// Batch 67 (versions in the app): the lowest schema (highest migration number recorded by dbops_migrate.sh) this hub needs, and the
+// lowest agent version it still accepts. Older -> a clear warning on the About page and in the hub log (the hub keeps running).
+export const MIN_SCHEMA = '047';
+export const MIN_AGENT_VERSION = '1.26.0';
 export const READ_WAIT_MS  = 20000;   // how long the hub holds the UI request waiting for the agent
 export const READ_CACHE_S  = 30;      // reuse a COMPLETED identical read newer than this. Non-fresh tab opens / DB-PDB switches re-show the
 export const ENVIRONMENTS = ['RND', 'DEV', 'TEST', 'PROD'];   // Batch 30: TEST added (prerequisite for the environment sidebar)

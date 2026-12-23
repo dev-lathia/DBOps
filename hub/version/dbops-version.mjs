@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// DBOps version tool (Batch 31c). Plain Node, no packages, no network, no database.
+// DBOps version tool (Batch 31c; Batch 67 adds `batch`). Plain Node, no packages, no network, no database.
 // It keeps ONE file next to itself: VERSION.json (what DBOps version this installation is, and the history of releases).
 // All paths are worked out from this script's own location, so the hub folder can be moved or installed anywhere.
 //
@@ -12,6 +12,10 @@
 //                                         [--schema 043] [--agent 1.20.0] [--notes "..."]
 //                                                            moves the current version forward and appends a history line.
 //                                                            Refuses a version that is not higher than the current one.
+//                                                            The batches noted with `batch` since the last release go into it.
+//   node version/dbops-version.mjs batch --add 67 --name "..."
+//                                                            notes one applied batch that belongs to the NEXT release (a phase
+//                                                            ends with `record`); refuses a batch already noted.
 import { readFileSync, writeFileSync, renameSync, existsSync, readdirSync, copyFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,6 +82,8 @@ if (cmd === 'show') {
   console.log('DBOps ' + c.version + '  "' + (c.name || '') + '"');
   console.log('  hub ' + (c.hub || '—') + ' · web ' + (c.web || '—') + ' · agent ' + (c.agent || '—') + ' · schema ' + (c.schema || '—') + ' · last batch ' + (c.batch || '—'));
   console.log('  applied ' + (c.applied_at || '—') + ' by ' + (c.applied_by || '—') + ' on ' + (c.host || '—'));
+  const pend = Array.isArray(j.pending_batches) ? j.pending_batches : [];
+  if (pend.length) { console.log('Applied since ' + c.version + ' (next release):'); pend.forEach((p) => console.log('  batch ' + String(p.batch).padEnd(5) + ' ' + (p.name || '') + '  (' + String(p.applied_at || '').slice(0, 16).replace('T', ' ') + ')')); }
   console.log('Recent history:'); j.history.slice(-5).forEach((h) => console.log(line(h)));
 } else if (cmd === 'history') {
   const j = load(); j.history.forEach((h) => console.log(line(h)));
@@ -100,8 +106,23 @@ if (cmd === 'show') {
     hub: o.version, web: o.version, agent: o.agent || j.current.agent || null, schema: o.schema || j.current.schema || null,
     applied_at: now(), applied_by: userInfo().username, host: hostname(),
   };
-  j.history.push({ version: c.version, name: c.name, batches: o.batches, schema: c.schema, agent: c.agent, applied_at: c.applied_at, notes: o.notes || null });
+  const pend = Array.isArray(j.pending_batches) ? j.pending_batches : [];
+  j.history.push({ version: c.version, name: c.name, batches: o.batches, schema: c.schema, agent: c.agent, applied_at: c.applied_at, notes: o.notes || null,
+                   batch_list: pend.length ? pend : undefined });
   j.current = c;
+  j.pending_batches = [];
   save(j);
   console.log('Recorded: DBOps ' + c.version + ' "' + c.name + '" (batches ' + o.batches + ')');
-} else die('unknown command "' + cmd + '" (show | history | detect | check | record)');
+} else if (cmd === 'batch') {
+  if (!o.add || !/^\d{1,4}[a-z]?$/.test(o.add)) die('batch needs --add <batch number>, e.g. --add 67');
+  if (!o.name) die('batch needs --name');
+  const j = load();
+  const pend = Array.isArray(j.pending_batches) ? j.pending_batches : [];
+  const seen = pend.some((p) => String(p.batch) === o.add) || String(j.current.batch) === o.add ||
+               j.history.some((h) => Array.isArray(h.batch_list) && h.batch_list.some((p) => String(p.batch) === o.add));
+  if (seen) die('refused: batch ' + o.add + ' is already noted', 1);
+  pend.push({ batch: o.add, name: o.name, applied_at: now(), applied_by: userInfo().username });
+  j.pending_batches = pend;
+  save(j);
+  console.log('Noted: batch ' + o.add + ' "' + o.name + '" (part of the release after ' + j.current.version + ')');
+} else die('unknown command "' + cmd + '" (show | history | detect | check | record | batch)');

@@ -1,0 +1,88 @@
+{
+  "1.0.0": [
+    "The first basic version: servers, databases and a dashboard, before any batch."
+  ],
+  "2.0.0": [
+    "Least-privilege accounts and an audit trail.",
+    "Sessions expire on the server.",
+    "The last admin can't be removed by mistake."
+  ],
+  "2.1.0": [
+    "Database tabs: Tablespaces (with capacity), Sessions, Objects, Users, Health.",
+    "The map view is back."
+  ],
+  "2.2.0": [
+    "The Cron page is rebuilt.",
+    "PDBs sit under their CDB.",
+    "Toasts, the profile in the header, the left panel."
+  ],
+  "2.3.0": [
+    "Invite users by email; first-login password.",
+    "Collectors and database discovery; onboarding a database."
+  ],
+  "2.4.0": [
+    "Collector and screen fixes; one source for PDB discovery."
+  ],
+  "2.5.0": [
+    "Oracle ATP through its wallet, without an agent.",
+    "PDB reads fixed; faster reads with a short cache."
+  ],
+  "2.6.0": [
+    "The Notifications & Events centre.",
+    "A complete audit trail and its viewer."
+  ],
+  "2.7.0": [
+    "Archivelog and Redo tabs with actions.",
+    "Remove a server.",
+    "Archivelog, FRA and redo health; RMAN backup health and a real Backups tab."
+  ],
+  "2.8.0": [
+    "Admin audit view.",
+    "Logical backups from your backup log table; Instance (SGA / PGA) and Parameters.",
+    "Privileges: who has what.",
+    "Alert log: history and live tail."
+  ],
+  "2.9.0": [
+    "Downtime tab (from your startup / shutdown triggers).",
+    "Data Guard tab; mounted standbys handled calmly."
+  ],
+  "2.10.0": [
+    "Data-integrity fixes.",
+    "Database identity, Servers list, test connection when adding, wallet drop zone, Objects paging and more."
+  ],
+  "2.11.0": [
+    "ATP Bucket view and the TEST environment.",
+    "ATP Resources and Analysis tabs.",
+    "The ATP Bucket browser groups dump files into backup sets and checks they are complete."
+  ],
+  "2.11.1": [
+    "DBOps has a version now: version/VERSION.json and the version tool.",
+    "The DEV hand-edits were set aside so the built batches could apply exactly."
+  ],
+  "3.0.0": [
+    "New look: containers in the left panel (environment, server, CDB, PDBs).",
+    "Dashboard and visual pass: KPI bars, gauges, rings, timelines.",
+    "Sessions and downtime visuals."
+  ],
+  "3.1.0": [
+    "Correct numbers: session state, fragmentation, UNDO, recycle bin, Data Guard staleness.",
+    "A migration runner, retention and roll-ups.",
+    "Private credential files, approved account names, 180-day passwords and rotation (PROD needs approval)."
+  ],
+  "3.2.0": [
+    "Code restructure (no visible change): web and hub split into small modules.",
+    "One failing tab no longer blanks the page.",
+    "Real URLs: bookmark, share, Back / Forward.",
+    "Two hub-crash fixes."
+  ],
+  "3.3.0": [
+    "Alerts that resolve and re-open by themselves.",
+    "Alert thresholds an admin can change."
+  ],
+  "3.4.0": [
+    "Agent restructure (its SQL in files, split into modules).",
+    "New maps (React Flow): relations with constraints, triggers and sequences.",
+    "The DEV hand-edits are back: ATP tab parity (greyed when not available), OS user and Login in Sessions, the backup card's real status.",
+    "ATP Backups (Logical with a bucket check, Physical) and a Bucket tab per ATP database."
+  ]
+}

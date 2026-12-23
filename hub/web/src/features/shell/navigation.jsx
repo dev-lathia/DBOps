@@ -1,6 +1,6 @@
 // features/shell/navigation.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Breadcrumbs, search, command palette, notifications, live chip, theme toggle, fleet strip.
-import { AlertTriangle, Bell, BellRing, CheckCircle2, ChevronRight, Circle, Cloud, CornerDownLeft, Database, FileText, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellRing, CheckCircle2, ChevronRight, Circle, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, StatusDot } from '../../design/components/core';
 import { envHue, healthTint, hexToRgba } from '../../design/tokens';
@@ -23,6 +23,7 @@ export function getPath(selectedId, dbTab, servers) {
   if (selectedId === 'capacity') return [{ id: 'capacity', label: 'Capacity planning' }];
   if (selectedId === 'audit') return [{ id: 'audit', label: 'Audit log' }];
   if (selectedId === 'profile') return [{ id: 'profile', label: 'Profile settings' }];
+  if (selectedId === 'about') return [{ id: 'about', label: 'About DBOps' }];   // Batch 67
   if (selectedId === 'admin-users') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-users', label: 'Users & roles' }];
   if (selectedId === 'admin-registry') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-registry', label: 'Registry' }];
   if (selectedId === 'admin-collectors') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-collectors', label: 'Collectors' }];
@@ -185,7 +186,7 @@ export function paletteItems({ servers, fleet, perms, actions }) {
   const out = [];
   const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell],
     ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
-    ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['profile', 'Profile & appearance', User]];
+    ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
   for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hay: label });
   for (const s of servers || []) {
     const env = String(s.environment || '').toUpperCase();

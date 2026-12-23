@@ -2,14 +2,14 @@
 // The shell keeps its two pieces of navigation state (selectedId + dbTab); these functions only translate them, so every
 // existing navigation (sidebar, palette, breadcrumbs, rail, links inside pages) keeps working unchanged.
 //
-//   /                       overview            /servers   /capacity   /alerts   /audit   /profile
+//   /                       overview            /servers   /capacity   /alerts   /audit   /profile   /about
 //   /admin/<users|registry|collectors|credentials|settings>
 //   /server/12              a server            /server/12/cron    its crontab      /server/12/bucket   its bucket view
 //   /db/10/tablespaces      a database + tab    /pdb/101/sessions  a PDB + tab
 // Anything else the shell may select in future is kept reversible as /go/<id>.
 
 const STATIC = {
-  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile',
+  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about',   // about: Batch 67
   'admin-users': '/admin/users', 'admin-registry': '/admin/registry', 'admin-collectors': '/admin/collectors',
   'admin-credentials': '/admin/credentials', 'admin-settings': '/admin/settings',
 };

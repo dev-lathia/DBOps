@@ -90,11 +90,12 @@ export async function enroll(p) {
     throw e;
   } finally { conn.release(); }
 }
-export const AGENT_SRC_DIR = process.env.DBOPS_AGENT_SRC || '/u01/dev_files/scripts/dbops_agent';
+export const AGENT_SRC_DIR = process.env.DBOPS_AGENT_SRC || '';   // Batch 67: no hard-coded fallback to another install's agent folder
 export const PKG_ROOT_FILES = ['dbops_agent.py'];
 // Only these get packaged. Credentials / catalog / pid / db_ids files in the agent dir are
 // NEVER included: the file list is built from an explicit allow-pattern, not the directory.
 export function packageFileList() {
+  if (!AGENT_SRC_DIR) return [];   // Batch 67: DBOPS_AGENT_SRC not set -> nothing to package (never the hub's own working folder)
   const files = PKG_ROOT_FILES.filter((f) => fs.existsSync(path.join(AGENT_SRC_DIR, f)));
   const sd = path.join(AGENT_SRC_DIR, 'scripts');
   if (fs.existsSync(sd))
@@ -109,6 +110,7 @@ export function packageFileList() {
   return files;
 }
 export function latestAgentVersion() {
+  if (!AGENT_SRC_DIR) return null;   // Batch 67
   try {
     const src = fs.readFileSync(path.join(AGENT_SRC_DIR, 'dbops_agent.py'), 'utf8');
     const m = src.match(/__version__\s*=\s*["']([^"']+)["']/);

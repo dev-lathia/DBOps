@@ -40,6 +40,7 @@ import { AdminSettingsPage } from './features/admin/AdminSettingsPage';
 import { AdminCollectorsPage } from './features/admin/AdminCollectorsPage';
 import { AdminCredentialsPage } from './features/admin/AdminCredentialsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
+import { AboutPage, WhatsNewBanner } from './features/about/AboutPage';   // Batch 67
 import { Overview } from './features/overview/Overview';
 import { AlertsPage } from './features/alerts/AlertsPage';
 import { ServersListPage } from './features/servers/ServersListPage';
@@ -284,6 +285,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /></div>);
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
   else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} />;
+  else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
   else if (selectedId === 'profile') content = <ProfilePage c={c} user={user} theme={theme} setTheme={setTheme} prefs={prefs} setPrefs={setPrefs} />;
   else if (selectedId === 'admin-users') content = <AdminUsersPage c={c} />;
   else if (selectedId === 'admin-registry') content = <RegistryPage c={c} servers={servers} reload={reload} canAdmin={(user && user.perms || []).includes('manage.settings')} onOpenSetup={setSetupFor} />;
@@ -355,6 +357,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
         <ExportCtx.Provider value={{ lines: [['Page', path.map((x) => x.label).join(' › ')], ...(selectedServer ? [['Server', selectedServer.hostname], ['Environment', selectedServer.environment || '—']] : [])] }}>
         <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">
           {/* Batch 45 (D1c): a page that throws shows a contained error card; sidebar, header and navigation keep working */}
+          {selectedId !== 'about' && <WhatsNewBanner c={c} onOpen={() => navigateTo('about')} />}
           <ErrorBoundary c={c} scope="page" label={pageTitle} resetKey={selectedId} onHome={selectedId === 'overview' ? null : () => navigateTo('overview')}>{content}</ErrorBoundary>
         </div></div>
         </ExportCtx.Provider>
