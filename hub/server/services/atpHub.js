@@ -8,6 +8,9 @@ import { ATP_PACKS, BUCKET_ALL_MAX, CLOUD_SERVER, ENVIRONMENTS, PACK_COOLDOWN_MS
 import { loadSchedule } from './collectorsConfig.js';
 import { envScoped, ipParts } from './agentBus.js';
 import { ingestOneDb } from './ingest.js';
+import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 export async function registerAtpDatabase({ name, environment, alias, user, identity, createdBy }) {
   const env = ENVIRONMENTS.includes(String(environment || '').toUpperCase()) ? String(environment).toUpperCase() : 'RND';
@@ -15,24 +18,22 @@ export async function registerAtpDatabase({ name, environment, alias, user, iden
   if (!label) throw httpErr('a database name is required', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    let sv = await conn.execute(`SELECT id FROM dbops_admin.reg_servers WHERE connection_method = 'hub_direct' FETCH FIRST 1 ROWS ONLY`).catch((e) => { throw e; });
+    let sv = await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_SERVERS).catch((e) => { throw e; });
     let serverId;
     if (sv.rows.length) serverId = Number(sv.rows[0][0]);
     else {
       await conn.execute(
-        `INSERT INTO dbops_admin.reg_servers (hostname, environment, connection_method, verification_status, created_by, setup_done, os)
-         VALUES (:h, 'RND', 'hub_direct', 'VERIFIED', :u, 1, 'Autonomous Database (OCI)')`, { h: CLOUD_SERVER, u: createdBy || null });
-      serverId = Number((await conn.execute(`SELECT id FROM dbops_admin.reg_servers WHERE hostname = :h ORDER BY id DESC FETCH FIRST 1 ROWS ONLY`, { h: CLOUD_SERVER })).rows[0][0]);
+        REG_SQL.REGISTER_ATP_DATABASE_INSERT_SERVERS, { h: CLOUD_SERVER, u: createdBy || null });
+      serverId = Number((await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_SERVERS_2, { h: CLOUD_SERVER })).rows[0][0]);
     }
-    const dup = await conn.execute(`SELECT 1 FROM dbops_admin.reg_databases WHERE server_id = :s AND LOWER(db_name) = LOWER(:n)`, { s: serverId, n: label });
+    const dup = await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_DATABASES, { s: serverId, n: label });
     if (dup.rows.length) throw httpErr('an ATP database with this name is already registered', 409);
     await conn.execute(
-      `INSERT INTO dbops_admin.reg_databases (server_id, db_name, version, cdb_mode, role, environment, db_type, atp_alias, atp_user, cred_managed)
-       VALUES (:s, :n, :v, :m, :r, :e, 'ATP', :a, :u, 0)`,
+      REG_SQL.REGISTER_ATP_DATABASE_INSERT_DATABASES,
       { s: serverId, n: label, v: identity ? String(identity.version || '').slice(0, 32) || null : null,
         m: identity && TYPE_LABEL[identity.type] ? TYPE_LABEL[identity.type] : null, r: identity ? String(identity.role || '').slice(0, 32) || null : null,
         e: env, a: String(alias).slice(0, 128), u: String(user).slice(0, 128) });
-    const id = Number((await conn.execute(`SELECT id FROM dbops_admin.reg_databases WHERE server_id = :s AND LOWER(db_name) = LOWER(:n)`, { s: serverId, n: label })).rows[0][0]);
+    const id = Number((await conn.execute(REG_SQL.REGISTER_ATP_DATABASE_SELECT_DATABASES_2, { s: serverId, n: label })).rows[0][0]);
     await conn.commit();
     return { id, serverId, name: label, environment: env };
   } catch (e) {
@@ -43,12 +44,12 @@ export async function registerAtpDatabase({ name, environment, alias, user, iden
 }
 export async function setAtpWalletName(dbId, walletName) {
   const conn = await (await getPool()).getConnection();
-  try { await conn.execute(`UPDATE dbops_admin.reg_databases SET atp_wallet_name = :w WHERE id = :i`, { w: walletName || null, i: Number(dbId) }); await conn.commit(); }
+  try { await conn.execute(REG_SQL.SET_ATP_WALLET_NAME_UPDATE_DATABASES, { w: walletName || null, i: Number(dbId) }); await conn.commit(); }
   catch (_) { /* cosmetic */ } finally { conn.release(); }
 }
 export async function listAtpDatabases() {
   const conn = await (await getPool()).getConnection();
-  try { return (await conn.execute(`SELECT id, db_name, environment FROM dbops_admin.reg_databases WHERE db_type = 'ATP' ORDER BY id`)).rows.map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2] })); }
+  try { return (await conn.execute(REG_SQL.LIST_ATP_DATABASES_SELECT_DATABASES)).rows.map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2] })); }
   catch (_) { return []; }          // migration 023 not applied: no ATP databases can exist
   finally { conn.release(); }
 }
@@ -97,8 +98,7 @@ export async function runReadAtp(actionName, aid, ver, target, user, opts) {
   try {
     if (!opts.fresh) {
       const r = await conn.execute(
-        `SELECT id, output FROM dbops_admin.act_run_log WHERE action_id = :aid AND target_type = 'DATABASE' AND target_id = :tid
-            AND status = 'COMPLETED' AND finished_at > SYSTIMESTAMP - :cs/86400 ORDER BY id DESC FETCH FIRST 1 ROW ONLY`, { aid, tid: target.id, cs: READ_CACHE_S });
+        ACT_SQL.RUN_READ_ATP_SELECT_RUN_LOG, { aid, tid: target.id, cs: READ_CACHE_S });
       if (r.rows.length && r.rows[0][1]) { try { return { job_id: Number(r.rows[0][0]), data: JSON.parse(String(r.rows[0][1]).trim().split('\n').filter(Boolean).pop()) }; } catch (_) { /* re-run */ } }
     }
     const ipp3 = await ipParts(conn);
@@ -112,12 +112,12 @@ export async function runReadAtp(actionName, aid, ver, target, user, opts) {
     const okRun = r.code === 0 && lines.length;
     let data = null; if (okRun) { try { data = JSON.parse(lines[lines.length - 1]); } catch (_) { /* treated as failure */ } }
     if (data) {
-      await conn.execute(`UPDATE dbops_admin.act_run_log SET status = 'COMPLETED', finished_at = SYSTIMESTAMP, output = :o WHERE id = :id`, { o: { val: lines[lines.length - 1].slice(0, 900000), type: oracledb.STRING }, id: jobId });
+      await conn.execute(ACT_SQL.RUN_READ_ATP_UPDATE_RUN_LOG, { o: { val: lines[lines.length - 1].slice(0, 900000), type: oracledb.STRING }, id: jobId });
       await conn.commit();
       return { job_id: jobId, data };
     }
     const why = (String(r.stderr || '').trim().split('\n').filter(Boolean).pop() || 'no output').slice(0, 400);
-    await conn.execute(`UPDATE dbops_admin.act_run_log SET status = 'FAILED', finished_at = SYSTIMESTAMP, output = :o WHERE id = :id`, { o: why, id: jobId });
+    await conn.execute(ACT_SQL.RUN_READ_ATP_UPDATE_RUN_LOG_2, { o: why, id: jobId });
     await conn.commit();
     throw httpErr(`[error] ${actionName}: ${why}`, 502);
   } finally { conn.release(); }
@@ -132,13 +132,13 @@ export async function listAtpBuckets(user) {
   try {
     let buckets;
     try {
-      buckets = (await conn.execute(`SELECT id, bucket_name, label FROM dbops_admin.cfg_atp_buckets WHERE is_active = 1 ORDER BY sort_order, id`)).rows
+      buckets = (await conn.execute(CFG_SQL.LIST_ATP_BUCKETS_SELECT_ATP_BUCKETS)).rows
         .map((r) => ({ id: Number(r[0]), bucket: r[1], label: r[2] || r[1] }));
     } catch (e) {
       if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500);
       throw e;
     }
-    const databases = (await conn.execute(`SELECT id, db_name, environment FROM dbops_admin.reg_databases WHERE db_type = 'ATP' ORDER BY id`)).rows
+    const databases = (await conn.execute(REG_SQL.LIST_ATP_DATABASES_SELECT_DATABASES)).rows
       .map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2] })).filter((d) => envScoped(user, d.environment));
     return { buckets, databases };
   } finally { conn.release(); }
@@ -152,19 +152,18 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
   const conn = await (await getPool()).getConnection();
   let jobId, bucket, dbRow;
   try {
-    const d = await conn.execute(`SELECT id, db_name, environment, db_type FROM dbops_admin.reg_databases WHERE id = :id`, { id: dbId });
+    const d = await conn.execute(REG_SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: dbId });
     if (!d.rows.length) throw httpErr('unknown database', 404);
     dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
     let b;
-    try { b = await conn.execute(`SELECT id, bucket_name, label, location_uri, credential_name FROM dbops_admin.cfg_atp_buckets WHERE id = :id AND is_active = 1`, { id: bucketId }); }
+    try { b = await conn.execute(CFG_SQL.READ_ATP_BUCKET_SELECT_ATP_BUCKETS, { id: bucketId }); }
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
     if (!b.rows.length) throw httpErr('unknown bucket', 404);
     bucket = { id: Number(b.rows[0][0]), name: b.rows[0][1], label: b.rows[0][2] || b.rows[0][1], location_uri: b.rows[0][3], credential_name: b.rows[0][4] };
     const ac = await conn.execute(
-      `SELECT id, version FROM dbops_admin.act_catalog WHERE lower(name) = 'read_atp_bucket' AND is_active = 1 AND lane = 'READ'
-          AND version = (SELECT MAX(version) FROM dbops_admin.act_catalog WHERE lower(name) = 'read_atp_bucket' AND is_active = 1)`);
+      ACT_SQL.READ_ATP_BUCKET_SELECT_CATALOG);
     if (!ac.rows.length) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
     const aid = Number(ac.rows[0][0]), ver = Number(ac.rows[0][1]);
     // protect the (critical) ATP: one listing at a time per database, and a short cooldown
@@ -184,7 +183,7 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
       // the audit row keeps a SUMMARY only — never the listing itself (it can be large and is not secret-free)
       const summary = data.ok ? JSON.stringify({ ok: true, bucket: bucket.name, returned: data.returned, total: data.total, mode: data.mode })
                               : JSON.stringify({ ok: false, bucket: bucket.name, kind: data.kind, message: String(data.message || '').slice(0, 300) });
-      await conn.execute(`UPDATE dbops_admin.act_run_log SET status = :st, finished_at = SYSTIMESTAMP, output = :o WHERE id = :id`,
+      await conn.execute(ACT_SQL.READ_ATP_BUCKET_UPDATE_RUN_LOG,
         { st: data.ok ? 'COMPLETED' : 'FAILED', o: { val: summary, type: oracledb.STRING }, id: jobId });
       await conn.commit();
       return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, bucket: { id: bucket.id, name: bucket.name, label: bucket.label }, data };
@@ -196,18 +195,17 @@ export async function readAtpBucketsAll(dbId, user) {
   if (!Number.isInteger(dbId) || dbId <= 0) throw httpErr('database_id is required', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(`SELECT id, db_name, environment, db_type FROM dbops_admin.reg_databases WHERE id = :id`, { id: dbId });
+    const d = await conn.execute(REG_SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: dbId });
     if (!d.rows.length) throw httpErr('unknown database', 404);
     const dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('the bucket view reads through an ATP database — this one is not an ATP database', 400);
     let bl;
-    try { bl = await conn.execute(`SELECT id, bucket_name, label, location_uri, credential_name FROM dbops_admin.cfg_atp_buckets WHERE is_active = 1 ORDER BY sort_order, id`); }
+    try { bl = await conn.execute(CFG_SQL.READ_ATP_BUCKETS_ALL_SELECT_ATP_BUCKETS); }
     catch (e) { if (/ORA-00942/.test(String(e.message))) throw httpErr('apply migration 041 first (ATP bucket registry)', 500); throw e; }
     const buckets = bl.rows.map((r) => ({ id: Number(r[0]), name: r[1], label: r[2] || r[1], location_uri: r[3], credential_name: r[4] }));
     const ac = await conn.execute(
-      `SELECT id, version FROM dbops_admin.act_catalog WHERE lower(name) = 'read_atp_bucket' AND is_active = 1 AND lane = 'READ'
-          AND version = (SELECT MAX(version) FROM dbops_admin.act_catalog WHERE lower(name) = 'read_atp_bucket' AND is_active = 1)`);
+      ACT_SQL.READ_ATP_BUCKET_SELECT_CATALOG);
     if (!ac.rows.length) throw httpErr('read action not in catalog: read_atp_bucket (apply migration 041)', 500);
     const aid = Number(ac.rows[0][0]), ver = Number(ac.rows[0][1]);
     if (bucketBusy.get(dbId)) throw httpErr('another read is already running on this database — wait for it to finish', 429);
@@ -232,7 +230,7 @@ export async function readAtpBucketsAll(dbId, user) {
       const summary = JSON.stringify({ ok: okN === out.length, scope: 'all', buckets: out.map((x) => (x.ok
         ? { bucket: x.name, returned: x.returned, total: x.total, truncated: !!x.truncated, mode: x.mode }
         : { bucket: x.name, kind: x.kind, message: String(x.message || '').slice(0, 200) })) });
-      await conn.execute(`UPDATE dbops_admin.act_run_log SET status = :st, finished_at = SYSTIMESTAMP, output = :o WHERE id = :id`,
+      await conn.execute(ACT_SQL.READ_ATP_BUCKET_UPDATE_RUN_LOG,
         { st: okN > 0 || out.length === 0 ? 'COMPLETED' : 'FAILED', o: { val: summary, type: oracledb.STRING }, id: jobId });
       await conn.commit();
       return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, queried_at, buckets: out };
@@ -245,15 +243,14 @@ export async function readAtpPack(dbId, pack, user) {
   if (!ATP_PACKS.has(pack)) throw httpErr('unknown monitoring pack', 400);
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(`SELECT id, db_name, environment, db_type FROM dbops_admin.reg_databases WHERE id = :id`, { id: dbId });
+    const d = await conn.execute(REG_SQL.READ_ATP_BUCKET_SELECT_DATABASES, { id: dbId });
     if (!d.rows.length) throw httpErr('unknown database', 404);
     const dbRow = { id: Number(d.rows[0][0]), name: d.rows[0][1], environment: d.rows[0][2] };
     if (!envScoped(user, dbRow.environment)) throw httpErr('not scoped to this environment', 403);
     if (String(d.rows[0][3] || '') !== 'ATP') throw httpErr('these checks run through an ATP database — this one is not an ATP database', 400);
     const action = 'read_atp_' + pack;
     const ac = await conn.execute(
-      `SELECT id, version FROM dbops_admin.act_catalog WHERE lower(name) = :n AND is_active = 1 AND lane = 'READ'
-          AND version = (SELECT MAX(version) FROM dbops_admin.act_catalog WHERE lower(name) = :n AND is_active = 1)`, { n: action });
+      ACT_SQL.READ_ATP_PACK_SELECT_CATALOG, { n: action });
     if (!ac.rows.length) throw httpErr(`read action not in catalog: ${action} (apply migration 042)`, 500);
     const aid = Number(ac.rows[0][0]), ver = Number(ac.rows[0][1]);
     if (bucketBusy.get(dbId)) throw httpErr('another read is already running on this database — wait for it to finish', 429);
@@ -274,7 +271,7 @@ export async function readAtpPack(dbId, pack, user) {
       const summary = data.ok
         ? JSON.stringify({ ok: true, pack, sections: secs.length, failed: secs.filter((x) => !x.ok).length, pending_grants: secs.filter((x) => x.pending_grants).length, duration_ms: data.duration_ms })
         : JSON.stringify({ ok: false, pack, kind: data.kind, message: String(data.message || '').slice(0, 300) });
-      await conn.execute(`UPDATE dbops_admin.act_run_log SET status = :st, finished_at = SYSTIMESTAMP, output = :o WHERE id = :id`,
+      await conn.execute(ACT_SQL.READ_ATP_BUCKET_UPDATE_RUN_LOG,
         { st: data.ok ? 'COMPLETED' : 'FAILED', o: { val: summary, type: oracledb.STRING }, id: jobId });
       await conn.commit();
       return { job_id: jobId, database: { id: dbRow.id, name: dbRow.name }, pack, data };

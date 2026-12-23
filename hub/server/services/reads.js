@@ -7,6 +7,10 @@ import { httpErr, sleep } from '../lib/util.js';
 import { BEQUEATH_READS, DSN_RE, READ_CACHE_S, READ_WAIT_MS, ROOT_ONLY_READS, SID_RE } from '../config/constants.js';
 import { envScoped, ipParts, validateParams } from './agentBus.js';
 import { runReadAtp } from './atpHub.js';
+import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // Generic READ-lane runner. target = {type:'DATABASE'|'SERVER', id}. Returns parsed JSON.
 export async function runRead(actionName, target, user, opts = {}) {
@@ -16,10 +20,10 @@ export async function runRead(actionName, target, user, opts = {}) {
     let env;
     if (target.type === 'DATABASE') {
       let d;
-      try { d = await conn.execute(`SELECT server_id, environment, connection_ref, sid, db_type FROM dbops_admin.reg_databases WHERE id = :id`, { id: target.id }); }
+      try { d = await conn.execute(REG_SQL.RUN_READ_SELECT_DATABASES, { id: target.id }); }
       catch (_) {
-        try { d = await conn.execute(`SELECT server_id, environment, connection_ref, sid, 'LOCAL' FROM dbops_admin.reg_databases WHERE id = :id`, { id: target.id }); }
-        catch (_2) { d = await conn.execute(`SELECT server_id, environment, connection_ref, NULL, 'LOCAL' FROM dbops_admin.reg_databases WHERE id = :id`, { id: target.id }); }
+        try { d = await conn.execute(REG_SQL.RUN_READ_SELECT_DATABASES_2, { id: target.id }); }
+        catch (_2) { d = await conn.execute(REG_SQL.RUN_READ_SELECT_DATABASES_3, { id: target.id }); }
       }
       if (!d.rows.length) throw httpErr('unknown database', 404);
       ownerServer = Number(d.rows[0][0]); env = d.rows[0][1];
@@ -28,7 +32,7 @@ export async function runRead(actionName, target, user, opts = {}) {
       dbDsn = d.rows[0][2] && DSN_RE.test(String(d.rows[0][2]).trim()) ? String(d.rows[0][2]).trim() : null;   // per-database connect string (host must be the server itself — the agent enforces it)
     } else {
       const s = await conn.execute(
-        `SELECT id, environment FROM dbops_admin.reg_servers WHERE id = :id`, { id: target.id });
+        REG_SQL.TRIGGER_ACTION_SELECT_SERVERS, { id: target.id });
       if (!s.rows.length) throw httpErr('unknown server', 404);
       ownerServer = Number(s.rows[0][0]); env = s.rows[0][1];
     }
@@ -45,8 +49,7 @@ export async function runRead(actionName, target, user, opts = {}) {
     if (isAtp) {   // agentless: no owning agent, no job queue — the hub runs the read itself (see runReadAtp)
       if (target.pdbId) throw httpErr('an ATP database has no registered PDBs', 400);
       const ac = await conn.execute(
-        `SELECT id, version FROM dbops_admin.act_catalog WHERE lower(name) = lower(:n) AND is_active = 1 AND lane = 'READ'
-           AND version = (SELECT MAX(version) FROM dbops_admin.act_catalog WHERE lower(name) = lower(:n) AND is_active = 1)`, { n: actionName });
+        ACT_SQL.RUN_READ_SELECT_CATALOG, { n: actionName });
       if (!ac.rows.length) throw httpErr('read action not in catalog: ' + actionName, 404);
       atpAid = Number(ac.rows[0][0]); atpVer = Number(ac.rows[0][1]);
     } else {
@@ -59,7 +62,7 @@ export async function runRead(actionName, target, user, opts = {}) {
     let paramsJson = '{}';
     if (target.pdbId) {
       const pr = await conn.execute(
-        `SELECT pdb_name FROM dbops_admin.reg_pdbs WHERE id = :p AND database_id = :d`,
+        REG_SQL.RUN_READ_SELECT_PDBS,
         { p: Number(target.pdbId), d: target.id });
       if (!pr.rows.length) throw httpErr('unknown PDB for this database', 404);
       const nm = String(pr.rows[0][0]).toUpperCase();
@@ -69,26 +72,18 @@ export async function runRead(actionName, target, user, opts = {}) {
     paramsJson = JSON.stringify(pobj);
 
     const sv = await conn.execute(
-      `SELECT verification_status FROM dbops_admin.reg_servers WHERE id = :id`, { id: ownerServer });
+      REG_SQL.TRIGGER_ACTION_SELECT_SERVERS_2, { id: ownerServer });
     if (!sv.rows.length || sv.rows[0][0] !== 'VERIFIED')
       throw httpErr('no live agent on the owning server (status: ' + (sv.rows[0] ? sv.rows[0][0] : 'unknown') + ')', 409);
 
     const a = await conn.execute(
-      `SELECT id, version FROM dbops_admin.act_catalog
-       WHERE lower(name) = lower(:n) AND is_active = 1 AND lane = 'READ'
-         AND version = (SELECT MAX(version) FROM dbops_admin.act_catalog
-                        WHERE lower(name) = lower(:n) AND is_active = 1)`, { n: actionName });
+      ACT_SQL.RUN_READ_SELECT_CATALOG_2, { n: actionName });
     if (!a.rows.length) throw httpErr('read action not in catalog: ' + actionName + ' (apply migration 013)', 404);
     const aid = Number(a.rows[0][0]), ver = Number(a.rows[0][1]);
 
     // reuse an in-flight or very recent identical read instead of queueing another
     const reuse = await conn.execute(
-      `SELECT id FROM dbops_admin.act_run_log
-       WHERE action_id = :aid AND target_type = :tt AND target_id = :tid
-         AND TO_CHAR(parameters_used) = :pj
-         AND (status IN ('PENDING','DISPATCHED','RUNNING')
-              OR (:fresh = 0 AND status = 'COMPLETED' AND finished_at > SYSTIMESTAMP - :cs/86400))
-       ORDER BY id DESC FETCH FIRST 1 ROW ONLY`,
+      ACT_SQL.RUN_READ_SELECT_RUN_LOG,
       { aid, tt: target.type, tid: target.id, pj: paramsJson, cs: READ_CACHE_S, fresh: opts.fresh ? 1 : 0 });
     if (reuse.rows.length) jobId = Number(reuse.rows[0][0]);
     else {
@@ -117,7 +112,7 @@ export async function runRead(actionName, target, user, opts = {}) {
     let row;
     try {
       row = (await c2.execute(
-        `SELECT status, output AS "OUTPUT" FROM dbops_admin.act_run_log WHERE id = :id`,
+        ACT_SQL.WAIT_JOB_SELECT_RUN_LOG,
         { id: jobId }, { fetchInfo: { OUTPUT: { type: oracledb.STRING } } })).rows[0];
     } finally { c2.release(); }
     const st = row && row[0];
@@ -141,7 +136,7 @@ export async function runRead(actionName, target, user, opts = {}) {
 export async function assertDbScope(id, user) {
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(`SELECT environment FROM dbops_admin.reg_databases WHERE id = :id`, { id });
+    const d = await conn.execute(REG_SQL.ASSERT_DB_SCOPE_SELECT_DATABASES, { id });
     if (!d.rows.length) throw httpErr('unknown database', 404);
     if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
   } finally { conn.release(); }
@@ -150,7 +145,7 @@ export async function pdbNameOf(dbId, pdbId) {
   if (!pdbId) return '-';
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(`SELECT pdb_name FROM dbops_admin.reg_pdbs WHERE id = :p AND database_id = :d`, { p: Number(pdbId), d: Number(dbId) });
+    const r = await conn.execute(REG_SQL.RUN_READ_SELECT_PDBS, { p: Number(pdbId), d: Number(dbId) });
     if (!r.rows.length) throw httpErr('unknown PDB for this database', 404);
     return pdbKey(r.rows[0][0]);
   } finally { conn.release(); }
@@ -159,8 +154,7 @@ export async function getLogTables(dbId, pdbName) {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT table_kind, owner, table_name, resolved, has_data, status, candidates, TO_CHAR(resolved_at, 'YYYY-MM-DD HH24:MI:SS')
-         FROM dbops_admin.reg_db_logtables WHERE database_id = :d AND pdb_name = :p ORDER BY table_kind`, { d: Number(dbId), p: pdbName });
+      REG_SQL.GET_LOG_TABLES_SELECT_DB_LOGTABLES, { d: Number(dbId), p: pdbName });
     return r.rows.map((x) => ({ kind: x[0], owner: x[1], table: x[2], resolved: x[3] === 'Y', hasData: x[4] === 'Y' ? true : x[4] === 'N' ? false : null,
       status: x[5], candidates: x[6] ? String(x[6]).split(',') : [], resolvedAt: x[7] }));
   } finally { conn.release(); }
@@ -170,12 +164,7 @@ export async function storeLogTables(dbId, pdbName, tables) {
   try {
     for (const t of tables) {
       await conn.execute(
-        `MERGE INTO dbops_admin.reg_db_logtables x
-         USING (SELECT :dbid database_id, :pdb pdb_name, :kind table_kind FROM dual) s
-            ON (x.database_id = s.database_id AND x.pdb_name = s.pdb_name AND x.table_kind = s.table_kind)
-          WHEN MATCHED THEN UPDATE SET owner = :own, table_name = :tbl, resolved = :res, has_data = :hasd, status = :stat, candidates = :cand, resolved_at = SYSTIMESTAMP
-          WHEN NOT MATCHED THEN INSERT (database_id, pdb_name, table_kind, owner, table_name, resolved, has_data, status, candidates, resolved_at)
-               VALUES (:dbid, :pdb, :kind, :own, :tbl, :res, :hasd, :stat, :cand, SYSTIMESTAMP)`,
+        REG_SQL.STORE_LOG_TABLES_MERGE_DB_LOGTABLES,
         { dbid: Number(dbId), pdb: pdbName, kind: t.kind, own: t.owner, tbl: t.table, res: t.resolved ? 'Y' : 'N',
           hasd: t.hasData === true ? 'Y' : t.hasData === false ? 'N' : null, stat: t.status, cand: t.candidates.join(',').slice(0, 400) || null });
     }
@@ -268,17 +257,15 @@ export async function archHistory(dbId, days, user) {
   const nd = Math.min(90, Math.max(1, parseInt(days, 10) || 7));
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(`SELECT environment FROM dbops_admin.reg_databases WHERE id = :1`, [id]);
+    const d = await conn.execute(REG_SQL.ARCH_HISTORY_SELECT_DATABASES, [id]);
     if (!d.rows.length) throw httpErr('unknown database', 404);
     if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
     let rows = [], cur = null;
     try {
       rows = (await conn.execute(
-        `SELECT metric_time, fra_pct, fra_used_gb, arch_logs, arch_gb, switches_24h FROM dbops_admin.met_arch_raw
-          WHERE database_id = :d AND metric_time >= SYSTIMESTAMP - NUMTODSINTERVAL(:n, 'DAY') ORDER BY metric_time`, { d: id, n: nd })).rows;
+        MET_SQL.ARCH_HISTORY_SELECT_ARCH_RAW, { d: id, n: nd })).rows;
       const c = (await conn.execute(
-        `SELECT fra_pct, fra_used_gb, fra_limit_gb, arch_logs, arch_gb, arch_not_backed_up, switches_24h, avg_interval_min, collected_at
-           FROM dbops_admin.cur_arch_status WHERE db_id = :1`, [id])).rows[0];
+        CUR_SQL.ARCH_HISTORY_SELECT_ARCH_STATUS, [id])).rows[0];
       if (c) cur = { fra_pct: c[0], fra_used_gb: c[1], fra_limit_gb: c[2], arch_logs: c[3], arch_gb: c[4], not_backed_up: c[5], switches_24h: c[6], avg_interval_min: c[7], collected_at: c[8] ? new Date(c[8]).toISOString() : null };
     } catch (e) { if (/ORA-00942/.test(String(e.message))) return { days: nd, points: [], current: null, missing: true }; throw e; }
     const stride = Math.max(1, Math.ceil(rows.length / 300));       // at most ~300 points to the browser
@@ -294,17 +281,15 @@ export async function backupHistory(dbId, days, user) {
   const nd = Math.min(365, Math.max(1, parseInt(days, 10) || 30));
   const conn = await (await getPool()).getConnection();
   try {
-    const d = await conn.execute(`SELECT environment FROM dbops_admin.reg_databases WHERE id = :1`, [id]);
+    const d = await conn.execute(REG_SQL.ARCH_HISTORY_SELECT_DATABASES, [id]);
     if (!d.rows.length) throw httpErr('unknown database', 404);
     if (!envScoped(user, d.rows[0][0])) throw httpErr('not scoped to this environment', 403);
     let rows = [], cur = null;
     try {
       rows = (await conn.execute(
-        `SELECT session_key, input_type, status, start_time, elapsed_s, input_gb, output_gb FROM dbops_admin.met_rman_jobs
-          WHERE database_id = :d AND start_time >= SYSTIMESTAMP - NUMTODSINTERVAL(:n, 'DAY') ORDER BY start_time FETCH FIRST 500 ROWS ONLY`, { d: id, n: nd })).rows;
+        MET_SQL.BACKUP_HISTORY_SELECT_RMAN_JOBS, { d: id, n: nd })).rows;
       const c = (await conn.execute(
-        `SELECT jobs_90d, ROUND((SYSDATE - CAST(last_db_ok_at AS DATE)) * 24, 1), ROUND((SYSDATE - CAST(last_arch_ok_at AS DATE)) * 24, 1),
-                failed_7d, warned_7d, running_jobs, last_type, last_status, collected_at FROM dbops_admin.cur_rman_status WHERE db_id = :1`, [id])).rows[0];
+        CUR_SQL.BACKUP_HISTORY_SELECT_RMAN_STATUS, [id])).rows[0];
       if (c) cur = { jobs_90d: c[0], db_ok_h: c[1], arch_ok_h: c[2], failed_7d: c[3], warned_7d: c[4], running: c[5], last_type: c[6], last_status: c[7], collected_at: c[8] ? new Date(c[8]).toISOString() : null };
     } catch (e) { if (/ORA-00942/.test(String(e.message))) return { days: nd, jobs: [], current: null, missing: true }; throw e; }
     return { days: nd, missing: false, current: cur,

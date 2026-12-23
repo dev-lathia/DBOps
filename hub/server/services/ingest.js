@@ -5,6 +5,11 @@ import { badPayload, clip, isDbPct, isNum, isPct, round1, safeHexEqual, sha256he
 import { ACCT_TS_RE, DBOPS_ACCT_RE, DOWNISH } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { recordAgentHost } from './install.js';
+import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // ===========================================================================
 // 3. ingestTelemetry(payload)
@@ -38,8 +43,7 @@ export async function ingestTelemetry(p) {
   try {
     // 1. authenticate: the ACTIVE credential row for this server
     const c = await conn.execute(
-      `SELECT id, server_id, credential_hash FROM dbops_admin.agt_credentials
-       WHERE server_id = :sid AND status = 'ACTIVE'`,
+      AGT_SQL.AUTHENTICATE_AGENT_SELECT_CREDENTIALS,
       { sid: sid }
     );
     const credRow = c.rows[0];
@@ -51,7 +55,7 @@ export async function ingestTelemetry(p) {
       throw Object.assign(new Error('unauthorized'), { status: 401 });
 
     // 3. defense in depth: server_id must be a real REG_SERVERS row
-    const s = await conn.execute(`SELECT id FROM dbops_admin.reg_servers WHERE id = :sid`, { sid: sid });
+    const s = await conn.execute(REG_SQL.AUTHENTICATE_AGENT_SELECT_SERVERS, { sid: sid });
     if (s.rows.length === 0)
       throw Object.assign(new Error('unknown server'), { status: 400 });
 
@@ -74,34 +78,14 @@ export async function ingestTelemetry(p) {
     const du01 = disk_u01_pct != null ? disk_u01_pct : null;
     const status = deriveStatus({ cpu_pct, mem_used_pct, disk_root_pct, disk_u01_pct });
     await conn.execute(
-      `MERGE INTO dbops_admin.cur_server_status c
-       USING (SELECT :sid AS server_id, :st AS status, :cpu AS cpu_pct, :mem AS mem_used_pct,
-                    :megb AS mem_used_gb, :mtgb AS mem_total_gb, :l1 AS load_avg_1m,
-                    :l5 AS load_avg_5m, :l15 AS load_avg_15m, :dr AS disk_root_pct,
-                    :du AS disk_u01_pct, :up AS uptime FROM dual) src
-       ON (c.server_id = src.server_id)
-       WHEN MATCHED THEN UPDATE SET
-         c.cpu_pct = src.cpu_pct, c.mem_used_pct = src.mem_used_pct,
-         c.mem_used_gb = src.mem_used_gb, c.mem_total_gb = src.mem_total_gb,
-         c.load_avg_1m = src.load_avg_1m, c.load_avg_5m = src.load_avg_5m,
-         c.load_avg_15m = src.load_avg_15m, c.disk_root_pct = src.disk_root_pct,
-         c.disk_u01_pct = src.disk_u01_pct, c.uptime = src.uptime,
-         c.status = src.status, c.collected_at = SYSTIMESTAMP
-       WHEN NOT MATCHED THEN INSERT (server_id, status, cpu_pct, mem_used_pct,
-         mem_used_gb, mem_total_gb, load_avg_1m, load_avg_5m, load_avg_15m,
-         disk_root_pct, disk_u01_pct, uptime, collected_at)
-         VALUES (src.server_id, src.status, src.cpu_pct, src.mem_used_pct,
-           src.mem_used_gb, src.mem_total_gb, src.load_avg_1m, src.load_avg_5m,
-           src.load_avg_15m, src.disk_root_pct, src.disk_u01_pct, src.uptime, SYSTIMESTAMP)`,
+      CUR_SQL.INGEST_TELEMETRY_MERGE_SERVER_STATUS,
       { sid: sid, st: status, cpu: cpu_pct, mem: mem_used_pct, megb: mem_used_gb, mtgb: mem_total_gb,
         l1: load_1, l5: load_5, l15: load_15, dr: disk_root_pct, du: du01, up: uptime }
     );
 
     // 5b. INSERT one raw point (Layer 1 — append-only)
     await conn.execute(
-      `INSERT INTO dbops_admin.met_server_raw (server_id, metric_time, cpu_pct, mem_used_pct,
-         disk_root_pct, disk_u01_pct, load_1, load_5, load_15)
-       VALUES (:sid, SYSTIMESTAMP, :cpu, :mem, :dr, :du, :l1, :l5, :l15)`,
+      MET_SQL.INGEST_TELEMETRY_INSERT_SERVER_RAW,
       { sid: sid, cpu: cpu_pct, mem: mem_used_pct, dr: disk_root_pct, du: du01,
         l1: load_1, l5: load_5, l15: load_15 }
     );
@@ -111,12 +95,7 @@ export async function ingestTelemetry(p) {
       try {
         for (const f of fsList) {
           await conn.execute(
-            `MERGE INTO dbops_admin.cur_filesystem_status c
-             USING (SELECT :sid AS server_id, :mp AS mount_point FROM dual) s
-             ON (c.server_id = s.server_id AND c.mount_point = s.mount_point)
-             WHEN MATCHED THEN UPDATE SET c.device = :dev, c.fstype = :ft, c.size_gb = :sz, c.used_gb = :ug, c.used_pct = :up, c.collected_at = SYSTIMESTAMP
-             WHEN NOT MATCHED THEN INSERT (server_id, mount_point, device, fstype, size_gb, used_gb, used_pct, collected_at)
-               VALUES (s.server_id, s.mount_point, :dev2, :ft2, :sz2, :ug2, :up2, SYSTIMESTAMP)`,
+            CUR_SQL.INGEST_TELEMETRY_MERGE_FILESYSTEM_STATUS,
             { sid, mp: f.mount, dev: f.device, ft: f.fstype, sz: f.size_gb, ug: f.used_gb, up: f.pct,
               dev2: f.device, ft2: f.fstype, sz2: f.size_gb, ug2: f.used_gb, up2: f.pct });
         }
@@ -129,19 +108,18 @@ export async function ingestTelemetry(p) {
 
     // 5c. bump heartbeat + reported version
     await conn.execute(
-      `UPDATE dbops_admin.agt_credentials
-       SET last_heartbeat_at = SYSTIMESTAMP, reported_version = :rv WHERE id = :id`,
+      AGT_SQL.INGEST_TELEMETRY_UPDATE_CREDENTIALS,
       { rv: agent_version != null ? String(agent_version) : null, id: credRow[0] }
     );
 
     // 5d. OFFLINE -> VERIFIED (agent recovered)
-    const sv = await conn.execute(`SELECT verification_status FROM dbops_admin.reg_servers WHERE id = :sid`, { sid: sid });
+    const sv = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS, { sid: sid });
     if (sv.rows.length && sv.rows[0][0] === 'OFFLINE') {
       await conn.execute(
-        `UPDATE dbops_admin.reg_servers SET verification_status = 'VERIFIED', verified_at = SYSTIMESTAMP WHERE id = :sid`,
+        REG_SQL.INGEST_TELEMETRY_UPDATE_SERVERS,
         { sid: sid }
       );
-      const nm = await conn.execute(`SELECT hostname, environment FROM dbops_admin.reg_servers WHERE id = :sid`, { sid: sid });
+      const nm = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS_2, { sid: sid });
       if (nm.rows.length) await emitNotification(conn, { severity: 'ok', category: 'server', title: 'Server back online: ' + nm.rows[0][0],
         message: 'The agent is sending heartbeats again.', env: nm.rows[0][1], serverId: sid, dedupeKey: 'srv-up-' + sid, dedupeSecs: 120 });
     }
@@ -174,8 +152,7 @@ export async function ingestDbTelemetry(p) {
   try {
     // 1. authenticate (identical pattern to Phase 1 OS telemetry)
     const c = await conn.execute(
-      `SELECT id, server_id, credential_hash FROM dbops_admin.agt_credentials
-       WHERE server_id = :sid AND status = 'ACTIVE'`,
+      AGT_SQL.AUTHENTICATE_AGENT_SELECT_CREDENTIALS,
       { sid: sid }
     );
     const credRow = c.rows[0];
@@ -188,7 +165,7 @@ export async function ingestDbTelemetry(p) {
     // 3. DB-level identity binding: every database_id must belong to THIS server.
     //    Fetch the set of valid database_ids for this server once, verify all.
     const valid = await conn.execute(
-      `SELECT id FROM dbops_admin.reg_databases WHERE server_id = :sid`, { sid: sid }
+      REG_SQL.INGEST_DB_TELEMETRY_SELECT_DATABASES, { sid: sid }
     );
     const validIds = new Set(valid.rows.map((r) => Number(r[0])));
     for (const db of databases) {
@@ -214,7 +191,7 @@ export async function ingestOneDb(conn, db) {
   // previous state (for the transition log + down_since)
   let prev = null;
   try {
-    const r = await conn.execute(`SELECT status, instance_status FROM dbops_admin.cur_db_status WHERE db_id = :d`, { d: did });
+    const r = await conn.execute(CUR_SQL.INGEST_ONE_DB_SELECT_DB_STATUS, { d: did });
     prev = r.rows[0] || null;
   } catch (_) { /* first ever push */ }
   const downNow = DOWNISH.has(String(istat || '').toUpperCase());
@@ -228,37 +205,18 @@ export async function ingestOneDb(conn, db) {
   };
   try {
     await conn.execute(
-      `MERGE INTO dbops_admin.cur_db_status c
-       USING (SELECT :dbid AS db_id FROM dual) src ON (c.db_id = src.db_id)
-       WHEN MATCHED THEN UPDATE SET
-         c.status = :st, c.instance_status = :istat, c.open_mode = :om, c.listener_status = :ls, c.uptime = :up,
-         c.log_mode = NVL(:lm, c.log_mode), c.db_unique_name = NVL(:nm, c.db_unique_name), c.db_role = NVL(:role, c.db_role),
-         c.db_version = NVL(:ver, c.db_version), c.is_cdb = NVL(:cdb, c.is_cdb), c.host_name = NVL(:host, c.host_name),
-         c.startup_time = :su, c.db_size_gb = NVL(:sz, c.db_size_gb), c.pdb_count = NVL(:pc, c.pdb_count),
-         c.status_detail = :det,
-         c.down_since = CASE WHEN :down = 1 THEN NVL(c.down_since, SYSTIMESTAMP) ELSE NULL END,
-         c.collected_at = SYSTIMESTAMP
-       WHEN NOT MATCHED THEN INSERT (db_id, status, instance_status, open_mode, listener_status, uptime, log_mode,
-         db_unique_name, db_role, db_version, is_cdb, host_name, startup_time, db_size_gb, pdb_count, status_detail, down_since, collected_at)
-         VALUES (:dbid, :st, :istat, :om, :ls, :up, :lm, :nm, :role, :ver, :cdb, :host, :su, :sz, :pc, :det,
-                 CASE WHEN :down = 1 THEN SYSTIMESTAMP END, SYSTIMESTAMP)`, binds);
+      CUR_SQL.INGEST_ONE_DB_MERGE_DB_STATUS, binds);
   } catch (e) {
     if (!/ORA-00904|ORA-00957/.test(String(e.message))) throw e;
     // migration 020 not applied yet: legacy column set
     await conn.execute(
-      `MERGE INTO dbops_admin.cur_db_status c
-       USING (SELECT :dbid AS db_id, :st AS status, :istat AS instance_status, :om AS open_mode, :ls AS listener_status, :up AS uptime FROM dual) src
-       ON (c.db_id = src.db_id)
-       WHEN MATCHED THEN UPDATE SET c.instance_status = src.instance_status, c.open_mode = src.open_mode,
-         c.listener_status = src.listener_status, c.uptime = src.uptime, c.status = src.status, c.collected_at = SYSTIMESTAMP
-       WHEN NOT MATCHED THEN INSERT (db_id, status, instance_status, open_mode, listener_status, uptime, collected_at)
-         VALUES (src.db_id, src.status, src.instance_status, src.open_mode, src.listener_status, src.uptime, SYSTIMESTAMP)`,
+      CUR_SQL.INGEST_ONE_DB_MERGE_DB_STATUS_2,
       { dbid: did, st: dbStatus, istat, om: binds.om, ls: binds.ls, up: binds.up });
   }
 
   // 26c: is Data Guard configured here? A separate, tolerant statement: before migration 037 (column missing) it is skipped, and the main MERGE above is untouched.
   if (db.dg_configured === true || db.dg_configured === false) {
-    try { await conn.execute(`UPDATE dbops_admin.cur_db_status SET dg_configured = :dg WHERE db_id = :d`, { dg: db.dg_configured ? 1 : 0, d: did }); }
+    try { await conn.execute(CUR_SQL.INGEST_ONE_DB_UPDATE_DB_STATUS, { dg: db.dg_configured ? 1 : 0, d: did }); }
     catch (e) { if (!/ORA-00904/.test(String(e.message))) throw e; }
   }
 
@@ -268,13 +226,12 @@ export async function ingestOneDb(conn, db) {
   if (toS !== fromS) {
     try {
       await conn.execute(
-        `INSERT INTO dbops_admin.met_status_transitions (entity_type, entity_id, entity_name, from_status, to_status, detail)
-         VALUES ('DATABASE', :id, (SELECT db_name FROM dbops_admin.reg_databases WHERE id = :id), :f, :t, :d)`,
+        MET_SQL.INGEST_ONE_DB_INSERT_STATUS_TRANSITIONS,
         { id: did, f: fromS, t: toS, d: detail });
     } catch (_) { /* migration 020 not applied yet */ }
     if (fromS !== null) {                       // the first-ever reading is not an "event"
       try {
-        const q = await conn.execute(`SELECT db_name, environment, NVL(db_type, 'LOCAL') FROM dbops_admin.reg_databases WHERE id = :id`, { id: did });
+        const q = await conn.execute(REG_SQL.INGEST_ONE_DB_SELECT_DATABASES, { id: did });
         if (q.rows.length) {
           const bad = DOWNISH.has(String(toS).toUpperCase()) || toS === 'CRIT';
           const wasBad = DOWNISH.has(String(fromS).toUpperCase()) || fromS === 'CRIT';
@@ -291,7 +248,7 @@ export async function ingestOneDb(conn, db) {
 
   // raw layer 1
   await conn.execute(
-    `INSERT INTO dbops_admin.met_db_raw (database_id, metric_time, status, open_mode) VALUES (:dbid, SYSTIMESTAMP, :st, :om)`,
+    MET_SQL.INGEST_ONE_DB_INSERT_DB_RAW,
     { dbid: did, st: dbStatus, om: db.open_mode || null });
 
   // Phase C1 (agent 1.21.0, migration 045): state of the DBOps accounts in this database, reported at most hourly.
@@ -310,19 +267,13 @@ export async function ingestOneDb(conn, db) {
         if (!/^[A-Z][A-Z0-9_$#]{0,127}$/.test(nm.replace(/\$/g, '$'))) continue;
         seen.push(nm);
         await conn.execute(
-          `MERGE INTO dbops_admin.cur_pdb_status c USING (SELECT :d AS db_id, :n AS pdb_name FROM dual) s
-           ON (c.db_id = s.db_id AND c.pdb_name = s.pdb_name)
-           WHEN MATCHED THEN UPDATE SET c.con_id = :cid, c.open_mode = :om, c.restricted = :rs, c.open_since = :os,
-             c.size_gb = :sz, c.recovery_status = :rec, c.collected_at = SYSTIMESTAMP
-           WHEN NOT MATCHED THEN INSERT (db_id, pdb_name, con_id, open_mode, restricted, open_since, size_gb, recovery_status, collected_at)
-             VALUES (:d, :n, :cid, :om, :rs, :os, :sz, :rec, SYSTIMESTAMP)`,
+          CUR_SQL.INGEST_ONE_DB_MERGE_PDB_STATUS,
           { d: did, n: nm, cid: Number.isFinite(Number(p.con_id)) ? Number(p.con_id) : null, om: clip(p.open_mode, 32),
             rs: clip(p.restricted, 8), os: clip(p.open_since, 24), sz: typeof p.size_gb === 'number' ? p.size_gb : null,
             rec: clip(p.recovery_status, 16) });
         if (!p.is_seed) {
           await conn.execute(
-            `INSERT INTO dbops_admin.reg_pdbs (database_id, pdb_name)
-             SELECT :d, :n FROM dual WHERE NOT EXISTS (SELECT 1 FROM dbops_admin.reg_pdbs WHERE database_id = :d AND UPPER(pdb_name) = :n)`,
+            REG_SQL.INGEST_ONE_DB_INSERT_PDBS,
             { d: did, n: nm });
         }
       }
@@ -337,9 +288,9 @@ export async function ingestOneDb(conn, db) {
           const b = { d: did }; seen.forEach((x, i) => { b['p' + i] = x; });
           await conn.execute(`DELETE FROM dbops_admin.cur_pdb_status WHERE db_id = :d AND pdb_name NOT IN (${ph})`, b);
         } else {
-          await conn.execute(`DELETE FROM dbops_admin.cur_pdb_status WHERE db_id = :d`, { d: did });
+          await conn.execute(CUR_SQL.INGEST_ONE_DB_DELETE_PDB_STATUS, { d: did });
           // also drop any rogue registry PDB rows for this db (a non-CDB must have zero)
-          try { await conn.execute(`DELETE FROM dbops_admin.reg_pdbs WHERE database_id = :d`, { d: did }); }
+          try { await conn.execute(REG_SQL.INGEST_ONE_DB_DELETE_PDBS, { d: did }); }
           catch (e2) { if (!/ORA-00942|ORA-41900/.test(String(e2.message))) throw e2; }
         }
       }
@@ -347,7 +298,7 @@ export async function ingestOneDb(conn, db) {
   } else if (DOWNISH.has(String(istat || '').toUpperCase()) || String(istat || '').toUpperCase() === 'UNKNOWN') {
     // R10: a DOWN or UNKNOWN database must not keep showing a stale (possibly wrong) PDB list — clear it so the UI
     // shows "unknown (down)" instead of last-known PDBs. It repopulates on the next healthy reading.
-    try { await conn.execute(`DELETE FROM dbops_admin.cur_pdb_status WHERE db_id = :d`, { d: did }); } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; }
+    try { await conn.execute(CUR_SQL.INGEST_ONE_DB_DELETE_PDB_STATUS, { d: did }); } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; }
   }
 
   // per-tablespace
@@ -365,19 +316,11 @@ export async function ingestOneDb(conn, db) {
               : (ts.autoextend === 'NO' || ts.autoextend === false) ? false
               : (ts.autoextend === 'MIXED' ? 'MIXED' : null);
     await conn.execute(
-      `MERGE INTO dbops_admin.cur_tablespace_status c
-       USING (SELECT :dbid AS db_id, :tsn AS ts_name, :st AS status, :pct AS used_pct, :umb AS used_mb, :smb AS size_mb,
-                     :ae AS autoextensible, :fgb AS free_gb FROM dual) src
-       ON (c.db_id = src.db_id AND c.ts_name = src.ts_name)
-       WHEN MATCHED THEN UPDATE SET c.used_pct = src.used_pct, c.used_mb = src.used_mb, c.size_mb = src.size_mb,
-         c.autoextensible = src.autoextensible, c.free_gb = src.free_gb, c.status = src.status, c.collected_at = SYSTIMESTAMP
-       WHEN NOT MATCHED THEN INSERT (db_id, ts_name, ts_type, used_pct, used_mb, size_mb, autoextensible, free_gb, status, collected_at)
-         VALUES (src.db_id, src.ts_name, 'PERMANENT', src.used_pct, src.used_mb, src.size_mb, src.autoextensible, src.free_gb, src.status, SYSTIMESTAMP)`,
+      CUR_SQL.INGEST_ONE_DB_MERGE_TABLESPACE_STATUS,
       { dbid: did, tsn: tsName, st: tsStatus, pct: ts.used_pct, umb: usedMb, smb: sizeMb, ae: auto, fgb: freeGb });
     if (ts.used_pct != null) {          // never store a guess in the history the capacity predictions are built from
       await conn.execute(
-        `INSERT INTO dbops_admin.met_tablespace_raw (database_id, tablespace_name, metric_time, used_pct, free_gb, total_gb)
-         VALUES (:dbid, :tsn, SYSTIMESTAMP, :pct, :fgb, :tgb)`,
+        MET_SQL.INGEST_ONE_DB_INSERT_TABLESPACE_RAW,
         { dbid: did, tsn: tsName, pct: ts.used_pct, fgb: freeGb, tgb: ts.total_gb != null ? round1(ts.total_gb) : null });
     }
   }
@@ -395,24 +338,14 @@ export async function ingestOneDb(conn, db) {
                 sw: n(rd.switches_24h), ai: n(rd.avg_interval_min), de: n(ar.dest_errors) };
     try {
       await conn.execute(
-        `MERGE INTO dbops_admin.cur_arch_status c USING (SELECT :d AS db_id FROM dual) src ON (c.db_id = src.db_id)
-         WHEN MATCHED THEN UPDATE SET c.archiving = :ar, c.fra_location = NVL(:loc, c.fra_location), c.fra_limit_gb = NVL(:lim, c.fra_limit_gb),
-           c.fra_used_gb = NVL(:used, c.fra_used_gb), c.fra_reclaimable_gb = NVL(:rec, c.fra_reclaimable_gb), c.fra_pct = NVL(:pct, c.fra_pct),
-           c.arch_logs = NVL(:al, c.arch_logs), c.arch_gb = NVL(:ag, c.arch_gb), c.arch_not_backed_up = NVL(:anb, c.arch_not_backed_up),
-           c.redo_groups = NVL(:rg, c.redo_groups), c.redo_min_groups = NVL(:rmg, c.redo_min_groups), c.redo_single_member = NVL(:rsm, c.redo_single_member),
-           c.unarchived_inactive = NVL(:ui, c.unarchived_inactive), c.switches_24h = NVL(:sw, c.switches_24h), c.avg_interval_min = NVL(:ai, c.avg_interval_min),
-           c.dest_errors = NVL(:de, c.dest_errors), c.collected_at = SYSTIMESTAMP
-         WHEN NOT MATCHED THEN INSERT (db_id, archiving, fra_location, fra_limit_gb, fra_used_gb, fra_reclaimable_gb, fra_pct, arch_logs, arch_gb, arch_not_backed_up,
-           redo_groups, redo_min_groups, redo_single_member, unarchived_inactive, switches_24h, avg_interval_min, dest_errors, collected_at)
-         VALUES (:d, :ar, :loc, :lim, :used, :rec, :pct, :al, :ag, :anb, :rg, :rmg, :rsm, :ui, :sw, :ai, :de, SYSTIMESTAMP)`, v);
+        CUR_SQL.INGEST_ONE_DB_MERGE_ARCH_STATUS, v);
       if (v.pct != null || v.al != null) {
         await conn.execute(
-          `INSERT INTO dbops_admin.met_arch_raw (database_id, metric_time, fra_pct, fra_used_gb, arch_logs, arch_gb, switches_24h)
-           VALUES (:d, SYSTIMESTAMP, :pct, :used, :al, :ag, :sw)`, { d: did, pct: v.pct, used: v.used, al: v.al, ag: v.ag, sw: v.sw });
+          MET_SQL.INGEST_ONE_DB_INSERT_ARCH_RAW, { d: did, pct: v.pct, used: v.used, al: v.al, ag: v.ag, sw: v.sw });
       }
       if (Date.now() - (archTrimmed.get(did) || 0) > 3600e3) {       // keep the history bounded: 90 days, trimmed at most hourly per database
         archTrimmed.set(did, Date.now());
-        await conn.execute(`DELETE FROM dbops_admin.met_arch_raw WHERE database_id = :d AND metric_time < SYSTIMESTAMP - INTERVAL '90' DAY`, { d: did });
+        await conn.execute(MET_SQL.INGEST_ONE_DB_DELETE_ARCH_RAW, { d: did });
       }
     } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 029 not applied yet */ }
   }
@@ -456,7 +389,7 @@ export async function ingestOneDb(conn, db) {
         // 26ai quirk: an inline 'SYSTIMESTAMP - INTERVAL '365' DAY' in a DML WHERE overflows (ORA-01873) for large day counts.
         // Precompute the cutoff as a bound TIMESTAMP so the comparison is a plain timestamp-vs-timestamp test.
         const rmanCutoff = new Date(Date.now() - 365 * 86400e3);
-        await conn.execute(`DELETE FROM dbops_admin.met_rman_jobs WHERE database_id = :d AND start_time < :cutoff`, { d: did, cutoff: rmanCutoff });
+        await conn.execute(MET_SQL.INGEST_ONE_DB_DELETE_RMAN_JOBS, { d: did, cutoff: rmanCutoff });
       }
     } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; /* migration 030 not applied yet */ }
   }
@@ -475,9 +408,7 @@ export async function currentServer(serverId) {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT server_id, status, cpu_pct, mem_used_pct, mem_used_gb, mem_total_gb, uptime,
-              disk_root_pct, disk_u01_pct, collected_at
-       FROM dbops_admin.cur_server_status WHERE server_id = :sid`,
+      CUR_SQL.CURRENT_SERVER_SELECT_SERVER_STATUS,
       { sid: Number(serverId) }
     );
     if (r.rows.length === 0) return null;
@@ -485,8 +416,7 @@ export async function currentServer(serverId) {
     let filesystems = [];
     try {
       const f = await conn.execute(
-        `SELECT mount_point, device, fstype, size_gb, used_gb, used_pct FROM dbops_admin.cur_filesystem_status
-         WHERE server_id = :sid ORDER BY mount_point`, { sid: Number(serverId) });
+        CUR_SQL.CURRENT_SERVER_SELECT_FILESYSTEM_STATUS, { sid: Number(serverId) });
       filesystems = f.rows.map((x) => ({ mount: x[0], device: x[1], fstype: x[2], size_gb: x[3], used_gb: x[4], pct: x[5] }));
     } catch (_) { /* migration 025 not applied yet — UI falls back to / and /u01 */ }
     return {
@@ -501,7 +431,7 @@ export async function saveDbAccounts(conn, did, list) {
   const seen = [];
   // Phase C2: the policy turns "password set at" into the next rotation date (rotate at 150 of 180 days by default)
   let expd = 180, rot = 150;
-  try { const p = (await conn.execute(`SELECT expiry_days, rotate_after_days FROM dbops_admin.cfg_credential_policy WHERE id = 1`)).rows; if (p.length) { expd = Number(p[0][0]); rot = Number(p[0][1]); } } catch (_) {}
+  try { const p = (await conn.execute(CFG_SQL.SAVE_DB_ACCOUNTS_SELECT_CREDENTIAL_POLICY)).rows; if (p.length) { expd = Number(p[0][0]); rot = Number(p[0][1]); } } catch (_) {}
   const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
   for (const a of list.slice(0, 20)) {
     const u = String((a && a.username) || '').toUpperCase();
@@ -509,19 +439,7 @@ export async function saveDbAccounts(conn, did, list) {
     const ts = (v) => (ACCT_TS_RE.test(String(v || '')) ? String(v) : null);
     seen.push(u);
     await conn.execute(
-      `MERGE INTO dbops_admin.reg_db_credential_meta m
-       USING (SELECT :d AS database_id, :u AS username FROM dual) s ON (m.database_id = s.database_id AND m.username = s.username)
-       WHEN MATCHED THEN UPDATE SET m.kind = :k, m.is_legacy = :lg, m.in_use = :iu, m.account_status = :st, m.profile = :pf,
-         m.created_at = TO_DATE(:cr, 'YYYY-MM-DD HH24:MI:SS'), m.expiry_date = TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS'),
-         m.lock_date = TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), m.reported_at = SYSTIMESTAMP,
-         m.last_rotated_at = NVL(TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), m.last_rotated_at),
-         m.next_due = CASE WHEN :lg = 1 THEN NULL
-                           ELSE NVL(NVL(TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), m.last_rotated_at), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS') - :expd) + :rot END
-       WHEN NOT MATCHED THEN INSERT (database_id, username, kind, is_legacy, in_use, account_status, profile, created_at, expiry_date, lock_date, reported_at,
-                                     last_rotated_at, next_due)
-         VALUES (:d, :u, :k, :lg, :iu, :st, :pf, TO_DATE(:cr, 'YYYY-MM-DD HH24:MI:SS'), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS'),
-                 TO_DATE(:lk, 'YYYY-MM-DD HH24:MI:SS'), SYSTIMESTAMP, TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
-                 CASE WHEN :lg = 1 THEN NULL ELSE NVL(TO_DATE(:ps, 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), TO_DATE(:ex, 'YYYY-MM-DD HH24:MI:SS') - :expd) + :rot END)`,
+      REG_SQL.SAVE_DB_ACCOUNTS_MERGE_DB_CREDENTIAL_META,
       { d: did, u, k: a.kind === 'mon' || a.kind === 'ops' ? a.kind : null, lg: a.legacy ? 1 : 0, iu: a.in_use ? 1 : 0,
         st: String(a.account_status || '').slice(0, 32) || null, pf: String(a.profile || '').slice(0, 128) || null,
         cr: ts(a.created), ex: ts(a.expiry_date), lk: ts(a.lock_date),
@@ -532,6 +450,6 @@ export async function saveDbAccounts(conn, did, list) {
     const b = { d: did }; seen.forEach((u, i) => { b['n' + i] = u; });
     await conn.execute(`DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d AND username NOT IN (${seen.map((_, i) => ':n' + i).join(', ')})`, b);
   } else {
-    await conn.execute(`DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d`, { d: did });
+    await conn.execute(REG_SQL.SAVE_DB_ACCOUNTS_DELETE_DB_CREDENTIAL_META, { d: did });
   }
 }

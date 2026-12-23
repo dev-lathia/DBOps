@@ -2,19 +2,19 @@
 // In-app notifications: emit (with de-duplication), list, mark read, purge.
 import { getPool } from '../db/pool.js';
 import { NOTIF_SEV } from '../config/constants.js';
+import * as NTF_SQL from '../db/sql/ntf.js';   // D3c: SQL catalogue
 
 export async function emitNotification(conn, ev) {
   try {
     const sev = NOTIF_SEV.includes(ev.severity) ? ev.severity : 'info';
     if (ev.dedupeKey) {
       const d = await conn.execute(
-        `SELECT 1 FROM dbops_admin.notifications WHERE dedupe_key = :k AND created_at > SYSTIMESTAMP - :s/86400 FETCH FIRST 1 ROW ONLY`,
+        NTF_SQL.EMIT_NOTIFICATION_SELECT_NOTIFICATIONS,
         { k: String(ev.dedupeKey).slice(0, 200), s: ev.dedupeSecs || 300 });
       if (d.rows.length) return false;
     }
     await conn.execute(
-      `INSERT INTO dbops_admin.notifications (severity, category, title, message, environment, server_id, database_id, actor_user_id, dedupe_key)
-       VALUES (:sev, :cat, :t, :m, :env, :sid, :did, :auid, :dk)`,
+      NTF_SQL.EMIT_NOTIFICATION_INSERT_NOTIFICATIONS,
       { sev, cat: String(ev.category || 'system').slice(0, 32), t: String(ev.title || '').slice(0, 200),
         m: ev.message ? String(ev.message).slice(0, 1000) : null, env: ev.env || null,
         sid: ev.serverId != null ? Number(ev.serverId) : null, did: ev.databaseId != null ? Number(ev.databaseId) : null,
@@ -48,7 +48,7 @@ export async function listNotifications(user, opts = {}) {
   const conn = await (await getPool()).getConnection();
   try {
     let seen = 0;
-    try { const st = await conn.execute(`SELECT last_seen_id FROM dbops_admin.notification_state WHERE user_id = :u`, { u: uid }); seen = st.rows.length ? Number(st.rows[0][0]) : 0; }
+    try { const st = await conn.execute(NTF_SQL.LIST_NOTIFICATIONS_SELECT_STATE, { u: uid }); seen = st.rows.length ? Number(st.rows[0][0]) : 0; }
     catch (e) { if (/ORA-00942/.test(String(e.message))) return { items: [], unread: 0, lastSeen: 0, ready: false }; throw e; }
     const sevSql = opts.severity && NOTIF_SEV.includes(opts.severity) ? ' AND severity = :sv' : '';
     const b = { ...vis.binds, n: lim }; if (sevSql) b.sv = opts.severity;
@@ -69,11 +69,7 @@ export async function markNotificationsRead(user) {
   const conn = await (await getPool()).getConnection();
   try {
     await conn.execute(
-      `MERGE INTO dbops_admin.notification_state s
-       USING (SELECT :u AS user_id, NVL((SELECT MAX(id) FROM dbops_admin.notifications), 0) AS mx FROM dual) x
-       ON (s.user_id = x.user_id)
-       WHEN MATCHED THEN UPDATE SET s.last_seen_id = x.mx, s.updated_at = SYSTIMESTAMP
-       WHEN NOT MATCHED THEN INSERT (user_id, last_seen_id, updated_at) VALUES (x.user_id, x.mx, SYSTIMESTAMP)`, { u: uid });
+      NTF_SQL.MARK_NOTIFICATIONS_READ_MERGE_STATE, { u: uid });
     await conn.commit();
     return { ok: true };
   } finally { conn.release(); }
@@ -82,7 +78,7 @@ export async function markNotificationsRead(user) {
 export async function purgeNotifications() {
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(`DELETE FROM dbops_admin.notifications WHERE created_at < SYSTIMESTAMP - 30`);
+    const r = await conn.execute(NTF_SQL.PURGE_NOTIFICATIONS_DELETE_NOTIFICATIONS);
     await conn.commit(); return r.rowsAffected || 0;
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; return 0; }
   finally { conn.release(); }

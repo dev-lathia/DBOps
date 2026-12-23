@@ -8,6 +8,9 @@ import { invalidateAgentConfig } from './collectorsConfig.js';
 import { envScoped, runWriteAndWait } from './agentBus.js';
 import { runRead } from './reads.js';
 import { readLive } from './live.js';
+import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // Abandoned Add-Server cleanup: a "start Add Server" creates a PENDING reg_servers row + an
 // install token. If the flow is NEVER completed (token expired and was never used), the whole
@@ -19,22 +22,15 @@ export async function sweepAbandonedSetups() {
   try {
     // Abandoned = PENDING, never setup_done, and no live unused token (expired or already used).
     const ids = (await conn.execute(
-      `SELECT s.id FROM dbops_admin.reg_servers s
-        WHERE s.verification_status = 'PENDING'
-          AND NVL(s.setup_done, 0) = 0
-          AND NOT EXISTS (
-              SELECT 1 FROM dbops_admin.agt_enrollment_tokens t
-               WHERE t.server_id = s.id AND t.used_at IS NULL AND t.expires_at > SYSTIMESTAMP
-            )
-          AND s.created_at < SYSTIMESTAMP - :mins/1440`,
+      REG_SQL.SWEEP_ABANDONED_SETUPS_SELECT_SERVERS,
       { mins: INSTALL_TOKEN_TTL_MIN + ABANDON_AFTER_TTL_MIN }
     )).rows.map((x) => Number(x[0]));
     if (ids.length === 0) return 0;
     // child -> parent, in one transaction
     for (const id of ids) {
-      await conn.execute(`DELETE FROM dbops_admin.agt_enrollment_tokens WHERE server_id = :s`, { s: id });
-      await conn.execute(`DELETE FROM dbops_admin.agt_credentials WHERE server_id = :s`, { s: id });
-      await conn.execute(`DELETE FROM dbops_admin.reg_servers WHERE id = :s`, { s: id });
+      await conn.execute(AGT_SQL.SWEEP_ABANDONED_SETUPS_DELETE_ENROLLMENT_TOKENS, { s: id });
+      await conn.execute(AGT_SQL.SWEEP_ABANDONED_SETUPS_DELETE_CREDENTIALS, { s: id });
+      await conn.execute(REG_SQL.SWEEP_ABANDONED_SETUPS_DELETE_SERVERS, { s: id });
     }
     await conn.commit();
     if (ids.length) console.log('[sweep] removed ' + ids.length + ' abandoned Add-Server entr(y/ies): ' + ids.join(', '));
@@ -54,10 +50,10 @@ export async function syncPdbs(databaseId, user) {
   const added = [];
   try {
     const have = new Set((await conn.execute(
-      `SELECT upper(pdb_name) FROM dbops_admin.reg_pdbs WHERE database_id = :d`, { d: Number(databaseId) })).rows.map((x) => x[0]));
+      REG_SQL.SYNC_PDBS_SELECT_PDBS, { d: Number(databaseId) })).rows.map((x) => x[0]));
     for (const n of found) {
       if (!/^[A-Za-z][A-Za-z0-9_$#]{0,127}$/.test(n) || have.has(n.toUpperCase())) continue;
-      await conn.execute(`INSERT INTO dbops_admin.reg_pdbs (database_id, pdb_name) VALUES (:d, :n)`, { d: Number(databaseId), n });
+      await conn.execute(REG_SQL.SYNC_PDBS_INSERT_PDBS, { d: Number(databaseId), n });
       added.push(n);
     }
     await conn.commit();
@@ -102,8 +98,8 @@ export async function removeDatabase(databaseId, user) {
   let row;
   try {
     let r;
-    try { r = await conn.execute(`SELECT server_id, environment, db_name, sid, cred_managed FROM dbops_admin.reg_databases WHERE id = :1`, [id]); }
-    catch (_) { r = await conn.execute(`SELECT server_id, environment, db_name, NULL, 0 FROM dbops_admin.reg_databases WHERE id = :1`, [id]); }
+    try { r = await conn.execute(REG_SQL.REMOVE_DATABASE_SELECT_DATABASES, [id]); }
+    catch (_) { r = await conn.execute(REG_SQL.REMOVE_DATABASE_SELECT_DATABASES_2, [id]); }
     if (!r.rows.length) throw httpErr('unknown database', 404);
     row = r.rows[0];
   } finally { conn.release(); }
@@ -124,8 +120,8 @@ export async function removeDatabase(databaseId, user) {
   }
   const c3 = await (await getPool()).getConnection();
   try {
-    await c3.execute(`BEGIN dbops_admin.reg_remove_database(:id); END;`, { id });
-    try { await c3.execute(`DELETE FROM dbops_admin.reg_db_logtables WHERE database_id = :id`, { id }); await c3.commit(); } catch (_e) { /* table not created yet (migration 031) */ }
+    await c3.execute(REG_SQL.REMOVE_DATABASE_BEGIN_REMOVE_DATABASE, { id });
+    try { await c3.execute(REG_SQL.REMOVE_DATABASE_DELETE_DB_LOGTABLES, { id }); await c3.commit(); } catch (_e) { /* table not created yet (migration 031) */ }
     steps.push({ name: 'registry', status: 'ok', detail: 'removed ' + name + ' and its telemetry/current-state rows from the registry' });
   } catch (e) {
     steps.push({ name: 'registry', status: 'error', detail: String(e.message).split('\n')[0].slice(0, 200) });
@@ -151,17 +147,16 @@ export async function removeServer(serverId, user) {
   const conn = await (await getPool()).getConnection();
   let host, env, method, dbNames, running;
   try {
-    const r = await conn.execute(`SELECT hostname, environment, connection_method FROM dbops_admin.reg_servers WHERE id = :1`, [id]);
+    const r = await conn.execute(REG_SQL.REMOVE_SERVER_SELECT_SERVERS, [id]);
     if (!r.rows.length) throw httpErr('unknown server', 404);
     [host, env, method] = [r.rows[0][0], r.rows[0][1], r.rows[0][2]];
     if (!envScoped(user, env)) throw httpErr('not scoped to this environment', 403);
     if (String(method || '') === 'hub_direct')
       throw httpErr('This is the virtual "Oracle ATP (cloud)" server — it has no host. Remove its ATP databases instead; the entry itself stays.', 400);
-    const d = await conn.execute(`SELECT db_name FROM dbops_admin.reg_databases WHERE server_id = :1 ORDER BY db_name`, [id]);
+    const d = await conn.execute(REG_SQL.REMOVE_SERVER_SELECT_DATABASES, [id]);
     dbNames = d.rows.map((x) => String(x[0]));
     const j = await conn.execute(
-      `SELECT COUNT(*) FROM dbops_admin.act_run_log WHERE target_type = 'SERVER' AND target_id = :1 AND status IN ('PENDING','RUNNING')
-          AND started_at > SYSTIMESTAMP - INTERVAL '10' MINUTE`, [id]);
+      ACT_SQL.REMOVE_SERVER_SELECT_RUN_LOG, [id]);
     running = Number(j.rows[0][0]) || 0;
   } finally { conn.release(); }
   if (dbNames.length) {
@@ -173,7 +168,7 @@ export async function removeServer(serverId, user) {
   const steps = [{ name: 'databases', status: 'ok', detail: 'no databases are registered on this server' }];
   const c2 = await (await getPool()).getConnection();
   try {
-    await c2.execute(`BEGIN dbops_admin.reg_remove_server(:id); END;`, { id });
+    await c2.execute(REG_SQL.REMOVE_SERVER_BEGIN_REMOVE_SERVER, { id });
     steps.push({ name: 'registry', status: 'ok', detail: `removed ${host}, its agent credential and install tokens, and its current-state / history rows` });
   } catch (e) {
     const m = String(e.message || '');
@@ -189,7 +184,7 @@ export async function dbIdsForServer(serverId) {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT id FROM dbops_admin.reg_databases WHERE server_id = :s ORDER BY id`, { s: Number(serverId) });
+      REG_SQL.DB_IDS_FOR_SERVER_SELECT_DATABASES, { s: Number(serverId) });
     return r.rows.map((x) => Number(x[0]));
   } finally { conn.release(); }
 }

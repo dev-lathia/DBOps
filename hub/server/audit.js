@@ -12,6 +12,9 @@
 // scrubbed of user/password@ patterns and length-bounded.
 // ===========================================================================
 import { currentCtx } from './reqctx.js';
+import * as ACT_SQL from './db/sql/act.js';   // D3c: SQL catalogue
+import * as AUDIT_SQL from './db/sql/audit.js';   // D3c: SQL catalogue
+import * as MISC_SQL from './db/sql/misc.js';   // D3c: SQL catalogue
 
 let getPool = null;
 export function init(poolFn) { getPool = poolFn; }
@@ -143,8 +146,7 @@ export async function record(ev) {
   try {
     conn = await (await getPool()).getConnection();
     await conn.execute(
-      `INSERT INTO dbops_admin.audit_events (category, action, outcome, actor_user_id, actor_name, target_type, target_id, target_label, detail, client_ip, user_agent)
-       VALUES (:cat, :act, :out, :auid, :un, :tt, :tid, :tl, :d, :ip, :ua)`,
+      AUDIT_SQL.RECORD_INSERT_EVENTS,
       { cat: ev.category, act: String(ev.action).slice(0, 64), out: ev.outcome, auid: ev.actorUserId, un: ev.actorName, tt: ev.targetType, tid: ev.targetId,
         tl: ev.targetLabel, d: ev.detail, ip: ev.ip ? String(ev.ip).slice(0, 64) : null, ua: ev.ua ? String(ev.ua).slice(0, 200) : null });
     await conn.commit();
@@ -189,7 +191,7 @@ async function runLogHasIp(conn) {
   if (runLogHasIp.t && Date.now() - runLogHasIp.t < 300000) return false;     // re-check every 5 min so the migration can land later
   runLogHasIp.t = Date.now();
   try {
-    const r = await conn.execute(`SELECT COUNT(*) FROM all_tab_columns WHERE owner = 'DBOPS_ADMIN' AND table_name = 'ACT_RUN_LOG' AND column_name = 'CLIENT_IP'`);
+    const r = await conn.execute(MISC_SQL.RUN_LOG_HAS_IP_SELECT);
     runLogHasIp.v = Number(r.rows[0][0]) > 0;
   } catch (_) { runLogHasIp.v = false; }
   return runLogHasIp.v === true;
@@ -292,7 +294,7 @@ export async function getEntry(key) {
   try {
     const text = async (v) => { if (v == null) return null; let s; if (typeof v === 'string') s = v; else if (Buffer.isBuffer(v)) s = v.toString('utf8'); else if (typeof v.getData === 'function') s = await v.getData(); else s = String(v); return s.length > 60000 ? s.slice(0, 60000) + '…[truncated]' : s; };
     if (m[1] === 'evt') {
-      const r = await conn.execute(`SELECT id, event_at, category, action, outcome, actor_user_id, actor_name, target_type, target_id, target_label, detail, client_ip, user_agent FROM dbops_admin.audit_events WHERE id = :id`, { id: Number(m[2]) });
+      const r = await conn.execute(AUDIT_SQL.GET_ENTRY_SELECT_EVENTS, { id: Number(m[2]) });
       if (!r.rows.length) throw Object.assign(new Error('not found'), { status: 404 });
       const x = r.rows[0];
       return { key, kind: 'event', id: Number(x[0]), at: iso(x[1]), category: x[2], action: x[3], outcome: x[4], actorId: x[5], actor: x[6], targetType: x[7], targetId: x[8], target: x[9], detail: x[10], ip: x[11], userAgent: x[12] };
@@ -320,11 +322,10 @@ export async function summary() {
   const s = { writes: 0, reads: 0, failed: 0, denied: 0, loginOk: 0, loginFailed: 0, adminChanges: 0, actors: 0, eventsReady: true };
   try {
     const j = await conn.execute(
-      `SELECT a.lane, j.status, COUNT(*) FROM dbops_admin.act_run_log j JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-       WHERE j.started_at >= SYSTIMESTAMP - 1 GROUP BY a.lane, j.status`);
+      ACT_SQL.SUMMARY_SELECT_RUN_LOG);
     for (const [lane, st, n] of j.rows) { if (lane === 'WRITE') s.writes += Number(n); else s.reads += Number(n); if (st === 'FAILED' || st === 'TIMED_OUT') s.failed += Number(n); if (st === 'REJECTED') s.denied += Number(n); }
     try {
-      const e = await conn.execute(`SELECT category, action, outcome, COUNT(*) FROM dbops_admin.audit_events WHERE event_at >= SYSTIMESTAMP - 1 GROUP BY category, action, outcome`);
+      const e = await conn.execute(AUDIT_SQL.SUMMARY_SELECT_EVENTS);
       for (const [cat, act, out, n] of e.rows) {
         const c = Number(n);
         if (out === 'FAILED') s.failed += c; if (out === 'DENIED') s.denied += c;
@@ -333,8 +334,7 @@ export async function summary() {
         if (['USER', 'REGISTRY', 'AGENT', 'SETTINGS'].includes(cat) && out === 'OK') s.adminChanges += c;
       }
       const a = await conn.execute(
-        `SELECT COUNT(DISTINCT n) FROM (SELECT actor_name n FROM dbops_admin.audit_events WHERE event_at >= SYSTIMESTAMP - 1 AND actor_name IS NOT NULL
-           UNION SELECT u.name FROM dbops_admin.act_run_log j JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id WHERE j.started_at >= SYSTIMESTAMP - 1)`);
+        AUDIT_SQL.SUMMARY_SELECT_EVENTS_2);
       s.actors = Number(a.rows[0][0]);
     } catch (e) { if (/ORA-00942/.test(String(e.message))) s.eventsReady = false; else throw e; }
     return s;

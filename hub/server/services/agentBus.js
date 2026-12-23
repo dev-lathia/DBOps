@@ -8,6 +8,9 @@ import { httpErr, safeHexEqual, sha256hex, sleep } from '../lib/util.js';
 import { DB_AWARE_ACTIONS, DSN_RE, JOB_TIMEOUT_S, OFFLINE_AFTER_S, PENDING_TTL_S, POLL_CEILING_MS, POLL_POLL_MS, REDO_ACTIONS, SID_RE } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { agentConfig, loadSchedule } from './collectorsConfig.js';
+import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
+import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // Shared credential-auth helper (Phase 1/2 pattern). Returns { conn, serverId } or
 // throws with .status (401/400). Caller owns the connection (release in finally).
@@ -22,14 +25,13 @@ export async function authenticateAgent(credential, rawSid) {
   const conn = await (await getPool()).getConnection();
   try {
     const c = await conn.execute(
-      `SELECT id, server_id, credential_hash FROM dbops_admin.agt_credentials
-       WHERE server_id = :sid AND status = 'ACTIVE'`, { sid: sid });
+      AGT_SQL.AUTHENTICATE_AGENT_SELECT_CREDENTIALS, { sid: sid });
     const credRow = c.rows[0];
     if (!credRow || !safeHexEqual(credRow[2], credHash))
       throw Object.assign(new Error('unauthorized'), { status: 401 });
     if (Number(credRow[1]) !== sid)                     // hard identity binding
       throw Object.assign(new Error('unauthorized'), { status: 401 });
-    const s = await conn.execute(`SELECT id FROM dbops_admin.reg_servers WHERE id = :sid`, { sid: sid });
+    const s = await conn.execute(REG_SQL.AUTHENTICATE_AGENT_SELECT_SERVERS, { sid: sid });
     if (s.rows.length === 0) throw Object.assign(new Error('unknown server'), { status: 400 });
     return conn;   // caller owns + releases
   } catch (e) {
@@ -55,8 +57,7 @@ export async function activeCatalog() {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT name, version, TO_CHAR(script_ref_body), TO_CHAR(parameters), lane
-       FROM dbops_admin.act_catalog WHERE is_active = 1 ORDER BY name, version`);
+      ACT_SQL.ACTIVE_CATALOG_SELECT_CATALOG);
     const rows = (r.rows || []).map((row) => ({
       name: row[0], version: Number(row[1]),
       script_ref: row[2] || null,
@@ -74,7 +75,7 @@ export async function catalogStats() {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT COUNT(*), MAX(version) FROM dbops_admin.act_catalog WHERE is_active = 1`);
+      ACT_SQL.CATALOG_STATS_SELECT_CATALOG);
     const cnt = r.rows[0][0];
     const mx = r.rows[0][1];
     return { count: cnt == null ? 0 : Number(cnt), max_version: mx == null ? 0 : Number(mx) };
@@ -91,12 +92,7 @@ export async function catalogStats() {
 export async function claimNextJob(conn, serverId) {
   // 1. is a WRITE lane job already in flight for this server?
   const inFlight = await conn.execute(
-    `SELECT COUNT(*) FROM dbops_admin.act_run_log j
-     JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-     LEFT JOIN dbops_admin.reg_databases d ON d.id = j.target_id AND j.target_type = 'DATABASE'
-     WHERE a.lane = 'WRITE' AND j.status IN ('DISPATCHED','RUNNING')
-       AND ( (j.target_type = 'SERVER' AND j.target_id = :sid)
-          OR (j.target_type = 'DATABASE' AND d.server_id = :sid) )`,
+    ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG,
     { sid: serverId });
   const writeBlocked = (inFlight.rows[0][0] || 0) > 0;
 
@@ -105,28 +101,12 @@ export async function claimNextJob(conn, serverId) {
   if (writeBlocked) {
     // only offer READ-lane jobs right now
     const r = await conn.execute(
-      `SELECT id FROM (
-         SELECT j.id FROM dbops_admin.act_run_log j
-         JOIN dbops_admin.act_catalog a ON a.id = j.action_id AND a.is_active = 1
-         LEFT JOIN dbops_admin.reg_databases d ON d.id = j.target_id AND j.target_type = 'DATABASE'
-         WHERE j.status = 'PENDING' AND a.lane = 'READ'
-           AND ( (j.target_type = 'SERVER' AND j.target_id = :sid)
-              OR (j.target_type = 'DATABASE' AND d.server_id = :sid) )
-         ORDER BY j.started_at
-       ) WHERE ROWNUM = 1`,
+      ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG_2,
       { sid: serverId });
     cand = r.rows[0];
   } else {
     const r = await conn.execute(
-      `SELECT id FROM (
-         SELECT j.id FROM dbops_admin.act_run_log j
-         JOIN dbops_admin.act_catalog a ON a.id = j.action_id AND a.is_active = 1
-         LEFT JOIN dbops_admin.reg_databases d ON d.id = j.target_id AND j.target_type = 'DATABASE'
-         WHERE j.status = 'PENDING'
-           AND ( (j.target_type = 'SERVER' AND j.target_id = :sid)
-              OR (j.target_type = 'DATABASE' AND d.server_id = :sid) )
-         ORDER BY CASE a.lane WHEN 'READ' THEN 0 ELSE 1 END, j.started_at
-       ) WHERE ROWNUM = 1`,
+      ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG_3,
       { sid: serverId });
     cand = r.rows[0];
   }
@@ -135,17 +115,12 @@ export async function claimNextJob(conn, serverId) {
 
   // 3. claim it: flip PENDING -> DISPATCHED; row-count check for the race
   const u = await conn.execute(
-    `UPDATE dbops_admin.act_run_log
-     SET status = 'DISPATCHED', dispatched_at = SYSTIMESTAMP
-     WHERE id = :id AND status = 'PENDING'`, { id: jobId });
+    ACT_SQL.CLAIM_NEXT_JOB_UPDATE_RUN_LOG, { id: jobId });
   if (u.rowsAffected !== 1) return null;  // a concurrent poll claimed it; discard
 
   // 4. fetch the job details to return
   const d = await conn.execute(
-    `SELECT j.id, a.name, j.action_version, a.lane, TO_CHAR(j.parameters_used)
-     FROM dbops_admin.act_run_log j
-     JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-     WHERE j.id = :id`, { id: jobId });
+    ACT_SQL.CLAIM_NEXT_JOB_SELECT_RUN_LOG_4, { id: jobId });
   const row = d.rows[0];
   let params = null;
   try { params = row[4] ? JSON.parse(row[4]) : null; } catch (_) { params = row[4]; }
@@ -227,15 +202,7 @@ export async function pollJobs(credential, rawSid, catalogVersion) {
 export async function notifyJobFinished(conn, jobId, status) {
   try {
     const r = await conn.execute(
-      `SELECT a.name, a.lane, j.target_type, j.target_id, j.actor_user_id,
-              CASE j.target_type WHEN 'SERVER' THEN s.environment ELSE d.environment END,
-              CASE j.target_type WHEN 'SERVER' THEN s.hostname ELSE d.db_name END,
-              CASE j.target_type WHEN 'SERVER' THEN s.id ELSE d.server_id END,
-              TO_CHAR(SUBSTR(j.parameters_used, 1, 2000))
-       FROM dbops_admin.act_run_log j JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-       LEFT JOIN dbops_admin.reg_servers s ON j.target_type = 'SERVER' AND s.id = j.target_id
-       LEFT JOIN dbops_admin.reg_databases d ON j.target_type = 'DATABASE' AND d.id = j.target_id
-       WHERE j.id = :id`, { id: jobId });
+      ACT_SQL.NOTIFY_JOB_FINISHED_SELECT_RUN_LOG, { id: jobId });
     if (!r.rows.length || r.rows[0][1] !== 'WRITE') return;
     const [name, , tt, tid, actor, env, label, srv, pj] = r.rows[0];
     // a dry run changes nothing and its result is shown in the dialog that asked for it — no bell entry (batch 20)
@@ -261,12 +228,7 @@ export async function reportJobResult(p) {
     // identity binding: the job's OWNING server must be THIS server (resolve the
     // owner for DATABASE-target jobs via REG_DATABASES.server_id, same as the poll).
     const j = await conn.execute(
-      `SELECT j.status, j.target_type,
-              CASE j.target_type WHEN 'SERVER' THEN j.target_id
-                   ELSE d.server_id END AS owner_server_id
-       FROM dbops_admin.act_run_log j
-       LEFT JOIN dbops_admin.reg_databases d ON d.id = j.target_id AND j.target_type = 'DATABASE'
-       WHERE j.id = :id`,
+      ACT_SQL.REPORT_JOB_RESULT_SELECT_RUN_LOG,
       { id: jobId });
     if (j.rows.length === 0)
       throw Object.assign(new Error('unknown job'), { status: 404 });
@@ -281,9 +243,7 @@ export async function reportJobResult(p) {
     let out = String(p.output != null ? p.output : '');
     if (p.error != null && p.error !== '') out += (out ? '\n' : '') + '[error] ' + p.error;
     const u = await conn.execute(
-      `UPDATE dbops_admin.act_run_log
-       SET status = :st, output = :out, finished_at = SYSTIMESTAMP
-       WHERE id = :id AND status IN ('DISPATCHED','RUNNING')`,
+      ACT_SQL.REPORT_JOB_RESULT_UPDATE_RUN_LOG,
       { st: status, out: out || null, id: jobId });
     if (u.rowsAffected !== 1) {
       throw Object.assign(new Error('job already in terminal state'), { status: 400 });
@@ -305,14 +265,11 @@ export async function sweepTimedOut() {
     let ids = [];
     try {
       ids = (await conn.execute(
-        `SELECT j.id FROM dbops_admin.act_run_log j WHERE j.status IN ('DISPATCHED','RUNNING') AND j.dispatched_at < SYSTIMESTAMP - :secs/86400`,
+        ACT_SQL.SWEEP_TIMED_OUT_SELECT_RUN_LOG,
         { secs: JOB_TIMEOUT_S })).rows.map((x) => Number(x[0]));
     } catch (_) { ids = []; }
     const u = await conn.execute(
-      `UPDATE dbops_admin.act_run_log
-       SET status = 'TIMED_OUT', finished_at = SYSTIMESTAMP
-       WHERE status IN ('DISPATCHED','RUNNING')
-         AND dispatched_at < SYSTIMESTAMP - :secs/86400`,
+      ACT_SQL.SWEEP_TIMED_OUT_UPDATE_RUN_LOG,
       { secs: JOB_TIMEOUT_S });
     for (const id of ids) await notifyJobFinished(conn, id, 'TIMED_OUT');
     await conn.commit();
@@ -409,7 +366,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     let targetType, targetId, ownerServerId, targetEnv;
     if (databaseId != null) {
       const d = await conn.execute(
-        `SELECT id, server_id, environment FROM dbops_admin.reg_databases WHERE id = :id`,
+        REG_SQL.TRIGGER_ACTION_SELECT_DATABASES,
         { id: Number(databaseId) });
       if (d.rows.length === 0) throw Object.assign(new Error('unknown database'), { status: 404 });
       targetType = 'DATABASE'; targetId = Number(d.rows[0][0]);
@@ -420,7 +377,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
         throw Object.assign(new Error('not scoped to this environment'), { status: 403 });
     } else if (serverId != null) {
       const s = await conn.execute(
-        `SELECT id, environment FROM dbops_admin.reg_servers WHERE id = :id`, { id: Number(serverId) });
+        REG_SQL.TRIGGER_ACTION_SELECT_SERVERS, { id: Number(serverId) });
       if (s.rows.length === 0) throw Object.assign(new Error('unknown server'), { status: 404 });
       targetType = 'SERVER'; targetId = Number(s.rows[0][0]);
       ownerServerId = Number(s.rows[0][0]);
@@ -446,10 +403,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     }
     // resolve the action: active, latest version, by name
     const a = await conn.execute(
-      `SELECT id, version, lane, is_active, TO_CHAR(parameters) FROM dbops_admin.act_catalog
-       WHERE lower(name) = lower(:n) AND is_active = 1
-         AND version = (SELECT MAX(version) FROM dbops_admin.act_catalog
-                        WHERE lower(name) = lower(:n) AND is_active = 1)`,
+      ACT_SQL.TRIGGER_ACTION_SELECT_CATALOG,
       { n: actionName });
     if (a.rows.length === 0)
       throw Object.assign(new Error('unknown or inactive action: ' + actionName), { status: 404 });
@@ -458,7 +412,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     if (targetType === 'DATABASE' && DB_AWARE_ACTIONS.has(String(actionName).toLowerCase())) {
       // this database's own write account + connect string, from the registry (validated; not user input)
       try {
-        const dr = await conn.execute(`SELECT sid, connection_ref FROM dbops_admin.reg_databases WHERE id = :1`, [targetId]);
+        const dr = await conn.execute(REG_SQL.TRIGGER_ACTION_SELECT_DATABASES_2, [targetId]);
         const dsid = dr.rows[0] && dr.rows[0][0], ddsn = dr.rows[0] && dr.rows[0][1] && String(dr.rows[0][1]).trim();
         parameters = { ...parameters };
         if (dsid && SID_RE.test(dsid)) parameters.dbsid = dsid;
@@ -466,7 +420,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
       } catch (_) { /* registry columns not migrated yet: per-box credential behaviour */ }
     }
     if (REDO_ACTIONS.has(lcName)) {
-      const dr = await conn.execute(`SELECT sid, db_type FROM dbops_admin.reg_databases WHERE id = :1`, [targetId]);
+      const dr = await conn.execute(REG_SQL.TRIGGER_ACTION_SELECT_DATABASES_3, [targetId]);
       if (dr.rows[0] && String(dr.rows[0][1] || '') === 'ATP') throw Object.assign(new Error('not available for an ATP database (Oracle manages redo and archiving)'), { status: 400 });
       const dsid = dr.rows[0] && dr.rows[0][0] ? String(dr.rows[0][0]) : '';
       if (!SID_RE.test(dsid)) throw Object.assign(new Error('this database has no SID in the registry yet — set it first (Admin → Registry)'), { status: 409 });
@@ -476,13 +430,13 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
       // only an instance REGISTERED on this very server can be started (the SID never comes from free text)
       const sidp = String((parameters && parameters.dbsid) || '');
       const ok = SID_RE.test(sidp) && (await conn.execute(
-        `SELECT 1 FROM dbops_admin.reg_databases WHERE server_id = :s AND sid = :x`, { s: ownerServerId, x: sidp })).rows.length > 0;
+        REG_SQL.TRIGGER_ACTION_SELECT_DATABASES_4, { s: ownerServerId, x: sidp })).rows.length > 0;
       if (!ok) throw Object.assign(new Error('dbsid is not a database registered on this server'), { status: 400 });
       if (parameters.mode != null && !['open', 'mount', 'nomount'].includes(String(parameters.mode))) throw Object.assign(new Error('mode must be open, mount or nomount'), { status: 400 });
     }
     // the owner server must be VERIFIED (agent enrolled) before a job can be queued
     const sv = await conn.execute(
-      `SELECT verification_status FROM dbops_admin.reg_servers WHERE id = :id`, { id: ownerServerId });
+      REG_SQL.TRIGGER_ACTION_SELECT_SERVERS_2, { id: ownerServerId });
     if (sv.rows.length === 0 || sv.rows[0][0] !== 'VERIFIED')
       throw Object.assign(new Error('owner server not verified (agent not enrolled)'), { status: 409 });
 
@@ -490,13 +444,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     // queueing a WRITE if another WRITE is already in-flight for the owner server.
     if (action[2] === 'WRITE') {
       const wf = await conn.execute(
-        `SELECT COUNT(*) FROM dbops_admin.act_run_log j
-         JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-         WHERE ((j.target_type = 'SERVER' AND j.target_id = :sid)
-             OR (j.target_type = 'DATABASE' AND j.target_id IN
-                   (SELECT id FROM dbops_admin.reg_databases WHERE server_id = :sid)))
-           AND a.lane = 'WRITE'
-           AND j.status IN ('PENDING','DISPATCHED','RUNNING')`, { sid: ownerServerId });
+        ACT_SQL.TRIGGER_ACTION_SELECT_RUN_LOG, { sid: ownerServerId });
       if ((wf.rows[0][0] || 0) > 0)
         throw Object.assign(new Error('a write action is already in progress for this server'), { status: 409 });
     }
@@ -530,12 +478,7 @@ export async function listRecentJobs(limit = 50) {
   try {
     // Live ACT_RUN_LOG has no created_at; STARTED_AT is when it was queued.
     const r = await conn.execute(
-      `SELECT j.id, a.name, j.target_type, j.target_id, j.status, j.actor_user_id,
-              u.name, j.started_at, j.dispatched_at, j.finished_at
-       FROM dbops_admin.act_run_log j
-       LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-       LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id
-       ORDER BY j.id DESC FETCH FIRST :n ROWS ONLY`,
+      ACT_SQL.LIST_RECENT_JOBS_SELECT_RUN_LOG,
       { n: Number(limit) });
     return (r.rows || []).map((row) => ({
       id: Number(row[0]), action_name: row[1], target_type: row[2], target_id: Number(row[3]),
@@ -555,7 +498,7 @@ export async function runWriteAndWait(actionName, serverId, parameters, user, wa
     const c2 = await (await getPool()).getConnection();
     let row;
     try {
-      row = (await c2.execute(`SELECT status, output AS "OUTPUT" FROM dbops_admin.act_run_log WHERE id = :id`, { id: t.job_id },
+      row = (await c2.execute(ACT_SQL.WAIT_JOB_SELECT_RUN_LOG, { id: t.job_id },
         { fetchInfo: { OUTPUT: { type: oracledb.STRING } } })).rows[0];
     } finally { c2.release(); }
     if (row && ['COMPLETED', 'FAILED', 'TIMED_OUT'].includes(row[0])) {
@@ -574,13 +517,7 @@ export async function getJob(jobId, user) {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT j.id, a.name, a.lane, j.status, j.output AS "OUTPUT", j.finished_at,
-              CASE j.target_type WHEN 'SERVER' THEN s.environment ELSE d.environment END
-       FROM dbops_admin.act_run_log j
-       JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-       LEFT JOIN dbops_admin.reg_servers   s ON j.target_type = 'SERVER'   AND s.id = j.target_id
-       LEFT JOIN dbops_admin.reg_databases d ON j.target_type = 'DATABASE' AND d.id = j.target_id
-       WHERE j.id = :id`, { id }, { fetchInfo: { OUTPUT: { type: oracledb.STRING } } });
+      ACT_SQL.GET_JOB_SELECT_RUN_LOG, { id }, { fetchInfo: { OUTPUT: { type: oracledb.STRING } } });
     if (!r.rows.length) throw httpErr('unknown job', 404);
     const row = r.rows[0];
     if (!envScoped(user, row[6])) throw httpErr('not scoped to this environment', 403);

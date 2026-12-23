@@ -162,8 +162,17 @@ web/src/
     - **Proof:**
       - `tests/test_crash_guard.mjs`: the old hub stops on the first request; the new one answers all 5 and stays up.
       - The differential test (now also reads `routes/*.js`) gives the same 1,012 identical answers as Batch 48.
+  - **D3c1 (Batch 50): SQL catalogue `server/db/sql/`.**
+    - **What moved:** every fixed statement, word for word (whitespace included, so Oracle sees the same text): **269 call sites → 238 constants in 10 area files** (reg 89, sec 53, act 28, cur 26, agt 13, met 11, cfg 8, ntf 5, audit 4, misc 1).
+    - **Call sites:** they use `REG_SQL.<FUNCTION>_<VERB>_<TABLE>`. A new fixed statement goes into the catalogue, not inline.
+    - **Left for D3c2:** 37 statements built at run time (variable WHERE / IN lists / column lists).
+    - **Proof:**
+      - *Text round trip:* with the literals put back, all 13 files are byte-identical to Batch 49.
+      - *Recorded SQL:* old and new hubs with a recording driver stub sent identical SQL for each of 1,012 requests plus the background jobs (73 of 238 statements reached at run time).
+      - *HTTP:* 1,012 identical answers.
+      - *Negative checks:* both new tests fail on a deliberately broken copy.
   - **Next:**
-    - D3c: SQL into repositories, one statement per function, then tests;
+    - D3c2: the 37 run-time statements as builder functions in the catalogue, then repository functions per area (`reg.listServers(conn)` …) with `node:test` tests against a fake connection;
     - D4: agent package + shared `sql/`.
 
 ### 4.2 Hub (Node)
@@ -308,7 +317,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |

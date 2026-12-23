@@ -4,6 +4,8 @@ import { getPool } from '../db/pool.js';
 import { DG_GAP_CRIT, DG_GAP_WARN, DG_GROUP_CACHE_MS, DG_LAG_CRIT_S, DG_LAG_WARN_S } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { assertDbScope, readDataGuard } from './reads.js';
+import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 export function dgGapTone(g) { return g == null ? 'unknown' : g <= 1 ? 'ok' : g > DG_GAP_CRIT ? 'crit' : 'warn'; }
 export function dgLagTone(s) { return s == null ? 'unknown' : s >= DG_LAG_CRIT_S ? 'crit' : s >= DG_LAG_WARN_S ? 'warn' : 'ok'; }
@@ -33,11 +35,7 @@ export async function dgResolveSibling(conn, anchorId, dest) {
   const keys = [dest.db_unique_name, dest.destination].map((x) => String(x || '').toUpperCase()).filter(Boolean);
   if (!keys.length) return null;
   const r = await conn.execute(
-    `SELECT d.id, d.db_name, d.sid, d.server_id, d.environment, c.db_unique_name, c.db_role, c.open_mode, c.status,
-            c.collected_at, (SYSDATE - CAST(c.collected_at AS DATE)) * 86400 AS age_h
-     FROM dbops_admin.reg_databases d
-     JOIN dbops_admin.cur_db_status c ON c.db_id = d.id
-     WHERE d.id <> :aid AND UPPER(NVL(c.db_unique_name, '')) IN (:k1, :k2)`,
+    REG_SQL.DG_RESOLVE_SIBLING_SELECT_DATABASES,
     { aid: anchorId, k1: keys[0], k2: keys[1] || keys[0] });
   const row = r.rows[0] || null;
   return row || null;
@@ -51,12 +49,12 @@ export async function dgFindPrimary(conn, stbyDbId) {
   try {
     // The standby's primary is the registered LOCAL DB that shares its SID (or DB_NAME) with a PRIMARY role.
     // Purely registry-based (no cross-host agent dependency).
-    const me = (await conn.execute(`SELECT db_name, sid, role FROM dbops_admin.reg_databases WHERE id = :me`, { me: stbyDbId })).rows;
+    const me = (await conn.execute(REG_SQL.DG_FIND_PRIMARY_SELECT_DATABASES, { me: stbyDbId })).rows;
     if (!me || me.length === 0) return null;
     const [dbn, sid, role] = me[0];   // SELECT db_name, sid, role
     if (!/STANDBY/i.test(String(role || ''))) return null;
     // Fetch all LOCAL primaries, then match in JS (avoids bind-in-conditional pitfalls in Oracle).
-    const pris = (await conn.execute(`SELECT id, db_name, sid FROM dbops_admin.reg_databases WHERE db_type = 'LOCAL' AND upper(role) LIKE '%PRIMARY%'`)).rows;
+    const pris = (await conn.execute(REG_SQL.DG_FIND_PRIMARY_SELECT_DATABASES_2)).rows;
     const matches = (pris || []).filter((r) =>
       (r[0] !== stbyDbId) &&
       ((sid != null && String(r[2]).toUpperCase() === String(sid).toUpperCase()) ||
@@ -135,7 +133,7 @@ export async function readDgGroup(id, user, opts) {
       const liveRole = String(sib[6] || '').toUpperCase();
       let sibDrift = null;
       try {
-        const reg = await conn.execute(`SELECT role FROM dbops_admin.reg_databases WHERE id = :i`, { i: sib[0] });
+        const reg = await conn.execute(REG_SQL.READ_DG_GROUP_SELECT_DATABASES, { i: sib[0] });
         const regRole = reg.rows.length ? String(reg.rows[0][0] || '').toUpperCase() : '';
         const isStby = /STANDBY/.test(liveRole), isPri = liveRole === 'PRIMARY';
         const regStby = /STANDBY/.test(regRole), regPri = regRole === 'PRIMARY';
@@ -180,8 +178,7 @@ export async function readDgGroup(id, user, opts) {
     for (const d of drift) {
       try {
         await conn.execute(
-          `INSERT INTO dbops_admin.met_status_transitions (entity_type, entity_id, entity_name, from_status, to_status, detail)
-           VALUES ('DG_ROLE', :id, :nm, :f, :t, 'detected by DG group poll')`,
+          MET_SQL.READ_DG_GROUP_INSERT_STATUS_TRANSITIONS,
           { id: d.db_id, nm: d.name, f: d.from, t: d.to });
         await conn.commit();
       } catch (_) {}

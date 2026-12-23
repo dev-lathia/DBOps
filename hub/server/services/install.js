@@ -10,6 +10,8 @@ import { randomSecret, sha256hex, strOrNull } from '../lib/util.js';
 import { DEFAULT_AGENT_HOME, ENVIRONMENTS, INSTALL_TOKEN_TTL_MIN, TIER_MAP } from '../config/constants.js';
 import { emitNotification } from './notifications.js';
 import { authenticateAgent } from './agentBus.js';
+import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 // ===========================================================================
 // 1. generateInstall(serverId, createdById)
@@ -21,7 +23,7 @@ export async function generateInstall(serverId, createdById) {
   createdById = Number(createdById);
   const conn = await (await getPool()).getConnection();
   try {
-    const s = await conn.execute(`SELECT id FROM dbops_admin.reg_servers WHERE id = :id`, { id: serverId });
+    const s = await conn.execute(REG_SQL.GENERATE_INSTALL_SELECT_SERVERS, { id: serverId });
     if (s.rows.length === 0) throw new Error('server not found: ' + serverId);
 
     const rawToken = randomSecret(32);                       // 32 bytes -> 64 hex chars
@@ -29,8 +31,7 @@ export async function generateInstall(serverId, createdById) {
     const expiresAt = new Date(Date.now() + INSTALL_TOKEN_TTL_MIN * 60 * 1000); // now + INSTALL_TOKEN_TTL_MIN
 
     await conn.execute(
-      `INSERT INTO dbops_admin.agt_enrollment_tokens (server_id, token_hash, created_by, created_at, expires_at)
-       VALUES (:sid, :th, :cb, SYSTIMESTAMP, :exp)`,
+      AGT_SQL.GENERATE_INSTALL_INSERT_ENROLLMENT_TOKENS,
       { sid: serverId, th: tokenHash, cb: createdById, exp: expiresAt }
     );
     await conn.commit();
@@ -58,8 +59,7 @@ export async function enroll(p) {
   let tokenRow = null;
   try {
     const t = await conn.execute(
-      `SELECT id FROM dbops_admin.agt_enrollment_tokens
-       WHERE server_id = :sid AND token_hash = :th AND used_at IS NULL AND expires_at > SYSTIMESTAMP`,
+      AGT_SQL.ENROLL_SELECT_ENROLLMENT_TOKENS,
       { sid: serverId, th: tokenHash }
     );
     tokenRow = t.rows[0];
@@ -69,43 +69,40 @@ export async function enroll(p) {
     const rawCred = randomSecret(32);
     const credHash = sha256hex(rawCred);
     const existing = await conn.execute(
-      `SELECT id FROM dbops_admin.agt_credentials WHERE server_id = :sid`, { sid: serverId }
+      AGT_SQL.ENROLL_SELECT_CREDENTIALS, { sid: serverId }
     );
     if (existing.rows.length) {
       await conn.execute(
-        `UPDATE dbops_admin.agt_credentials
-         SET credential_hash = :ch, issued_at = SYSTIMESTAMP, status = 'ACTIVE', revoked_at = NULL
-         WHERE server_id = :sid`,
+        AGT_SQL.ENROLL_UPDATE_CREDENTIALS,
         { ch: credHash, sid: serverId }
       );
     } else {
       await conn.execute(
-        `INSERT INTO dbops_admin.agt_credentials (server_id, credential_hash, issued_at, status)
-         VALUES (:sid, :ch, SYSTIMESTAMP, 'ACTIVE')`,
+        AGT_SQL.ENROLL_INSERT_CREDENTIALS,
         { sid: serverId, ch: credHash }
       );
     }
 
     // burn the bootstrap token (single-use), same transaction
     await conn.execute(
-      `UPDATE dbops_admin.agt_enrollment_tokens SET used_at = SYSTIMESTAMP WHERE id = :id`,
+      AGT_SQL.ENROLL_UPDATE_ENROLLMENT_TOKENS,
       { id: tokenRow[0] }
     );
 
     // mark the server VERIFIED on first successful enrollment
     const sv = await conn.execute(
-      `SELECT verification_status FROM dbops_admin.reg_servers WHERE id = :sid`, { sid: serverId }
+      REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS, { sid: serverId }
     );
     if (sv.rows.length && sv.rows[0][0] === 'PENDING') {
       await conn.execute(
-        `UPDATE dbops_admin.reg_servers SET verification_status = 'VERIFIED', verified_at = SYSTIMESTAMP WHERE id = :sid`,
+        REG_SQL.INGEST_TELEMETRY_UPDATE_SERVERS,
         { sid: serverId }
       );
     }
 
     try { await recordAgentHost(conn, serverId, p2.host); } catch (_) { /* facts are best-effort; enrollment must not fail on them */ }
     try {
-      const nm = await conn.execute(`SELECT hostname, environment FROM dbops_admin.reg_servers WHERE id = :sid`, { sid: serverId });
+      const nm = await conn.execute(REG_SQL.INGEST_TELEMETRY_SELECT_SERVERS_2, { sid: serverId });
       if (nm.rows.length) await emitNotification(conn, { severity: 'ok', category: 'agent', title: 'Agent connected: ' + nm.rows[0][0],
         message: 'The agent enrolled successfully and is now reporting.', env: nm.rows[0][1], serverId });
     } catch (_) { /* never fail enrollment on a notification */ }
@@ -116,7 +113,7 @@ export async function enroll(p) {
     // If we found the token, burn it even on a later error (never leave a usable token).
     if (tokenRow) {
       try {
-        await conn.execute(`UPDATE dbops_admin.agt_enrollment_tokens SET used_at = SYSTIMESTAMP WHERE id = :id`, { id: tokenRow[0] });
+        await conn.execute(AGT_SQL.ENROLL_UPDATE_ENROLLMENT_TOKENS, { id: tokenRow[0] });
         await conn.commit();
       } catch (_) { /* best effort */ }
     }
@@ -178,8 +175,7 @@ export async function checkBootstrapToken(serverId, token) {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT COUNT(*) FROM dbops_admin.agt_enrollment_tokens
-       WHERE server_id = :sid AND token_hash = :th AND used_at IS NULL AND expires_at > SYSTIMESTAMP`,
+      AGT_SQL.CHECK_BOOTSTRAP_TOKEN_SELECT_ENROLLMENT_TOKENS,
       { sid, th: sha256hex(token) });
     return Number(r.rows[0][0]) > 0;
   } finally { conn.release(); }
@@ -193,13 +189,11 @@ export async function recordAgentHost(conn, serverId, h) {
   };
   try {
     await conn.execute(
-      `UPDATE dbops_admin.reg_servers SET agent_hostname = NVL(:host, agent_hostname), ip = NVL(:ip, ip), os = NVL(:os, os),
-              install_path = NVL(:path, install_path), persistence_tier = NVL(:tier, persistence_tier) WHERE id = :sid`, vals);
+      REG_SQL.RECORD_AGENT_HOST_UPDATE_SERVERS, vals);
   } catch (e) {
     if (!/ORA-00904/.test(String(e.message))) throw e;      // migration 022 not applied yet: everything except the new column
     await conn.execute(
-      `UPDATE dbops_admin.reg_servers SET ip = NVL(:ip, ip), os = NVL(:os, os), install_path = NVL(:path, install_path),
-              persistence_tier = NVL(:tier, persistence_tier) WHERE id = :sid`, { sid: vals.sid, ip: vals.ip, os: vals.os, path: vals.path, tier: vals.tier });
+      REG_SQL.RECORD_AGENT_HOST_UPDATE_SERVERS_2, { sid: vals.sid, ip: vals.ip, os: vals.os, path: vals.path, tier: vals.tier });
   }
 }
 export function agentPackageBuffer() {
@@ -238,13 +232,12 @@ export async function quickAddServer({ label, environment, createdBy }) {
   try {
     let name = strOrNull(label, 256);
     if (name) {
-      const ex = await conn.execute(`SELECT 1 FROM dbops_admin.reg_servers WHERE LOWER(hostname) = LOWER(:n)`, { n: name });
+      const ex = await conn.execute(REG_SQL.QUICK_ADD_SERVER_SELECT_SERVERS, { n: name });
       if (ex.rows.length) throw Object.assign(new Error('a server with this label already exists'), { status: 409 });
     } else name = 'new-server-' + crypto.randomBytes(3).toString('hex');   // replaced by the post-connect form
     await conn.execute(
-      `INSERT INTO dbops_admin.reg_servers (hostname, environment, connection_method, verification_status, created_by, setup_done)
-       VALUES (:n, :e, 'agent_pull', 'PENDING', :u, 0)`, { n: name, e: env, u: createdBy || null });
-    const id = Number((await conn.execute(`SELECT id FROM dbops_admin.reg_servers WHERE hostname = :n ORDER BY id DESC FETCH FIRST 1 ROWS ONLY`, { n: name })).rows[0][0]);
+      REG_SQL.QUICK_ADD_SERVER_INSERT_SERVERS, { n: name, e: env, u: createdBy || null });
+    const id = Number((await conn.execute(REG_SQL.QUICK_ADD_SERVER_SELECT_SERVERS_2, { n: name })).rows[0][0]);
     await conn.commit();
     return { id, hostname: name, environment: env };
   } catch (e) {
@@ -258,7 +251,7 @@ export async function regenerateInstall(serverId, userId) {
   const conn = await (await getPool()).getConnection();
   try {
     // an older, still-unused link must stop working the moment a new one is issued
-    await conn.execute(`UPDATE dbops_admin.agt_enrollment_tokens SET used_at = SYSTIMESTAMP WHERE server_id = :s AND used_at IS NULL`, { s: sid });
+    await conn.execute(AGT_SQL.REGENERATE_INSTALL_UPDATE_ENROLLMENT_TOKENS, { s: sid });
     await conn.commit();
   } finally { conn.release(); }
   return generateInstall(sid, userId);
@@ -267,9 +260,9 @@ export async function revokeCredential(serverId) {
   const sid = Number(serverId);
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(`UPDATE dbops_admin.agt_credentials SET status = 'REVOKED', revoked_at = SYSTIMESTAMP WHERE server_id = :s AND status = 'ACTIVE'`, { s: sid });
-    await conn.execute(`UPDATE dbops_admin.agt_enrollment_tokens SET used_at = SYSTIMESTAMP WHERE server_id = :s AND used_at IS NULL`, { s: sid });
-    await conn.execute(`UPDATE dbops_admin.reg_servers SET verification_status = 'PENDING' WHERE id = :s`, { s: sid });
+    const r = await conn.execute(AGT_SQL.REVOKE_CREDENTIAL_UPDATE_CREDENTIALS, { s: sid });
+    await conn.execute(AGT_SQL.REGENERATE_INSTALL_UPDATE_ENROLLMENT_TOKENS, { s: sid });
+    await conn.execute(REG_SQL.REVOKE_CREDENTIAL_UPDATE_SERVERS, { s: sid });
     await conn.commit();
     return { revoked: r.rowsAffected || 0 };
   } catch (e) { await conn.rollback(); throw e; }
@@ -308,10 +301,10 @@ export async function completeServerSetup(serverId, { label, environment, owner,
   if (!env) throw Object.assign(new Error('environment must be RND, DEV, TEST or PROD'), { status: 400 });
   const conn = await (await getPool()).getConnection();
   try {
-    const dup = await conn.execute(`SELECT 1 FROM dbops_admin.reg_servers WHERE LOWER(hostname) = LOWER(:n) AND id <> :s`, { n: name, s: sid });
+    const dup = await conn.execute(REG_SQL.COMPLETE_SERVER_SETUP_SELECT_SERVERS, { n: name, s: sid });
     if (dup.rows.length) throw Object.assign(new Error('another server already uses this label'), { status: 409 });
     const r = await conn.execute(
-      `UPDATE dbops_admin.reg_servers SET hostname = :n, environment = :e, owner = :o, tags = :t, setup_done = 1 WHERE id = :s`,
+      REG_SQL.COMPLETE_SERVER_SETUP_UPDATE_SERVERS,
       { n: name, e: env, o: strOrNull(owner, 255), t: strOrNull(tags, 1024), s: sid });
     if (!r.rowsAffected) throw Object.assign(new Error('server not found'), { status: 404 });
     await conn.commit();
@@ -323,9 +316,7 @@ export async function agentStatuses() {
   const conn = await (await getPool()).getConnection();
   try {
     const r = await conn.execute(
-      `SELECT s.id, s.verification_status, c.reported_version, c.last_heartbeat_at
-       FROM dbops_admin.reg_servers s
-       LEFT JOIN dbops_admin.agt_credentials c ON c.server_id = s.id`);
+      REG_SQL.AGENT_STATUSES_SELECT_SERVERS);
     const latest = latestAgentVersion();
     const out = {};
     for (const x of r.rows) {

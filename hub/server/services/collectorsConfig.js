@@ -3,6 +3,8 @@
 import { getPool } from '../db/pool.js';
 import { httpErr } from '../lib/util.js';
 import { COLLECTOR_DEFS, DSN_RE, SCHED_CACHE_MS, SID_RE } from '../config/constants.js';
+import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
+import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
 
 export let schedCache = { at: 0, rows: null };
 export function invalidateAgentConfig() { schedCache = { at: 0, rows: null }; cfgCache.clear(); }
@@ -10,7 +12,7 @@ export async function loadSchedule() {
   if (schedCache.rows && Date.now() - schedCache.at < SCHED_CACHE_MS) return schedCache.rows;
   const conn = await (await getPool()).getConnection();
   try {
-    const r = await conn.execute(`SELECT collector_key, interval_seconds, enabled, updated_at, updated_by FROM dbops_admin.cfg_collector_schedule`);
+    const r = await conn.execute(CFG_SQL.LOAD_SCHEDULE_SELECT_COLLECTOR_SCHEDULE);
     const rows = {};
     for (const [k, iv, en, at, by] of r.rows) rows[k] = { interval: Number(iv), enabled: Number(en) === 1, updated_at: at ? new Date(at).toISOString() : null, updated_by: by };
     schedCache = { at: Date.now(), rows };
@@ -32,8 +34,8 @@ export async function agentConfig(serverId) {
   let db_targets = [];
   try {
     let r;
-    try { r = await conn.execute(`SELECT id, connection_ref, sid FROM dbops_admin.reg_databases WHERE server_id = :s ORDER BY id`, { s: Number(serverId) }); }
-    catch (_) { r = await conn.execute(`SELECT id, connection_ref, NULL FROM dbops_admin.reg_databases WHERE server_id = :s ORDER BY id`, { s: Number(serverId) }); }
+    try { r = await conn.execute(REG_SQL.AGENT_CONFIG_SELECT_DATABASES, { s: Number(serverId) }); }
+    catch (_) { r = await conn.execute(REG_SQL.AGENT_CONFIG_SELECT_DATABASES_2, { s: Number(serverId) }); }
     db_targets = r.rows.map((x) => ({ id: Number(x[0]), dsn: x[1] && DSN_RE.test(String(x[1]).trim()) ? String(x[1]).trim() : null, sid: x[2] && SID_RE.test(String(x[2])) ? String(x[2]) : null }));
   } finally { conn.release(); }
   const cfg = { schedule: Object.keys(schedule).length ? schedule : undefined, db_targets };
@@ -71,9 +73,7 @@ export async function setCollector(key, { interval_seconds, enabled }, user) {
   const conn = await (await getPool()).getConnection();
   try {
     await conn.execute(
-      `MERGE INTO dbops_admin.cfg_collector_schedule t USING (SELECT :k k FROM dual) s ON (t.collector_key = s.k)
-       WHEN MATCHED THEN UPDATE SET interval_seconds = :iv, enabled = :en, updated_at = SYSTIMESTAMP, updated_by = :byu
-       WHEN NOT MATCHED THEN INSERT (collector_key, interval_seconds, enabled, updated_by) VALUES (:k2, :iv2, :en2, :byu2)`,
+      CFG_SQL.SET_COLLECTOR_MERGE_COLLECTOR_SCHEDULE,
       { k: key, iv, en, byu: user.username || String(user.userId), k2: key, iv2: iv, en2: en, byu2: user.username || String(user.userId) });
     await conn.commit();
   } finally { conn.release(); }
