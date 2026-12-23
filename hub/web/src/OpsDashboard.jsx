@@ -2844,12 +2844,13 @@ function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId, canRu
   const histC = cls === 'all' ? allHist : allHist.filter((h) => h.backup_class === cls);
   const asc = [...histC].reverse();
   const lastFullFor = (clsKey) => {
-    const rows = allRuns.filter((h) => h.backup_class === clsKey);   // newest-first (history is BKP_DATE DESC)
-    const lf = rows[0];   // the MOST RECENT full/structure backup — show its TRUE status (not the last successful one)
+    const rows = allRuns.filter((h) => h.backup_class === clsKey);
+    const lf = rows.find(ok) || rows[0];
     const okRows = rows.filter(ok);
     const avgS = okRows.length ? okRows.reduce((a, r) => a + (r.bkp_took_s || 0), 0) / okRows.length : null;
     const deltaS = lf && lf.bkp_took_s != null && avgS != null ? lf.bkp_took_s - avgS : null;
-    return { lf, deltaS, avgS, ageH: lf ? lf.age_h : null };
+    const lo = (data.last_ok || {})[clsKey];
+    return { lf, deltaS, avgS, ageH: lo ? lo.age_h : (lf ? lf.age_h : null) };
   };
   const tot = allHist.length, okN = allHist.filter(ok).length, rate = tot ? Math.round((okN / tot) * 100) : null;
   const lastOkRow = allHist.find(ok);
@@ -4102,7 +4103,7 @@ const fmtNum = (v, d = 1) => (v == null || v === '' ? '—' : Number(v).toLocale
 // Full date+time: DD-MM-YYYY HH:MI:SS AM (12-hour). Time-only: HH:MI:SS AM. Date-only: DD-MM-YYYY.
 // Accepts a Date, an ISO string, or the agent's "YYYY-MM-DD HH24:MI:SS" string; returns '—' when empty.
 const _pad2 = (n) => String(n).padStart(2, '0');
-const _toDate = (v) => { if (!v) return null; if (v instanceof Date) return v; if (typeof v === 'number' && isFinite(v)) { const dd0 = new Date(v); return isNaN(dd0) ? null : dd0; } const s = String(v).trim(); if (!s) return null; if (/^\d{12,}$/.test(s)) { const dn = new Date(Number(s)); return isNaN(dn) ? null : dn; }
+const _toDate = (v) => { if (!v) return null; if (v instanceof Date) return v; const s = String(v).trim(); if (!s) return null;
   const d = new Date(s.replace(' ', 'T')); if (!isNaN(d)) return d;
   const m = s.match(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(:\d{2})?)?/); if (m) { const dd = new Date(s.slice(0,10)+'T'+(s.slice(11).replace('T','')||'00:00:00')); return isNaN(dd) ? null : dd; }
   return null; };
@@ -4276,11 +4277,11 @@ function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbName, env
       <SectionCard c={c} title={`Active sessions (${act.length})`}>
         {act.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>{q ? 'No active session matches.' : 'No active user sessions.'}</p> : (
           <DataTable c={c} rows={act} rowKey={(x) => x.sid + '-' + x.serial} cols={[
-            { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'username', label: 'User' }, { key: 'osuser', label: 'OS user' }, { key: 'machine', label: 'Machine' }, { key: 'login_at', label: 'Login' }, { key: 'program', label: 'Program' },
+            { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'username', label: 'User' }, { key: 'machine', label: 'Machine' }, { key: 'program', label: 'Program' },
             { key: 'elapsed_sec', label: 'Running', type: 'num' }, { key: 'event', label: 'Wait event' }, { key: 'blocking_session', label: 'Blocked by', type: 'num' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
             renderRow={(x) => (<tr key={x.sid + '-' + x.serial} style={{ borderTop: `1px solid ${c.hairline}` }}>
               <td className="px-5 py-2.5 mono">{x.sid},{x.serial}</td><td className="px-5 py-2.5">{x.username}</td>
-              <td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.osuser || '—'}</td><td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{x.machine || '—'}</td><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{x.login_at ? fmtDateTime(x.login_at) : '—'}</td><td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.program}</td>
+              <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{x.machine}</td><td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.program}</td>
               <td className="px-5 py-2.5 mono text-xs">{fmtDur(x.elapsed_sec)}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}>{x.event || '—'}</td>
               <td className="px-5 py-2.5 mono" style={{ color: x.blocking_session ? c.crit : c.textTertiary }}>{x.blocking_session || '—'}</td>
               <td className="px-5 py-2.5"><SqlCell sql={x.sql_text} c={c} /></td>{sessBtn(x)}</tr>)} />)}
@@ -4683,7 +4684,7 @@ function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSea
   const T = (id, label) => ({ id, label });
   let tabs;
   if (dbDown || pdbClosed) tabs = [T('health', 'Status')];
-  else if (isAtp) tabs = [T('health', 'Health'), ...(isCdb ? [T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`)] : []), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('resources', 'Resources'), T('analysis', 'Analysis'), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];   // TEMP ATP tab parity: +privileges/instance/parameters/alertlog/downtime (fail-soft)
+  else if (isAtp) tabs = [T('health', 'Health'), ...(isCdb ? [T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`)] : []), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('resources', 'Resources'), T('analysis', 'Analysis'), T('backups', 'Backups')];
   else if (isPdb) tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('privileges', 'Privileges'), T('backups', 'Backups'), T('downtime', 'Downtime')];
   else if (mountedStandby) tabs = [T('dataguard', 'Data Guard'), T('status', 'Status'), T('instance', 'Instance'), T('parameters', 'Parameters')];
   else if (standby) tabs = [T('health', 'Health'), ...(readable ? [T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('users', 'Users')] : []), T('dataguard', 'Data Guard'), ...(readable ? [T('archivelog', 'Archivelog'), T('redo', 'Redo')] : []), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log')];
@@ -4803,12 +4804,12 @@ function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, viewSea
       {(activeTab === 'resources' || activeTab === 'analysis') && isAtp && <AtpPackView key={activeTab + dbId} c={c} dbId={dbId} pack={activeTab} />}
       {activeTab === 'backups' && isAtp && <BucketView c={c} dbId={dbId} embedded />}
       {activeTab === 'backups' && !isAtp && <BackupsTab c={c} live={live} dbId={dbId} pdbId={pdbId} isPdb={isPdb} canRun={canRun} onRefresh={() => live && live.reload()} />}
-      {activeTab === 'privileges' && <PrivilegesTab c={c} dbId={dbId} pdbId={pdbId} />}
-      {activeTab === 'instance' && !isPdb && <InstanceTab c={c} onRefresh={() => live && live.reload()} data={live ? live.inst.data : null} loading={live ? live.inst.loading : true} error={live ? live.inst.error : null} />}
-      {activeTab === 'parameters' && !isPdb && <ParametersTab c={c} onRefresh={() => live && live.reload()} data={live ? live.prm.data : null} loading={live ? live.prm.loading : true} error={live ? live.prm.error : null} />}
+      {activeTab === 'privileges' && !isAtp && <PrivilegesTab c={c} dbId={dbId} pdbId={pdbId} />}
+      {activeTab === 'instance' && !isPdb && !isAtp && <InstanceTab c={c} onRefresh={() => live && live.reload()} data={live ? live.inst.data : null} loading={live ? live.inst.loading : true} error={live ? live.inst.error : null} />}
+      {activeTab === 'parameters' && !isPdb && !isAtp && <ParametersTab c={c} onRefresh={() => live && live.reload()} data={live ? live.prm.data : null} loading={live ? live.prm.loading : true} error={live ? live.prm.error : null} />}
 
-      {activeTab === 'alertlog' && !isPdb && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
-      {activeTab === 'downtime' && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
+      {activeTab === 'alertlog' && !isPdb && !isAtp && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
+      {activeTab === 'downtime' && !isAtp && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
     </div>
     </ExportCtx.Provider>
   );

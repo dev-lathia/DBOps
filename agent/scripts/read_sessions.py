@@ -72,24 +72,24 @@ def go(cur):
 
     # Active user sessions. SQL text only when V$SQL is readable.
     if HAS_SQL:
-        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.osuser, s.machine, s.program, s.sql_id,
+        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.machine, s.program, s.sql_id,
                                   s.blocking_session, s.event, s.seconds_in_wait,
-                                  CASE WHEN SYS_CONTEXT('USERENV','CLOUD_SERVICE') IN ('OLTP') THEN TO_CHAR(FROM_TZ(CAST(s.logon_time AS TIMESTAMP), 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') ELSE TO_CHAR(s.logon_time, 'YYYY-MM-DD HH24:MI:SS') END, ROUND(s.last_call_et), SUBSTR(q.sql_text, 1, %d)
+                                  ROUND(s.last_call_et), SUBSTR(q.sql_text, 1, %d)
                            FROM V$SESSION s LEFT JOIN V$SQL q
                              ON q.sql_id = s.sql_id AND q.child_number = s.sql_child_number
                            WHERE s.type = 'USER' AND s.username IS NOT NULL AND s.status = 'ACTIVE'
                            ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""" % SQLCHARS,
-                   ["sid", "serial", "username", "osuser", "machine", "program", "sql_id", "blocking_session",
-                    "event", "seconds_in_wait", "login_at", "elapsed_sec", "sql_text"])
+                   ["sid", "serial", "username", "machine", "program", "sql_id", "blocking_session",
+                    "event", "seconds_in_wait", "elapsed_sec", "sql_text"])
     else:
-        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.osuser, s.machine, s.program, s.sql_id,
+        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.machine, s.program, s.sql_id,
                                   s.blocking_session, s.event, s.seconds_in_wait,
-                                  CASE WHEN SYS_CONTEXT('USERENV','CLOUD_SERVICE') IN ('OLTP') THEN TO_CHAR(FROM_TZ(CAST(s.logon_time AS TIMESTAMP), 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') ELSE TO_CHAR(s.logon_time, 'YYYY-MM-DD HH24:MI:SS') END, ROUND(s.last_call_et), NULL AS sql_text
+                                  ROUND(s.last_call_et), NULL AS sql_text
                            FROM V$SESSION s
                            WHERE s.type = 'USER' AND s.username IS NOT NULL AND s.status = 'ACTIVE'
                            ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""",
-                   ["sid", "serial", "username", "osuser", "machine", "program", "sql_id", "blocking_session",
-                    "event", "seconds_in_wait", "login_at", "elapsed_sec", "sql_text"])
+                   ["sid", "serial", "username", "machine", "program", "sql_id", "blocking_session",
+                    "event", "seconds_in_wait", "elapsed_sec", "sql_text"])
 
     longrun = soft(cur, w, "long-running statements", (
         """SELECT s.sid, s.serial#, s.sql_id, s.username, ROUND(s.last_call_et), s.event, SUBSTR(q.sql_text, 1, %d)

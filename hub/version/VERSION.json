@@ -1,0 +1,148 @@
+{
+  "product": "DBOps",
+  "rule": "MAJOR = new generation, MINOR = feature release, PATCH = fixes. Hub and web carry the product number from DBOps 3; the agent keeps its own (__version__).",
+  "current": {
+    "version": "2.11.0",
+    "name": "ATP bucket & monitoring",
+    "batch": "31b",
+    "hub": "2.11.0",
+    "web": "2.11.0",
+    "agent": "1.19.0",
+    "schema": "042",
+    "applied_at": "2026-11-21",
+    "applied_by": null,
+    "host": null
+  },
+  "history": [
+    {
+      "version": "1.0.0",
+      "name": "First basic version (before batches)",
+      "batches": "—",
+      "schema": null,
+      "agent": null,
+      "built": "2026-09-29",
+      "applied_at": null,
+      "notes": "the system as in the first live clone (29-09-2026)"
+    },
+    {
+      "version": "2.0.0",
+      "name": "Security & core fixes",
+      "batches": "1-3",
+      "schema": null,
+      "agent": null,
+      "built": "2026-09-30",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.1.0",
+      "name": "Database tabs",
+      "batches": "4-5",
+      "schema": null,
+      "agent": null,
+      "built": "2026-10-02",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.2.0",
+      "name": "Navigation & UI",
+      "batches": "6-8",
+      "schema": null,
+      "agent": null,
+      "built": "2026-10-02",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.3.0",
+      "name": "Users & database onboarding",
+      "batches": "9-11",
+      "schema": null,
+      "agent": "1.2.0",
+      "built": "2026-10-03",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.4.0",
+      "name": "Collector fixes",
+      "batches": "12-14",
+      "schema": null,
+      "agent": "1.5.0",
+      "built": "2026-10-14",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.5.0",
+      "name": "ATP & read path",
+      "batches": "15-17",
+      "schema": null,
+      "agent": "1.6.0",
+      "built": "2026-10-21",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.6.0",
+      "name": "Notifications & audit",
+      "batches": "18-19",
+      "schema": null,
+      "agent": "1.7.0",
+      "built": "2026-10-23",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.7.0",
+      "name": "Archivelogs, redo & backups",
+      "batches": "20-22",
+      "schema": null,
+      "agent": "1.10.0",
+      "built": "2026-10-26",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.8.0",
+      "name": "Admin audit, instance, privileges, alert log",
+      "batches": "23-25.6",
+      "schema": null,
+      "agent": "1.14.0",
+      "built": "2026-10-29",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.9.0",
+      "name": "Downtime & Data Guard",
+      "batches": "26-27",
+      "schema": null,
+      "agent": "1.17.0",
+      "built": "2026-11-04",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.10.0",
+      "name": "Data integrity & feature sheet",
+      "batches": "28-29",
+      "schema": null,
+      "agent": null,
+      "built": "2026-11-17",
+      "applied_at": null,
+      "notes": "back-versioned 02-12-2026 from DBOps-RELEASES.md"
+    },
+    {
+      "version": "2.11.0",
+      "name": "ATP bucket & monitoring",
+      "batches": "30-31b",
+      "schema": "042",
+      "agent": "1.19.0",
+      "built": "2026-11-21",
+      "applied_at": null,
+      "notes": "31b applied on DEV 2026-11-21; 32/33 applied and rolled back; then hand-edits (set aside by 31c, restored by 66)"
+    }
+  ]
+}

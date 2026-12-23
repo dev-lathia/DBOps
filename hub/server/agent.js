@@ -1675,26 +1675,14 @@ async function runRead(actionName, target, user, opts = {}) {
       ownerServer = Number(s.rows[0][0]); env = s.rows[0][1];
     }
     if (!envScoped(user, env)) throw httpErr('not scoped to this environment', 403);
-    // TEMP (ATP tab parity): reads we ALLOW on ATP. They run through runReadAtp (the hub's own ATP wallet, SELECT-only)
-    // and FAIL-SOFT (runReadAtp returns a soft 'unavailable' status when the view/table does not exist on ATP) — so a tab
-    // shows data when the view/table is present (incl. our own manual log tables installed on ATP) and a calm 'not available'
-    // card otherwise. NOT in this set (still blocked on ATP): archivelog/redo/dataguard (CDB/standby concepts, N/A to ATP).
-    const ATP_SOFT_READS = new Set(['read_instance', 'read_parameters', 'read_privileges', 'read_downtime', 'read_alert_history', 'tail_alert_log', 'resolve_logtables']);
-
     if (ROOT_ONLY_READS.has(actionName)) {
-      if (isAtp) {
-        if (ATP_SOFT_READS.has(actionName)) { /* proceed -> runReadAtp (fail-soft) */ }
-        else throw httpErr('archivelog / redo / backups are managed by Oracle on an ATP database', 400);
-      }
-      if (!isAtp && target.pdbId) throw httpErr('archivelog / redo / backups belong to the CDB (instance), not to a PDB — open them on the CDB', 400);
+      if (isAtp) throw httpErr('archivelog / redo / backups are managed by Oracle on an ATP database', 400);
+      if (target.pdbId) throw httpErr('archivelog / redo / backups belong to the CDB (instance), not to a PDB — open them on the CDB', 400);
     }
 
     if (BEQUEATH_READS.has(actionName)) {
-      if (isAtp) {
-        if (ATP_SOFT_READS.has(actionName)) { /* proceed -> runReadAtp (fail-soft); no SID needed on ATP */ }
-        else throw httpErr('this view reads the database through its local agent — an ATP database is managed by Oracle and has none', 400);
-      }
-      if (!isAtp && !dbSid) throw httpErr('this database has no SID saved in the registry — save its SID first (Admin → Registry)', 409);
+      if (isAtp) throw httpErr('this view reads the database through its local agent — an ATP database is managed by Oracle and has none', 400);
+      if (!dbSid) throw httpErr('this database has no SID saved in the registry — save its SID first (Admin → Registry)', 409);
     }
     if (isAtp) {   // agentless: no owning agent, no job queue — the hub runs the read itself (see runReadAtp)
       if (target.pdbId) throw httpErr('an ATP database has no registered PDBs', 400);
@@ -2933,10 +2921,7 @@ async function runReadAtp(actionName, aid, ver, target, user, opts) {
     const why = (String(r.stderr || '').trim().split('\n').filter(Boolean).pop() || 'no output').slice(0, 400);
     await conn.execute(`UPDATE dbops_admin.act_run_log SET status = 'FAILED', finished_at = SYSTIMESTAMP, output = :o WHERE id = :id`, { o: why, id: jobId });
     await conn.commit();
-    // ATP fail-soft: if the read could not run on ATP (e.g. the view/table does not exist there), do NOT hard-error.
-    // Return a soft 'unavailable' status so the UI shows the calm "not available" state instead of a red error.
-    // The read itself ran (or was attempted) — it just produced no usable data for this ATP database.
-    return { job_id: jobId, data: { available: false, state: 'no_credential', message: (String(why).includes('does not exist') || /ORA-00942/i.test(String(r.stderr || '')) ? 'Not available on this ATP database (the view/table does not exist here). Install the log table or grant the view to show data.' : 'Could not read on this ATP database: ' + why) } };
+    throw httpErr(`[error] ${actionName}: ${why}`, 502);
   } finally { conn.release(); }
 }
 
