@@ -1,7 +1,7 @@
 // config/retentionRules.js — Batch 71 (E12): the pure rules of the data-retention screen (unit-tested; no database).
 export const KEEP_MIN = 1, KEEP_MAX = 36500;   // the table's own CHECK (CFG_RETENTION_DAYS_CK)
 // Some history must never be switched off or cut too short from the screen (the audit trail and alert history are evidence).
-export const RETENTION_FLOOR = { AUDIT_EVENTS: 365, ALR_ALERTS: 30, MET_STATUS_TRANSITIONS: 90 };
+export const RETENTION_FLOOR = { AUDIT_EVENTS: 365, ALR_ALERTS: 30, MET_STATUS_TRANSITIONS: 90, MET_ATP_RAW: 7, MET_ATP_1H: 31 };   // Batch 86: the ATP timeline reads 7 days of minutes and 30 days of hours
 const NAME_RE = /^[A-Z][A-Z0-9_$#]{0,127}$/;
 
 // changes = [{ table, action, keep_days, active }]. Validates everything first; nothing is written if one entry is wrong.

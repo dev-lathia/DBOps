@@ -14,6 +14,10 @@ import { forecastAlerts } from '../lib/forecast.js';   // Batch 79
 import { dbopsAlerts } from '../lib/dbopsChecks.js';   // Batch 79
 import { accessAlerts } from '../lib/atpAccess.js';   // Batch 85
 import { accessAlertRows } from './atpAccess.js';   // Batch 85
+import { loadAlerts } from '../lib/atpHistory.js';   // Batch 86
+import { findingAlerts } from '../lib/atpFindings.js';   // Batch 86
+import { loadAlertRows } from './atpHistory.js';   // Batch 86
+import { findingAlertRows } from './atpFindings.js';   // Batch 86
 import * as cfgRepo from '../db/repositories/cfg.js';   // D3c3: repository
 import * as curRepo from '../db/repositories/cur.js';   // D3c3: repository
 import * as metRepo from '../db/repositories/met.js';   // D3c3: repository
@@ -162,6 +166,17 @@ export async function evaluateLive(conn, t) {
     alerts.push(...accessAlerts(await accessAlertRows(conn), { warnDays, critDays: tFor(null).account_crit_days || 3 }));
     evaluated.add('atp');
   } catch (e) { if (!/ORA-00942/.test(String(e.message))) console.warn('[alerts] ATP access check skipped: ' + String(e.message).split(/\r?\n/)[0]); }
+  // Batch 86 (feature plan 14.5 AT-4, AT-5): from the stored ATP samples — sessions waiting for CPU, at the ceiling, storage near / soon at its limit
+  try {
+    alerts.push(...loadAlerts(await loadAlertRows(conn)));
+    evaluated.add('atpload');
+  } catch (e) { if (!/ORA-00942|ORA-00904/.test(String(e.message))) console.warn('[alerts] ATP load check skipped: ' + String(e.message).split(/\r?\n/)[0]); }
+  // Batch 86 (feature plan 14.5 AT-3): what the ATP checks found (kept from the last read of each section; warn / crit only)
+  try {
+    const fr = await findingAlertRows(conn);
+    alerts.push(...findingAlerts(fr.rows, fr.dbs));
+    evaluated.add('atpcheck');
+  } catch (e) { if (!/ORA-00942/.test(String(e.message))) console.warn('[alerts] ATP findings skipped: ' + String(e.message).split(/\r?\n/)[0]); }
   return { alerts, meta: { evaluated, known } };
 }
 // The sweep (index.js, about every 60 s): evaluate and write the alert lifecycle (services/alertLifecycle.js).

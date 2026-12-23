@@ -219,3 +219,21 @@ export async function atpAccount(conn, databaseId) {
 export async function atpAccounts(conn) {
   return (await conn.execute(SQL.ATP_ACCOUNT_SELECT_ALL, {}, JSON_AS_TEXT)).rows.map(atpAccountOf);
 }
+
+// ---------------------------------------------------------------- Batch 86 (migration 060): ATP findings and the nightly check
+const findingOf = (r) => ({ databaseId: Number(r[0]), findingId: r[1], source: r[2], tone: r[3], title: r[4], detail: r[5], firstSeen: iso(r[6]), lastSeen: iso(r[7]) });
+export async function upsertAtpFinding(conn, databaseId, f) {
+  await conn.execute(SQL.ATP_FINDING_MERGE, { d: Number(databaseId), f: f.id, src: f.source, tn: f.tone, tt: f.title, dt: f.detail || null });
+}
+export async function deleteAtpFinding(conn, databaseId, findingId) { await conn.execute(SQL.ATP_FINDING_DELETE, { d: Number(databaseId), f: findingId }); }
+export async function atpFindings(conn, databaseId) { return (await conn.execute(SQL.ATP_FINDINGS_SELECT_ONE, { d: Number(databaseId) })).rows.map(findingOf); }
+export async function atpFindingsAll(conn) { return (await conn.execute(SQL.ATP_FINDINGS_SELECT_ALL)).rows.map(findingOf); }
+export async function saveAtpSweep(conn, databaseId, s) {
+  await conn.execute(SQL.ATP_SWEEP_MERGE, { d: Number(databaseId), by: s.by, ok: s.ok ? 1 : 0, msg: s.message ? String(s.message).slice(0, 400) : null, n: s.findings == null ? null : Number(s.findings) });
+}
+// Map(database id -> { runAt, runBy, ok, message, findings })
+export async function atpSweeps(conn) {
+  const m = new Map();
+  for (const r of (await conn.execute(SQL.ATP_SWEEP_SELECT_ALL)).rows) m.set(Number(r[0]), { runAt: iso(r[1]), runBy: r[2], ok: Number(r[3]) === 1, message: r[4], findings: r[5] == null ? null : Number(r[5]) });
+  return m;
+}

@@ -254,3 +254,21 @@ export const ATP_ACCOUNT_SELECT_ONE = `SELECT ${ATP_ACCOUNT_COLS} FROM dbops_adm
 // services/alerts.js + the ATP node page — every ATP database's row, with its name and environment
 export const ATP_ACCOUNT_SELECT_ALL = `SELECT ${ATP_ACCOUNT_COLS}, d.db_name, d.environment
          FROM dbops_admin.cur_atp_account a JOIN dbops_admin.reg_databases d ON d.id = a.database_id WHERE d.db_type = 'ATP' ORDER BY d.id`;
+
+// ---- Batch 86 (migration 060): CUR_ATP_FINDINGS (what the ATP checks found) and CUR_ATP_SWEEP (the nightly check)
+// services/atpFindings.js record — one finding (binds: d f src tn tt dt): first_seen kept, last_seen now
+export const ATP_FINDING_MERGE = `MERGE INTO dbops_admin.cur_atp_findings f USING (SELECT :d AS database_id, :f AS finding_id FROM dual) s
+         ON (f.database_id = s.database_id AND f.finding_id = s.finding_id)
+         WHEN MATCHED THEN UPDATE SET f.source = :src, f.tone = :tn, f.title = :tt, f.detail = :dt, f.last_seen = SYSTIMESTAMP
+         WHEN NOT MATCHED THEN INSERT (database_id, finding_id, source, tone, title, detail) VALUES (:d, :f, :src, :tn, :tt, :dt)`;
+export const ATP_FINDING_DELETE = `DELETE FROM dbops_admin.cur_atp_findings WHERE database_id = :d AND finding_id = :f`;
+const ATP_FINDING_COLS = `f.database_id, f.finding_id, f.source, f.tone, f.title, f.detail, f.first_seen, f.last_seen`;
+export const ATP_FINDINGS_SELECT_ONE = `SELECT ${ATP_FINDING_COLS} FROM dbops_admin.cur_atp_findings f WHERE f.database_id = :d ORDER BY f.first_seen`;
+// services/alerts.js (atp_finding) — every ATP database's findings
+export const ATP_FINDINGS_SELECT_ALL = `SELECT ${ATP_FINDING_COLS} FROM dbops_admin.cur_atp_findings f
+         JOIN dbops_admin.reg_databases d ON d.id = f.database_id WHERE d.db_type = 'ATP' ORDER BY f.database_id, f.first_seen`;
+// services/atpFindings.js sweep — how the last check of one database went (binds: d by ok msg n)
+export const ATP_SWEEP_MERGE = `MERGE INTO dbops_admin.cur_atp_sweep w USING (SELECT :d AS database_id FROM dual) s ON (w.database_id = s.database_id)
+         WHEN MATCHED THEN UPDATE SET w.run_at = SYSTIMESTAMP, w.run_by = :by, w.ok = :ok, w.message = :msg, w.findings = :n
+         WHEN NOT MATCHED THEN INSERT (database_id, run_at, run_by, ok, message, findings) VALUES (:d, SYSTIMESTAMP, :by, :ok, :msg, :n)`;
+export const ATP_SWEEP_SELECT_ALL = `SELECT w.database_id, w.run_at, w.run_by, w.ok, w.message, w.findings FROM dbops_admin.cur_atp_sweep w`;

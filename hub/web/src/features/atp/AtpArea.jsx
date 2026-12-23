@@ -18,7 +18,8 @@ import { DataAgeBadge } from '../../design/components/core';
 import { DataTable } from '../../design/components/DataTable';
 import { Loading, RefreshMark } from '../../design/components/motion';
 import { chartData } from '../../design/components/contextMenu';
-import { checkFindings, oraText, overviewTiles, rowsOf, serviceHints, verdict, worstTone } from '../../lib/atpVerdicts';
+import { oraText, overviewTiles, rowsOf, serviceHints, verdict, worstTone } from '../../lib/atpVerdicts';
+import { KeptChecks, ScaleStrip, ScaleTimeline, StorageOutlook } from './AtpHistory';   // Batch 86: what DBOps stores about the ATP
 
 export const ATP_PACK_SEEN = new Map();          // `${dbId}:${pack}` -> last answer (this browser session): a tab shows it at once while it re-reads
 const toneCol = (c, t) => (t === 'crit' ? c.crit : t === 'warn' ? c.warn : t === 'ok' ? c.ok : t === 'info' ? c.info : c.textTertiary);
@@ -28,7 +29,7 @@ const COPY = {
   workload: 'Which ATP service each application connects to. Services differ in how many statements may run at once.',
   storage: 'Space used against the storage this ATP is allowed, and the temporary and undo space.',
   autonomous: 'What Oracle does by itself on this ATP: indexes, statistics, maintenance tasks.',
-  checks: 'Design and space checks. They read the whole dictionary, so they run only when you press the button.',
+  checks: 'Design and space checks. DBOps runs them every night and keeps what they find; the dictionary scans also run when you press the button.',
 };
 
 function useAtpPack(dbId, pack) {
@@ -185,14 +186,13 @@ function Hints({ c, list }) {
 }
 
 // ------------------------------------------------------------------------------------------------ the tab
-export function AtpTab({ c, dbId, tab, onTab, children }) {
+export function AtpTab({ c, dbId, tab, onTab, children, canManage = false }) {
   const { res, busy, err, read } = useAtpPack(dbId, tab);
   const d = res && res.data; const secs = (d && d.ok && d.sections) || [];
   const heavyLeft = secs.some((s) => s.kind === 'on_request');
   const tones = secs.map((s) => verdict(s, secs).tone);
   const worst = worstTone(tones.filter((t) => t !== 'none'));
   const pending = secs.filter((s) => s.pending_grants).length;
-  const findings = tab === 'checks' ? checkFindings(secs) : [];
   const hints = tab === 'workload' ? serviceHints(rowsOf(secs.find((s) => s.id === 'services')), rowsOf(secs.find((s) => s.id === 'programs')))
     : tab === 'overview' ? serviceHints(rowsOf(secs.find((s) => s.id === 'services')), []) : [];
   const counts = { crit: tones.filter((t) => t === 'crit').length, warn: tones.filter((t) => t === 'warn').length };
@@ -223,19 +223,18 @@ export function AtpTab({ c, dbId, tab, onTab, children }) {
         </div>)}
       {pending > 0 && <p className="text-xs" style={{ color: c.info }}>{pending} of {secs.length} parts wait for a grant to the DBOps account on this ATP; they fill in by themselves once it is given.</p>}
 
+      {tab === 'compute' && <ScaleTimeline c={c} dbId={dbId} canManage={canManage} />}
+      {tab === 'storage' && <StorageOutlook c={c} dbId={dbId} />}
+      {tab === 'checks' && <KeptChecks c={c} dbId={dbId} onTab={onTab} reloadKey={d && d.queried_at} />}
       {tab === 'overview' && secs.length > 0 && (<>
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}>
           {overviewTiles(secs).map((t) => <Tile key={t.id} c={c} t={t} onTab={onTab} />)}
         </div>
+        <ScaleStrip c={c} dbId={dbId} onTab={onTab} />
         <Hints c={c} list={hints} />
-        <p className="text-[11px]" style={{ color: c.textTertiary }}>The base ECPU count, the auto-scaling switch and Oracle's own backup list are only visible in the OCI console.</p>
+        <p className="text-[11px]" style={{ color: c.textTertiary }}>The base ECPU count, the auto-scaling switch and Oracle's own backup list are only visible in the OCI console (DBOps reads the base from the samples; set the switch on the Compute tab).</p>
       </>)}
 
-      {tab === 'checks' && findings.length > 0 && (
-        <SectionCard c={c} title={findings.length + (findings.length === 1 ? ' finding' : ' findings')}>
-          <div className="flex flex-col">{findings.map((f) => (
-            <div key={f.id} className="px-5 py-3" style={{ borderTop: `1px solid ${c.hairline}` }}><Verdict c={c} v={{ tone: f.tone, headline: f.title, why: f.text }} /></div>))}</div>
-        </SectionCard>)}
       {tab === 'workload' && <Hints c={c} list={hints} />}
 
       {tab !== 'overview' && secs.map((s) => <VerdictCard key={s.id + (s.ok ? ':ok' : ':' + s.kind)} c={c} sec={s} all={secs} running={busy === 'heavy'} onRun={tab === 'checks' ? null : () => read({ heavy: true })} />)}

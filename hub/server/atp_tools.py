@@ -16,6 +16,8 @@
   grants                   STDIN {spec, tables?:[OWNER.TABLE], credentials?:[NAME]}: Batch 85 "Check grants" — who DBOps logs in as
                            (user, account status, password expiry, roles, privileges) and which dictionary views of config/atpGrants.json
                            it can read (one SELECT ... WHERE ROWNUM <= 1 each; nothing is written)
+  sample                   STDIN {spec}: Batch 86 — the stored ATP sample: the last hour minute by minute (V$RSRCPDBMETRIC_HISTORY),
+                           the CPU count, storage against its limit, TEMP in use, sessions by service (six constant SELECTs)
 
 spec = {user, password, dsn (alias or descriptor), config_dir, wallet_location?, wallet_password?, timeout?}
 Secrets arrive on STDIN only. Output is ONE JSON line on stdout (exit 0 unless the tool itself crashed).
@@ -583,6 +585,79 @@ def cmd_pack(req):
             pass
 
 
+
+# ------------------------------------------------------------------ Batch 86: stored ATP samples (feature plan 14.5 AT-4, AT-5)
+# One short read every few minutes, run by the hub's sampler (not audited one by one, like the status collector). Oracle keeps the
+# last hour minute by minute in V$RSRCPDBMETRIC_HISTORY, so the hub stores every minute and a missed poll loses nothing. The
+# other facts (CPU count, storage, TEMP, sessions by service) are "now" values for the minute of the poll. Each statement is a
+# constant SELECT checked like the packs; one that is not granted yet comes back as null and is named in "missing".
+_SAMPLE = {
+    "minutes": "SELECT TO_CHAR(begin_time + (CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE) - SYSDATE), 'YYYY-MM-DD HH24:MI') AS minute, ROUND(avg_cpu_utilization, 2) AS cpu_pct, ROUND(cpu_utilization_limit, 2) AS cpu_limit_pct, ROUND(avg_running_sessions, 3) AS running, ROUND(avg_waiting_sessions, 3) AS queued, ROUND(cpu_wait_time / 100, 2) AS cpu_wait_s, ROUND(avg_io_throttle, 2) AS io_throttle_ms FROM v$rsrcpdbmetric_history WHERE begin_time > SYSDATE - 65 / 1440 ORDER BY begin_time",
+    "cpu_count": "SELECT TO_NUMBER(value) AS cpu_count FROM v$parameter WHERE name = 'cpu_count'",
+    "num_cpus": "SELECT num_cpus FROM v$rsrcpdbmetric FETCH FIRST 1 ROWS ONLY",
+    "storage": "SELECT ROUND(total_size / 1073741824, 3) AS used_gb, ROUND(max_size / 1073741824, 3) AS limit_gb FROM v$pdbs WHERE con_id = SYS_CONTEXT('USERENV', 'CON_ID')",
+    "temp": "SELECT ROUND(NVL(SUM(u.blocks), 0) * (SELECT TO_NUMBER(value) FROM v$parameter WHERE name = 'db_block_size') / 1073741824, 3) AS temp_gb FROM v$tempseg_usage u",
+    "services": "SELECT NVL(service_name, '?') AS service, COUNT(*) AS sessions, SUM(CASE WHEN status = 'ACTIVE' THEN 1 ELSE 0 END) AS active FROM v$session WHERE type = 'USER' GROUP BY service_name ORDER BY 2 DESC FETCH FIRST 12 ROWS ONLY",
+}
+
+
+def _check_sample():
+    for k, sql in _SAMPLE.items():
+        assert re.match(r"^\s*SELECT\b", sql, re.I), k
+        assert ";" not in sql and not _FORBIDDEN.search(sql), k
+        assert sql.count("(") == sql.count(")"), k
+
+
+_check_sample()
+
+
+def _num(v):
+    try:
+        return None if v is None else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def cmd_sample(req):
+    import time
+    import _dbread
+    try:
+        conn = _dbread.atp_connect(req.get("spec"))
+    except Exception as e:
+        kind, _i, _s, why = classify_remote_error(e)
+        return {"ok": False, "kind": kind, "message": why}
+    t0 = time.time()
+    out = {"ok": True, "minutes": [], "cpu_count": None, "num_cpus": None, "storage": None, "temp_gb": None, "services": None, "missing": {}}
+    try:
+        try:
+            conn.call_timeout = 15000
+        except Exception:
+            pass
+        for k, sql in _SAMPLE.items():
+            try:
+                cur = conn.cursor()
+                cur.execute(sql)
+                rows = cur.fetchmany(200)
+            except Exception as e:
+                out["missing"][k] = classify_pack_error(e)[0]
+                continue
+            if k == "minutes":
+                out["minutes"] = [[r[0]] + [_num(x) for x in r[1:]] for r in rows]
+            elif k in ("cpu_count", "num_cpus", "temp"):
+                out["temp_gb" if k == "temp" else k] = _num(rows[0][0]) if rows else None
+            elif k == "storage":
+                out["storage"] = {"used_gb": _num(rows[0][0]), "limit_gb": _num(rows[0][1])} if rows else None
+            elif k == "services":
+                out["services"] = [[str(r[0])[:64], int(r[1] or 0), int(r[2] or 0)] for r in rows]
+        out["duration_ms"] = int((time.time() - t0) * 1000)
+        return out
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
 def main():
     a = sys.argv[1:]
     if not a:
@@ -609,6 +684,8 @@ def main():
             out(cmd_collect(req["spec"], req["database_id"]))
         elif c == "pack":
             out(cmd_pack(json.loads(sys.stdin.read())))
+        elif c == "sample":
+            out(cmd_sample(json.loads(sys.stdin.read())))
         elif c == "bucket":
             out(cmd_bucket(json.loads(sys.stdin.read())))
         else:

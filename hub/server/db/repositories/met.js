@@ -81,3 +81,51 @@ export async function capacityGrowthDailyMv(conn, dbId) {
   const gr = await conn.execute(dbId ? SQL.CAPACITY_SELECT_DAILY_MV_BY_DB : SQL.CAPACITY_SELECT_DAILY_MV_ALL, dbId ? [Number(dbId)] : []);
   return (gr.rows || []).map(growthOf);
 }
+
+// ---------------------------------------------------------------- Batch 86 (migration 060): ATP samples and roll-ups (times: UTC text)
+const nn = (v) => (v == null ? null : Number(v));
+const rawOf = (r, o = 0) => {
+  let services = null; try { services = r[o + 14] ? JSON.parse(String(r[o + 14])) : null; } catch (_) { services = null; }
+  return { t: r[o], cpuPct: nn(r[o + 1]), cpuLimitPct: nn(r[o + 2]), running: nn(r[o + 3]), queued: nn(r[o + 4]), cpuWaitS: nn(r[o + 5]), ioThrottleMs: nn(r[o + 6]),
+    cpuCount: nn(r[o + 7]), numCpus: nn(r[o + 8]), storageUsedGb: nn(r[o + 9]), storageLimitGb: nn(r[o + 10]), tempGb: nn(r[o + 11]), sessions: nn(r[o + 12]), active: nn(r[o + 13]), services };
+};
+const rollOf = (r, o, key) => ({ [key]: r[o], samples: nn(r[o + 1]), cpuCount: nn(r[o + 2]), runningAvg: nn(r[o + 3]), runningMax: nn(r[o + 4]), queuedAvg: nn(r[o + 5]), queuedMax: nn(r[o + 6]),
+  cpuPctAvg: nn(r[o + 7]), cpuPctMax: nn(r[o + 8]), minScaled: nn(r[o + 9]), minCeiling: nn(r[o + 10]), ceilEpisodes: nn(r[o + 11]), minQueued: nn(r[o + 12]),
+  storageUsedGb: nn(r[o + 13]), storageLimitGb: nn(r[o + 14]), tempMaxGb: nn(r[o + 15]), sessionsMax: nn(r[o + 16]) });
+const rollBinds = (x) => ({ n: x.samples, cc: x.cpuCount, ra: x.runningAvg, rm: x.runningMax, qa: x.queuedAvg, qm: x.queuedMax, pa: x.cpuPctAvg, pm: x.cpuPctMax,
+  ms: x.minScaled, mc: x.minCeiling, ce: x.ceilEpisodes, mq: x.minQueued, su: x.storageUsedGb, sl: x.storageLimitGb, tm: x.tempMaxGb, sm: x.sessionsMax });
+const groupBy = (rows, f) => { const m = new Map(); for (const r of rows) { const k = Number(r[0]); if (!m.has(k)) m.set(k, []); m.get(k).push(f(r)); } return m; };
+
+// one minute of one ATP database (row from lib/atpHistory.js rowsFromSample)
+export async function mergeAtpMinute(conn, databaseId, x) {
+  await conn.execute(SQL.ATP_RAW_MERGE, { d: Number(databaseId), t: x.t, cpu: x.cpuPct, lim: x.cpuLimitPct, run: x.running, q: x.queued, cw: x.cpuWaitS, io: x.ioThrottleMs,
+    cc: x.cpuCount, nc: x.numCpus, su: x.storageUsedGb, sl: x.storageLimitGb, tg: x.tempGb, ss: x.sessions, ac: x.active, sj: x.services ? JSON.stringify(x.services).slice(0, 4000) : null });
+}
+export async function atpMinutes(conn, databaseId, from, until) {
+  return (await conn.execute(SQL.ATP_RAW_SELECT_RANGE, { d: Number(databaseId), f: from, u: until })).rows.map((r) => rawOf(r));
+}
+// Map(database id -> minutes since `from`)
+export async function atpRecentMinutesAll(conn, from) {
+  return groupBy((await conn.execute(SQL.ATP_RAW_SELECT_RECENT_ALL, { f: from })).rows, (r) => rawOf(r, 1));
+}
+export async function mergeAtpHour(conn, databaseId, h) { await conn.execute(SQL.ATP_1H_MERGE, { d: Number(databaseId), h: h.hour, ...rollBinds(h) }); }
+export async function atpHours(conn, databaseId, from, until) {
+  return (await conn.execute(SQL.ATP_1H_SELECT_RANGE, { d: Number(databaseId), f: from, u: until })).rows.map((r) => rollOf(r, 0, 'hour'));
+}
+export async function atpRecentHoursAll(conn, from) {
+  return groupBy((await conn.execute(SQL.ATP_1H_SELECT_RECENT_ALL, { f: from })).rows, (r) => rollOf(r, 1, 'hour'));
+}
+// Map(database id -> { cpuCount, above }) — the input of lib/atpHistory.js scaleModelFrom
+export async function atpScaleAll(conn, from) {
+  const m = new Map();
+  for (const r of (await conn.execute(SQL.ATP_1H_SELECT_SCALE_ALL, { f: from })).rows) m.set(Number(r[0]), { cpuCount: nn(r[1]), above: Number(r[2]) === 1 });
+  return m;
+}
+export async function mergeAtpDay(conn, databaseId, d) { await conn.execute(SQL.ATP_1D_MERGE, { d: Number(databaseId), dy: d.day, ...rollBinds(d) }); }
+export async function atpDays(conn, databaseId, from) {
+  return (await conn.execute(SQL.ATP_1D_SELECT_RANGE, { d: Number(databaseId), f: from })).rows.map((r) => rollOf(r, 0, 'day'));
+}
+// Map(database id -> [{ day, usedGb, limitGb }]) — the storage forecast of every ATP database
+export async function atpStorageDaysAll(conn, from) {
+  return groupBy((await conn.execute(SQL.ATP_1D_SELECT_RECENT_ALL, { f: from })).rows, (r) => ({ day: r[1], usedGb: nn(r[2]), limitGb: nn(r[3]) }));
+}

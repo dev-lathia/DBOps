@@ -246,5 +246,13 @@ function replaceWalletForDb(dbId, stageId) {
   return { walletName: meta.filename || null, expiry: meta.expiry || { expires_at: null, source: null } };
 }
 
+// ---------------------------------------------------------------- Batch 86: the stored ATP sample (feature plan 14.5 AT-4)
+async function runSample(dbId, timeoutMs = 40000) {
+  const r = await runPy(TOOLS, ['sample'], { spec: specForDb(dbId) }, timeoutMs);
+  let j = null; try { j = lastJson(r.stdout); } catch (_) { /* fallthrough */ }
+  return j || { ok: false, kind: 'other', message: 'the sample could not run: ' + (r.stderr || 'no output').slice(0, 160) };
+}
+
+export { runSample };
 export { walletInfo, walletServicesForDb, storedAccount, runGrantCheck, testAccountForDb, useAccountForDb, testWalletForDb, replaceWalletForDb };
 export { runPack, listBucketObjects, ensureDirs, stageWallet, testStage, commitStage, discardStage, sweepStaging, removeFiles, hasFiles, collectOne, runReadScript, saveCreds, loadCreds, ATP_HOME, MAX_ZIP, STAGE_RE, sealCreds, openCreds };

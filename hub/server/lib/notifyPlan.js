@@ -9,7 +9,7 @@
 // Rules (D8, D9): no quiet hours; reminders only while nobody is on it (not acknowledged, not snoozed); alerts inside a confirmed
 // maintenance window are not sent (Batch 75); an alert that keeps coming back is sent at most FLAP_MAX times, then stays quiet
 // until it is resolved for good; several new alerts on one server within one run become ONE grouped message (spam guard).
-import { categoryOf } from './notifyMessage.js';
+import { CATEGORIES, categoryOf } from './notifyMessage.js';
 
 export const SEV_RANK = { crit: 0, warn: 1, info: 2 };
 export const FLAP_MAX = 3;
@@ -179,7 +179,7 @@ export function validateRule(b, { groupIds = new Set(), environments = [] } = {}
   else { const bad = envs.filter((e) => !environments.includes(e)); if (bad.length) errors.push('unknown environment: ' + bad.join(', ')); v.environments = envs.join(','); }
   if (!['crit', 'warn', 'info'].includes(b.min_sev)) errors.push('severity must be crit, warn or info'); else v.min_sev = b.min_sev;
   const cats = (Array.isArray(b.categories) ? b.categories : list(b.categories)).map((x) => String(x).toLowerCase());
-  const known = ['availability', 'space', 'backup', 'performance', 'dataguard', 'accounts', 'security', 'dbops'];
+  const known = CATEGORIES.map(([k]) => k);   // Batch 86: from the one list (it had missed 'errors' since Batch 78)
   if (!cats.length || cats.includes('any')) v.categories = 'ANY';
   else { const bad = cats.filter((c) => !known.includes(c)); if (bad.length) errors.push('unknown category: ' + bad.join(', ')); v.categories = cats.join(','); }
   const gids = [...new Set((Array.isArray(b.group_ids) ? b.group_ids : b.group_ids != null ? list(b.group_ids) : b.group_id != null ? [b.group_id] : []).map(Number))];

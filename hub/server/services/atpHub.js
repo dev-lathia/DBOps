@@ -223,6 +223,10 @@ export async function readAtpBucketsAll(dbId, user) {
 //  - a bucket listing running on the same database still refuses (429), as before;
 //  - every real read is audited (ACT_RUN_LOG, summary only); a cached answer is not a new read.
 export const packCache = new Map();      // `${dbId}:${pack}` -> { at, value }
+// Batch 86: whoever wants to know what a pack read found (services/atpFindings.js keeps the findings). Set, not imported: no import cycle.
+let packListener = null;
+export function onPackRead(fn) { packListener = typeof fn === 'function' ? fn : null; }
+const tellListener = (dbId, data) => { if (packListener && data && data.ok) Promise.resolve().then(() => packListener(dbId, data.sections || [])).catch((e) => console.error('[atp-findings] ' + String(e.message).split(/\r?\n/)[0])); };
 const packChain = new Map();             // database id -> the promise of the last queued pack read
 export function packCacheKey(dbId, pack) { return Number(dbId) + ':' + String(pack); }
 export async function readAtpPack(dbId, pack, user, opts = {}) {
@@ -254,8 +258,23 @@ export async function readAtpPack(dbId, pack, user, opts = {}) {
   try {
     const value = await mine;
     if (value.data && value.data.ok) packCache.set(key, { at: Date.now(), value });
+    tellListener(dbId, value.data);
     return value;
   } finally { if (packChain.get(dbId) === mine) packChain.delete(dbId); bucketLast.set(dbId, Date.now()); }
+}
+// Batch 86: the nightly check reads a pack without a person: in the same per-database queue, not audited (like telemetry),
+// not cached; what it found goes to the listener like any read. -> the pack answer { ok, sections, ... }
+export async function sweepPack(dbId, pack, heavy) {
+  dbId = Number(dbId);
+  if (!ATP_PACKS.has(pack)) throw httpErr('unknown ATP read', 400);
+  if (bucketBusy.get(dbId)) throw httpErr('a bucket listing is running on this database', 429);
+  const prev = packChain.get(dbId) || Promise.resolve();
+  const mine = prev.catch(() => {}).then(async () => {
+    try { return await atp.runPack(dbId, pack, heavy); } catch (e) { return { ok: false, kind: 'other', message: String(e.message || e).slice(0, 300) }; }
+  });
+  packChain.set(dbId, mine);
+  try { const data = await mine; tellListener(dbId, data); return data; }
+  finally { if (packChain.get(dbId) === mine) packChain.delete(dbId); }
 }
 async function runPackAudited(dbId, dbRow, pack, heavy, aid, ver, user) {
   const conn = await (await getPool()).getConnection();

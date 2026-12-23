@@ -56,6 +56,8 @@ import { reportRoutes } from './routes/reports.js';             // Batch 77: the
 import { startupVersionCheck } from './services/version.js';
 import { startDgGroupSweep } from './services/dataguard.js';   // Batch 72
 import { startAtpAccessDaily } from './services/atpAccess.js';   // Batch 85
+import { startAtpSampler } from './services/atpHistory.js';   // Batch 86
+import { startAtpSweep } from './services/atpFindings.js';   // Batch 86
 const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, broadcastRoutes, instanceRoutes, reachRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes, oraIgnoreRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
@@ -181,6 +183,8 @@ server.listen(PORT, () => {
   console.log(`[ops-console] on http://0.0.0.0:${PORT}  (dist: ${DIST})`);
   agent.startAtpCollector();        // agentless ATP databases: the hub polls them on the shared db cadence
   startAtpAccessDaily();            // Batch 85: each ATP's account and wallet checked once a day
+  startAtpSampler();                // Batch 86: ATP minutes every 5 min -> MET_ATP_RAW / 1H / 1D (the auto-scaling timeline)
+  startAtpSweep();                  // Batch 86: findings kept from every ATP read + the nightly check (03:00-06:00)
   startupVersionCheck();            // Batch 67: one clear log line (version, schema, agent package) + warnings
   startDgGroupSweep();              // Batch 72: Data Guard groups refreshed daily
   creds.startCredentialScheduler(); // Phase C2: hourly — finish rotation records, open new rotations that are due

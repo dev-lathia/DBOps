@@ -6,6 +6,8 @@ import * as agent from '../agent.js';
 import * as atp from '../atp.js';
 import * as audit from '../audit.js';
 import { checkGrants, getAccess, listAccess, replaceWallet, scriptFor, useAccount } from '../services/atpAccess.js';   // Batch 85
+import { historyAll, historyView, setAutoscale } from '../services/atpHistory.js';   // Batch 86
+import { findingsView, runNow } from '../services/atpFindings.js';   // Batch 86
 import { NOT_HANDLED } from './notHandled.js';
 
 export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
@@ -97,6 +99,44 @@ export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
       audit.annotate({ label: r.database ? r.database.name : null, flags: { applied: !!r.ok } });
       return send(200, r);
     } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+
+  // ===== Batch 86 (feature plan 14.5 AT-3, AT-4, AT-5): stored ATP samples, the auto-scaling timeline, the kept findings =====
+  // Reading = view.details, env-scoped (stored rows only; nothing asks the ATP). "Run all checks now" = view.details too: the same
+  // SELECT-only pack reads a person can start from the tabs, each audited. Setting auto-scaling on / off = manage.settings, audited.
+  if (pathname === '/api/atp/history' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    try { return send(200, await historyView(sp.get('database_id'), sp.get('range'), guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/history/all' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await historyAll(guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/history/autoscale' && req.method === 'PUT') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try {
+      const r = await setAutoscale(body && body.database_id, body ? body.autoscale : undefined, guard.user);
+      audit.annotate({ label: r.database ? r.database.name : null });
+      return send(200, r);
+    } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/findings' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await findingsView(new URL(req.url, 'http://x').searchParams.get('database_id'), guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/findings/run' && req.method === 'POST') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await runNow(body && body.database_id, guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
   }
 
   // ===== Batch 15: Oracle ATP (wallet) — all admin-only; secrets never returned =====

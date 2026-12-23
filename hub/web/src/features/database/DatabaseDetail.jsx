@@ -305,7 +305,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {activeTab === 'redo' && !isPdb && !isAtp && <RedoTab c={c} dbId={dbId} dbName={db.name} env={db.environment} canRun={canRun} onRefresh={() => live && live.reload()} onChanged={() => live && live.reload()} data={live ? live.redo.data : null} loading={live ? live.redo.loading : true} error={live ? live.redo.error : null} />}
 
-      {isAtp && ['overview', 'compute', 'workload', 'autonomous', 'checks'].includes(activeTab) && <AtpTab key={activeTab + dbId} c={c} dbId={dbId} tab={activeTab} onTab={setTab} />}
+      {isAtp && ['overview', 'compute', 'workload', 'autonomous', 'checks'].includes(activeTab) && <AtpTab key={activeTab + dbId} c={c} dbId={dbId} tab={activeTab} onTab={setTab} canManage={canAdmin} />}
       {isAtp && activeTab === 'storage' && (
         <AtpTab key={'storage' + dbId} c={c} dbId={dbId} tab="storage" onTab={setTab}>
           <TablespacesTab c={c} dbId={dbId} noCapacity={false} tick={tick} onRefresh={() => live && live.reload()} data={live ? live.tsl.data : null} loading={live ? live.tsl.loading : true} error={live ? live.tsl.error : null} />

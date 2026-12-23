@@ -20,6 +20,7 @@ export const RUNBOOK_KINDS = [
   ['two_primaries', 'Two primaries (Data Guard)'], ['primary_unmonitored', 'Primary not monitored (Data Guard)'], ['config_gap', 'Data Guard configuration gap'],
   ['db_account', 'DBOps account expiring / locked'], ['db_rotation', 'Password rotation due / failed'],
   ['atp_access', 'ATP wallet expiring / DBOps account on an ATP'],   // Batch 85
+  ['atp_load', 'ATP waits for CPU / at its ceiling'], ['atp_storage', 'ATP storage full soon'], ['atp_finding', 'An ATP check found something'],   // Batch 86
   ['ora_error', 'ORA- error in the alert log'], ['block_corruption', 'Block corruption'],
   ['stale', 'Telemetry stale'], ['unregistered', 'Database not registered'], ['dbops_health', 'DBOps itself (collectors, own space, notifications, clean-up job)'],
 ];
@@ -258,6 +259,28 @@ export const STARTERS = {
     '3. Account: the same dialog, step 1. Use "Show me the script" (run it as ADMIN), then "Use this account" with the same password.',
     '! Never paste a password or a wallet file into a note, a runbook or a chat.',
     `4. ${LAST}`].join('\n') },
+  atp_load: { title: 'ATP waits for CPU / at its auto-scaling ceiling', body: [
+    '# ATP: sessions wait for CPU, or it runs at its ceiling',
+    '1. In DBOps: the ATP database › Compute › the auto-scaling timeline. Is it a spike (one batch job) or every day at the same time?',
+    '2. Workload tab: which service and which program hold the active sessions. Batch work on HIGH / MEDIUM queues by design; OLTP belongs on TP / LOW.',
+    '3. Is compute auto-scaling on? (OCI console › the Autonomous Database › Edit compute). Without it the ATP never goes above its base.',
+    '4. At the ceiling every day: raise the base ECPU / OCPU count in the OCI console (a person with OCI rights; DBOps never changes it).',
+    `5. ${LAST}`].join('\n') },
+  atp_storage: { title: 'ATP storage full soon', body: [
+    '# ATP storage near its limit',
+    '1. In DBOps: the ATP database › Storage: what grows (segments, TEMP, dumps left in DATA_PUMP_DIR).',
+    '2. Checks tab › "Space to reclaim": tables with much free space after deletes.',
+    '3. Old Data Pump dumps in DATA_PUMP_DIR count against the limit; remove the ones no longer needed (with their owner).',
+    '4. Or raise the storage in the OCI console (a person with OCI rights; storage auto-scaling is a separate setting).',
+    `5. ${LAST}`].join('\n') },
+  atp_finding: { title: 'An ATP check found something', body: [
+    '# An ATP check found something',
+    '1. In DBOps: the ATP database › Checks (or the tab named in the alert). The finding says what and why.',
+    '2. Sequence near its maximum: raise MAXVALUE or move to a bigger key with the application owner, before inserts fail.',
+    '3. Automatic statistics off / statistics runs failing: the optimizer plans from old numbers; ask why it was switched off before switching it on.',
+    '4. ORA-01555 / undo-space errors: find the long query (Workload) and the batch that runs beside it.',
+    '5. Once fixed, the finding goes away after the next nightly check (or press "Run all checks now").',
+    `6. ${LAST}`].join('\n') },
   dbops_health: { title: 'DBOps itself', body: [
     '# DBOps itself',
     '1. A collector stopped: check Admin › Collectors and the agents on the servers.',

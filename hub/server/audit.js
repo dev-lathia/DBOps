@@ -72,6 +72,8 @@ const ROUTES = [
   // Batch 85: the DBOps account on an ATP database changed / its wallet replaced (detail.applied = false when the login test failed)
   { m: 'POST', re: /^\/api\/atp\/account$/, cat: 'REGISTRY', action: 'atp_account_changed', tt: 'DATABASE', fields: ['database_id', 'user', 'alias'] },
   { m: 'POST', re: /^\/api\/atp\/wallet\/replace$/, cat: 'REGISTRY', action: 'atp_wallet_replaced', tt: 'DATABASE', fields: ['database_id'] },
+  // Batch 86: auto-scaling of an ATP set on / off / unset (it changes how the timeline reads CPU_COUNT)
+  { m: 'PUT', re: /^\/api\/atp\/history\/autoscale$/, cat: 'REGISTRY', action: 'atp_autoscale_set', tt: 'DATABASE', fields: ['database_id', 'autoscale'] },
   // ---- agents
   { m: 'POST', re: /^\/api\/agent\/enroll$/, cat: 'AGENT', action: 'agent_enrolled', tt: 'SERVER', label: (b) => dig(b, 'host.hostname'), fields: ['host.hostname', 'host.install_dir', 'version'] },
   { m: 'POST', re: /^\/api\/registry\/servers\/(\d+)\/(regenerate|revoke|setup)$/, cat: 'AGENT', action: (o, m) => 'agent_' + m[2], tt: 'SERVER', id: 1 },

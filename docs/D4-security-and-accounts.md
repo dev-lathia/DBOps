@@ -94,6 +94,11 @@ Created by the agent, running as the OS user `oracle` with `sqlplus / as sysdba`
 - **Wallet:** DBOps reads the expiry from the wallet's README or its certificates (never the private key) and alerts at 60 / 30 / 7 days. "Replace wallet" (manage.settings, audited `atp_wallet_replaced`) logs in through the new wallet before it is swapped in; the old one is kept until that works.
 - **Not yet:** DBOps does not rotate the ATP account's password (that needs a write on the ATP: Batch 89, with a typed confirmation). The bucket credential stays with the account that owns it (Batch 88).
 
+### 4.x Added in Batch 86 (migration 060)
+- **The sampler and the nightly check only read.** The sampler's six statements and the nightly check's packs are the same kind of constant SELECTs as the tabs (checked at import). They run without a person and, like telemetry, are not in `ACT_RUN_LOG`; `CUR_ATP_SWEEP` says when the nightly check ran and what it could not read. "Check all tabs now" runs as the person and each read is audited like a tab read.
+- **Nothing secret is stored:** `MET_ATP_*` hold numbers and service names; `CUR_ATP_FINDINGS` holds titles such as a sequence or table name (the same text the Checks tab shows), never row data.
+- **Auto-scaling on / off** is a note about the ATP (manage.settings, audited `atp_autoscale_set` with the value); DBOps never changes anything on the ATP or in OCI.
+
 ## 5. Rotation
 `CFG_CREDENTIAL_POLICY`: expiry **180** days, rotate after **150**, warn **14** days before; **RND / DEV / TEST rotate automatically**; **PROD only after an approval click** (and a notification). Rotation = new random password in a temp file → `ALTER USER` → test login → atomic swap of the file → audit row. ATP's account is not rotated by DBOps yet: the dedicated account exists from Batch 85; rotating it (a write on the ATP) comes with Batch 89. Its password expiry is watched (alert `atp_access`).
 

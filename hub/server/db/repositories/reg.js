@@ -452,3 +452,14 @@ export async function atpAccessTarget(conn, databaseId) {
 export async function setAtpUserAlias(conn, databaseId, user, alias) {
   await conn.execute(SQL.ATP_ACCESS_UPDATE_USER_ALIAS, { u: String(user).slice(0, 128), a: String(alias).slice(0, 256), i: Number(databaseId) });
 }
+
+// ---------------------------------------------------------------- Batch 86 (migration 060): ATP auto-scaling setting
+// [{ id, name, environment, autoscale: true | false | null }]
+export async function atpAutoscaleAll(conn) {
+  return (await conn.execute(SQL.ATP_AUTOSCALE_SELECT_ALL)).rows.map((r) => ({ id: Number(r[0]), name: r[1], environment: r[2], autoscale: r[3] == null ? null : Number(r[3]) === 1 }));
+}
+// v: true | false | null; returns the rows changed (0 = not an ATP database)
+export async function setAtpAutoscale(conn, databaseId, v) {
+  const r = await conn.execute(SQL.ATP_AUTOSCALE_UPDATE, { d: Number(databaseId), v: v == null ? null : v ? 1 : 0 });
+  return r.rowsAffected || 0;
+}

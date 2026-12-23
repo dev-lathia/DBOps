@@ -368,3 +368,7 @@ export function deleteDbAccountsNotReported(did, seen) {
 export const ATP_ACCESS_SELECT_DATABASE = `SELECT id, db_name, environment, db_type, atp_alias, atp_user, atp_wallet_name FROM dbops_admin.reg_databases WHERE id = :id`;
 // "Use this account": the registry shows the new user and service (binds: u a i)
 export const ATP_ACCESS_UPDATE_USER_ALIAS = `UPDATE dbops_admin.reg_databases SET atp_user = :u, atp_alias = :a WHERE id = :i AND db_type = 'ATP'`;
+
+// ---- Batch 86 (migration 060): REG_DATABASES.ATP_AUTOSCALE (1 on, 0 off, NULL not set = taken as on)
+export const ATP_AUTOSCALE_SELECT_ALL = `SELECT id, db_name, environment, atp_autoscale FROM dbops_admin.reg_databases WHERE db_type = 'ATP' ORDER BY id`;
+export const ATP_AUTOSCALE_UPDATE = `UPDATE dbops_admin.reg_databases SET atp_autoscale = :v WHERE id = :d AND db_type = 'ATP'`;

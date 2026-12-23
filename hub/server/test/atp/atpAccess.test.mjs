@@ -226,7 +226,7 @@ test('audit: the account change records user and alias, never the password; the 
 
 test('wiring: alert family / category / runbook, the daily check, the routes, the schema need', async () => {
   const { MIN_SCHEMA } = await import('../../config/constants.js');
-  assert.equal(MIN_SCHEMA, '059');
+  assert.ok(MIN_SCHEMA >= '059');   // 060 from Batch 86
   assert.match(src('lib/alertPlan.js'), /atp_access: 'atp'/);
   assert.match(src('lib/notifyMessage.js'), /atp_access: 'accounts'/);
   assert.match(src('lib/runbooks.js'), /\['atp_access', /);

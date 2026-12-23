@@ -11,12 +11,13 @@ import { hexToRgba } from '../../design/tokens';
 import { SectionCard } from '../../design/components/card';
 import { EnvChip, StatusDot } from '../../design/components/core';
 import { AccessDialog, AccessStrip } from './AtpAccess';   // Batch 85: the DBOps account and the wallet
+import { CardSpark } from './AtpHistory';   // Batch 86: 24 hours of CPUs in use on each card
 import { useHandoff } from '../../hooks/useHandoff';
 
 const toneCol = (c, t) => (t === 'crit' ? c.crit : t === 'warn' ? c.warn : t === 'ok' ? c.ok : c.textTertiary);
 const STATE_WORD = { ok: 'Fine', warn: 'Needs a look', crit: 'Needs action', unknown: 'Not read yet' };
 
-function DbCard({ c, db, f, onNavigate, access, onAccess }) {
+function DbCard({ c, db, f, onNavigate, access, onAccess, hist }) {
   const h = dbHealth(f); const col = toneCol(c, h);
   const open = (tab) => onNavigate && onNavigate('db-' + db.id, tab);
   const facts = [['Version', (f && f.version) || db.version || '—'], ['Size', f && f.size_gb != null ? fmtNum(f.size_gb, 1) + ' GB' : '—'], ['Service', db.atpAlias || '—'], ['Up', (f && f.uptime) || '—']];
@@ -33,6 +34,7 @@ function DbCard({ c, db, f, onNavigate, access, onAccess }) {
       <div className="px-5 pb-3 grid grid-cols-2 gap-x-4 gap-y-2">
         {facts.map(([k, v]) => (<div key={k} className="min-w-0"><p className="text-[11px]" style={{ color: c.textTertiary }}>{k}</p><p className="text-xs mono truncate" data-tip={String(v)} data-tip-cut="">{v}</p></div>))}
       </div>
+      <CardSpark c={c} h={hist} />
       <AccessStrip c={c} a={access} onOpen={() => onAccess(db.id)} />
       <div className="mt-auto px-3 py-2 flex gap-1 overflow-hidden" style={{ borderTop: `1px solid ${c.hairline}` }}>
         {[['overview', 'Overview'], ['compute', 'Compute'], ['storage', 'Storage'], ['bucket', 'Bucket']].map(([t, l]) => (
@@ -49,6 +51,9 @@ export function AtpNodePage({ c, server, fleetDbs, onNavigate, canManage = false
   const [access, setAccess] = useState({}); const [accessFor, setAccessFor] = useState(null);
   const loadAccess = () => api('/api/atp/access/all').then((r) => setAccess(Object.fromEntries(((r && r.databases) || []).map((x) => [x.database_id, x])))).catch(() => setAccess({}));
   useEffect(() => { loadAccess(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [hist, setHist] = useState({});
+  useEffect(() => { let on = true; api('/api/atp/history/all').then((r) => { if (on) setHist(Object.fromEntries(((r && r.databases) || []).map((x) => [x.database_id, x]))); }).catch(() => { if (on) setHist({}); }); return () => { on = false; }; }, []);
+  const ceil = Object.values(hist).filter((x) => x.state && x.state.key === 'ceiling').length;
   useHandoff('dbops.atpAccess', (id) => setAccessFor(Number(id)));
   useEffect(() => { let on = true; api('/api/atp/buckets').then((r) => { if (on) setBuckets((r && r.buckets) || []); }).catch(() => { if (on) setBuckets([]); }); return () => { on = false; }; }, []);
   const hs = dbs.map((d) => dbHealth(byId[d.id]));
@@ -64,7 +69,7 @@ export function AtpNodePage({ c, server, fleetDbs, onNavigate, canManage = false
           <p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>Autonomous databases reached by the hub through their wallets — no agent, no operating system.</p>
         </div>
         <div className="flex items-center gap-5 flex-wrap">
-          {[['Databases', dbs.length, null], ['Need action', n.crit, n.crit ? c.crit : null], ['To watch', n.warn, n.warn ? c.warn : null], ['Wallets ≤ 30 d', soon, soon ? c.warn : null], ['Buckets', buckets ? buckets.length : '—', null]].map(([k, v, col]) => (
+          {[['Databases', dbs.length, null], ['Need action', n.crit, n.crit ? c.crit : null], ['To watch', n.warn, n.warn ? c.warn : null], ['At the ceiling', ceil, ceil ? c.warn : null], ['Wallets ≤ 30 d', soon, soon ? c.warn : null], ['Buckets', buckets ? buckets.length : '—', null]].map(([k, v, col]) => (
             <div key={k} className="text-right"><p className="text-[22px] leading-none mono font-medium" style={{ color: col || c.textPrimary }}>{v}</p><p className="eyebrow mt-1" style={{ color: c.textTertiary }}>{k}</p></div>))}
         </div>
       </div>
@@ -73,7 +78,7 @@ export function AtpNodePage({ c, server, fleetDbs, onNavigate, canManage = false
         <SectionCard c={c} title="Databases"><p className="p-5 text-sm" style={{ color: c.textTertiary }}>No ATP database is registered yet. Admin › Registry › Add an ATP database (upload its wallet).</p></SectionCard>
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
-          {dbs.map((d) => <DbCard key={d.id} c={c} db={d} f={byId[d.id]} onNavigate={onNavigate} access={access[d.id]} onAccess={setAccessFor} />)}
+          {dbs.map((d) => <DbCard key={d.id} c={c} db={d} f={byId[d.id]} onNavigate={onNavigate} access={access[d.id]} onAccess={setAccessFor} hist={hist[d.id]} />)}
         </div>
       )}
 
@@ -91,7 +96,7 @@ export function AtpNodePage({ c, server, fleetDbs, onNavigate, canManage = false
           <div className="p-5 flex flex-col gap-3 text-xs" style={{ color: c.textSecondary }}>
             <p className="flex items-start gap-2.5"><Database size={14} style={{ color: c.textTertiary, marginTop: 1 }} />The hub connects to each database itself, through that database's wallet. Reads are SELECT-only; every live read is in the audit log.</p>
             <p className="flex items-start gap-2.5"><KeyRound size={14} style={{ color: c.textTertiary, marginTop: 1 }} />Wallets and passwords stay in the hub's private folder and never reach the browser. Each database's own read-only account and its wallet's expiry: the key line on its card.</p>
-            <p className="flex items-start gap-2.5"><Cloud size={14} style={{ color: c.textTertiary, marginTop: 1 }} />Not visible from SQL: the base ECPU count, the auto-scaling switch and Oracle's own backup list (OCI console).</p>
+            <p className="flex items-start gap-2.5"><Cloud size={14} style={{ color: c.textTertiary, marginTop: 1 }} />Not visible from SQL: the base ECPU count, the auto-scaling switch and Oracle's own backup list (OCI console). DBOps samples each ATP every 5 minutes and reads its base and ceiling from the samples (the line on each card).</p>
             {envs.length > 1 && <p className="text-[11px]" style={{ color: c.textTertiary }}>Environments here: {envs.join(', ')}.</p>}
           </div>
         </SectionCard>
