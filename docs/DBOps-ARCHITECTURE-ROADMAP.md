@@ -201,6 +201,13 @@ agent/
 - **Indexes:** `(entity_id, metric_time)` on every `MET_` table.
 - **With the Partitioning option** (licence decision): interval-partition `MET_*_RAW` by day and drop old partitions instead of deleting rows.
 - **Charts** read the right resolution automatically: raw for ≤ 24 h, hourly for ≤ 90 d, daily beyond.
+- **Built (Batch 40):**
+  - tables `CFG_RETENTION`, `MET_SERVER_1H/1D`, `MET_DB_1H`, `MET_TABLESPACE_1D`, `DBOPS_MAINT_STATE/LOG`;
+  - package `DBOPS_MAINT`, run by the hourly scheduler job `DBOPS_MAINT_HOURLY`, owned by DBOPS_ADMIN (no hub involvement);
+  - view `MET_TABLESPACE_CAPACITY_V`, which replaces the hub's read of the MV;
+  - the runner `database/dbops_migrate.sh`.
+  - Operational detail: `DBOps-DB-MAINTENANCE.md`.
+  - **Not yet:** the hub doesn't chart from the roll-ups (phase G server detail); the MV is not dropped; there's no Admin screen for `CFG_RETENTION` (phase G).
 
 ### 5.5 Monitoring users on target databases (naming + rotation)
 **Naming encodes where the user lives and what it may do:**
@@ -250,7 +257,7 @@ agent/
 | Phase | Scope | Why this order |
 |---|---|---|
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
-| **B: Data hygiene** | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
+| **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** | New profile, user naming, `rotate_db_credential` + policy + tracking, SEPS wallet | Removes plaintext and non-expiring passwords. |
 | **D: Code reform** | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |

@@ -1406,8 +1406,12 @@ async function listCapacityTablespaces(dbId) {
                 TO_CHAR(c.collected_at,'YYYY-MM-DD HH24:MI:SS')
          FROM dbops_admin.cur_tablespace_status c ORDER BY c.db_id, c.ts_name`;
     const cr = await conn.execute(cur, dbId ? [Number(dbId)] : []);
-    // 2) latest day's growth/prediction per (db, tablespace) from the capacity MV.
-    //    The MV is a daily rollup; take the most recent day_bucket per tablespace.
+    // 2) growth/prediction per (db, tablespace). Batch 40 (migration 044): MET_TABLESPACE_CAPACITY_V, one row per tablespace,
+    //    REGR_SLOPE of the daily used % (MET_TABLESPACE_1D) over the last 90 days. Before 044 is applied (view missing or not
+    //    granted) the old MET_TABLESPACE_DAILY_MV query below is used, unchanged.
+    const growV = `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
+                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
+         FROM dbops_admin.met_tablespace_capacity_v m` + (dbId ? ` WHERE m.database_id = :id` : '');
     const grow = dbId
       ? `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
                 m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
@@ -1424,7 +1428,12 @@ async function listCapacityTablespaces(dbId) {
                                 FROM dbops_admin.met_tablespace_daily_mv m2
                                WHERE m2.database_id = m.database_id
                                  AND m2.tablespace_name = m.tablespace_name)`;
-    const gr = await conn.execute(grow, dbId ? [Number(dbId)] : []);
+    let gr;
+    try { gr = await conn.execute(growV, dbId ? [Number(dbId)] : []); }
+    catch (e) {
+      if (!/ORA-00942|ORA-00904|ORA-01031|ORA-04063/.test(String(e.message))) throw e;
+      gr = await conn.execute(grow, dbId ? [Number(dbId)] : []);
+    }
     // index growth by (db_id|ts_name)
     const gmap = {};
     for (const g of (gr.rows || [])) {
@@ -1450,7 +1459,7 @@ async function listCapacityTablespaces(dbId) {
         autoextensible: autoextensible || null,
         status: status || null,
         collected_at: collected_at || null,
-        // capacity prediction (from the MV; null below 7-day history)
+        // capacity prediction (MET_TABLESPACE_CAPACITY_V, or the old MV before migration 044; null below 7 days of history)
         growth_pct_per_day: g ? g.growth_pct_per_day : null,
         predicted_full_date: g ? g.predicted_full_date : null,
         history_days: g ? g.hist_days : null,

@@ -1,0 +1,75 @@
+# DBOps database — maintenance runbook (migrations, retention, roll-ups)
+
+> **Since Batch 40 (Phase B).** Covers how schema changes are applied and how history is kept bounded.
+> Design background: `DBOps-ARCHITECTURE-ROADMAP.md` §5.4 (and bug B6 in §1.2).
+
+## 1. Migrations: `database/dbops_migrate.sh`
+Run it as the `oracle` OS user on the DBOps database host, never as root. `ORACLE_HOME` must be set, and `ORACLE_SID` must name the CDB that holds the DBOps PDB.
+
+| Command | What it does |
+|---|---|
+| `status` | Lists what is recorded, what is pending, and any applied file edited since. |
+| `plan` | Lists the files `apply` would run, in order. Runs nothing. |
+| `baseline 042` | Records files numbered ≤ 042 as already present. Done once per database; runs nothing. |
+| `apply` | Runs every pending file in name order, stopping at the first failure. |
+| `apply --only FILE` | Runs one pending file. |
+
+Always pass `--pdb <PDB> --service <listener service of that PDB>`, e.g. `--pdb DBOPS_PDB --service dbops`.
+
+**Rules:**
+- **Never edit a migration that has been applied.** `apply` refuses (exit 3) when a recorded file's checksum changed. Write a new, higher-numbered file instead.
+- **Containers:** new migrations do not contain `ALTER SESSION SET CONTAINER`; the runner connects straight into the PDB.
+- **Re-runnable:** a migration must be safe to run twice (check before CREATE; use `MERGE … WHEN NOT MATCHED` for seed rows).
+- **What the runner does to DBOPS_ADMIN:** for the run only, it gives the account `CREATE SESSION` and a random password (never shown, never on a command line). Afterwards it always puts the account back as it found it: privilege revoked, new random password expired, lock restored.
+- **Record:** every applied file has a row in `DBOPS_ADMIN.DBOPS_SCHEMA_VERSION` (file, sha256, when, OS user, seconds).
+
+## 2. Retention: `CFG_RETENTION`
+The hourly job `DBOPS_MAINT_HOURLY` calls `DBOPS_MAINT.hourly`. Each run does the roll-ups first, then the purges below.
+
+| Table | Keeps | Notes |
+|---|---|---|
+| `MET_SERVER_RAW` | 14 days | One row per agent push. Rolled up first. |
+| `MET_SERVER_1H` | 90 days | avg / max / p95 CPU, memory, disks, load |
+| `MET_SERVER_1D` | 2 years | |
+| `MET_DB_RAW` | 14 days | State changes stay in `MET_STATUS_TRANSITIONS`. |
+| `MET_DB_1H` | 400 days | Samples per hour and status. An hour with too few samples means DBOps didn't hear from the DB. |
+| `MET_TABLESPACE_RAW` | 30 days | **Starts inactive.** Turned on once the new forecast agrees with the old MV (Batch 40 APPLY §8). |
+| `MET_TABLESPACE_1D` | 5 years | The input of the capacity forecast. |
+| `MET_STATUS_TRANSITIONS` | 2 years | |
+| `AUDIT_EVENTS` | 2 years | Raise it if policy requires a longer audit retention. |
+| `ACT_RUN_LOG` | 400 days | **Finished** rows only. The job queue (PENDING / DISPATCHED / RUNNING) is never touched. |
+| `ACT_RUN_LOG` → `TRIM_READ_OUTPUT` | 30 days | Clears only the OUTPUT payload of finished READ actions. Who, what, when and the outcome stay. |
+| `DBOPS_MAINT_LOG` | 90 days | The job's own log. |
+| *(hub)* `MET_ARCH_RAW` 90 d, `MET_RMAN_JOBS` 365 d, `NOTIFICATIONS` 30 d | | Still trimmed by the hub, as before. |
+
+**Change a rule** (as DBOPS_ADMIN, or as SYS with the owner prefix):
+```sql
+UPDATE dbops_admin.cfg_retention SET keep_days = 60, updated_at = SYSTIMESTAMP WHERE table_name = 'MET_SERVER_RAW' AND action = 'PURGE';
+UPDATE dbops_admin.cfg_retention SET is_active = 0 WHERE table_name = 'AUDIT_EVENTS';     -- pause one rule
+COMMIT;
+```
+
+**Safety built in:**
+- Raw rows are never purged before they are rolled up (the watermarks are in `DBOPS_MAINT_STATE`).
+- Deletes run 5,000 rows at a time, with a commit after each batch.
+- Each rule gets at most 5 minutes per run; the rest continues next hour.
+- A failing rule is logged and the others continue.
+
+## 3. Checking on it
+```sql
+-- as SYS in the DBOps PDB, or use sql/b40_status.sql from the Batch 40 zip
+SELECT step, table_name, rows_affected, seconds, outcome, message FROM dbops_admin.dbops_maint_log ORDER BY id DESC FETCH FIRST 20 ROWS ONLY;
+SELECT job_name, enabled, state, last_start_date, next_run_date, failure_count FROM dba_scheduler_jobs WHERE owner = 'DBOPS_ADMIN';
+```
+- **Dry run:** `EXEC dbops_admin.dbops_maint.run_all(p_dry_run => TRUE)`. Roll-ups run as normal; purges only count the rows they would remove.
+- **Pause everything:** `EXEC DBMS_SCHEDULER.DISABLE('DBOPS_ADMIN.DBOPS_MAINT_HOURLY')`.
+
+## 4. Capacity forecast
+`MET_TABLESPACE_CAPACITY_V` (read by `/api/capacity/tablespaces`) gives one row per tablespace:
+- **growth % per day:** the regression slope of the daily average used % over the last 90 days. It needs at least 7 days of history.
+- **predicted full date:** today + (100 − latest used %) ÷ slope. Shown only when growth is positive and the date is within 10 years.
+
+Used % is "of what the tablespace can grow to" (autoextend-aware), the same figure the alerts use. The old `MET_TABLESPACE_DAILY_MV` is left in place, and the hub falls back to it if the view is missing. Drop the MV in a later migration once nothing reads it.
+
+## 5. Licence note
+No licensed option is used. With the Partitioning option, the `MET_*_RAW` tables could be interval-partitioned by day, and the purge would become a partition drop (see `DBOps-LICENSED-FEATURES-PROPOSAL.md` §3).
