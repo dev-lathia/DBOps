@@ -21,7 +21,8 @@ atp_wallet/
 *.pem
 *.key
 *wallet*.zip
-*credential*
+*.cred
+credentials.json
 
 # Logs & backups
 *.log
