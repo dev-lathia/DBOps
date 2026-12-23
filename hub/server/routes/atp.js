@@ -1,0 +1,80 @@
+// routes/atp.js — moved verbatim from index.js handleApiImpl (Batch 48, code reform D3b). The route blocks are unchanged;
+// they run inside atpRoutes() with the same six request names, and fall through (NOT_HANDLED) when none of them matches.
+// ATP: buckets, bucket objects, packs, wallet upload, test, register.
+import { requirePerm } from '../http/helpers.js';
+import * as agent from '../agent.js';
+import * as atp from '../atp.js';
+import { NOT_HANDLED } from './notHandled.js';
+
+export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
+  // ===== Batch 30 (F-2a): ATP Object-Storage "Bucket" view — READ-ONLY (a SELECT over DBMS_CLOUD.LIST_OBJECTS), manual trigger only =====
+  // view.details like every other live read; env-scoped to the ATP database; audited in ACT_RUN_LOG. The browser sends IDs only.
+  if (pathname === '/api/atp/buckets' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await agent.listAtpBuckets(guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/bucket-objects' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    try { return send(200, await agent.readAtpBucket(sp.get('database_id'), sp.get('bucket_id'), guard.user, { limit: sp.get('limit') })); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  // Batch 31b (F-2c): ATP Bucket browser — every active bucket in one read (same SELECT-only path, one audit row, busy lock shared).
+  if (pathname === '/api/atp/bucket-objects/all' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    try { return send(200, await agent.readAtpBucketsAll(sp.get('database_id'), guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+
+  // Batch 31 (F-2b): ATP Resources / Analysis packs — fixed SELECT-only queries, manual trigger, env-scoped, audited.
+  if (pathname === '/api/atp/pack' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    try { return send(200, await agent.readAtpPack(sp.get('database_id'), sp.get('pack'), guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+
+  // ===== Batch 15: Oracle ATP (wallet) — all admin-only; secrets never returned =====
+  if (pathname === '/api/atp/wallet' && req.method === 'POST') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await atp.stageWallet(body && body.__raw, body && body.filename)); }
+    catch (e) { return send(e.status || 400, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/test' && req.method === 'POST') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await atp.testStage(body || {})); }
+    catch (e) { return send(e.status || 400, { error: e.message }); }
+  }
+  if (pathname === '/api/atp/databases' && req.method === 'POST') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const b = body || {}; let reg = null;
+    try {
+      if (!b.stage_id || !b.alias || !b.user || !b.password) return send(400, { error: 'wallet, service, user and password are required' });
+      const t = b.skip_test ? null : await atp.testStage(b);          // identity is learned from the database when it is reachable
+      reg = await agent.registerAtpDatabase({ name: b.name, environment: b.environment, alias: b.alias, user: b.user, identity: t && t.ok ? t.identity : null, createdBy: guard.user.userId });
+      const { walletName } = atp.commitStage({ stage_id: b.stage_id, dbId: reg.id, alias: b.alias, user: b.user, password: b.password, wallet_password: b.wallet_password });
+      await agent.setAtpWalletName(reg.id, walletName);
+      agent.atpPollOnce().catch(() => {});                              // first telemetry right away, not after the next cycle
+      return send(200, { ok: true, database: reg, verified: !!(t && t.ok), test: t ? { ok: t.ok, kind: t.kind, message: t.message } : null });
+    } catch (e) {
+      if (reg) { try { await agent.removeDatabase(reg.id, guard.user); } catch (_) { /* best effort rollback of the registry row */ } }
+      return send(e.status || 400, { error: e.message });
+    }
+  }
+  if (/^\/api\/atp\/stage\/[a-f0-9]{24}$/.test(pathname) && req.method === 'DELETE') {
+    const guard = requirePerm(req, 'manage.settings');
+    if (guard.err) return send(guard.err.code, guard.err);
+    atp.discardStage(pathname.split('/')[4]); return send(200, { ok: true });
+  }
+
+  return NOT_HANDLED;
+}
