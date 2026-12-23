@@ -1,7 +1,7 @@
 // features/shell/navigation.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // Breadcrumbs, search, command palette, notifications, live chip, theme toggle, fleet strip.
 import { GOTO_HINT } from '../../lib/shortcuts';   // Batch 70
-import { AlertTriangle, Bell, BellRing, BookOpen, CalendarDays, CheckCircle2, ChevronRight, Circle, Clock, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellRing, BookOpen, Megaphone, CalendarDays, CheckCircle2, ChevronRight, Circle, Clock, Cloud, CornerDownLeft, Database, FileText, Info, KeyRound, LayoutDashboard, Moon, Plus, RefreshCw, Search, Server, Settings, Sparkles, Sun, TrendingUp, User, Users, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chip, StatusDot } from '../../design/components/core';
 import { envHue, healthTint, hexToRgba } from '../../design/tokens';
@@ -27,6 +27,7 @@ export function getPath(selectedId, dbTab, servers) {
   if (selectedId === 'about') return [{ id: 'about', label: 'About DBOps' }];   // Batch 67
   if (selectedId === 'maintenance') return [{ id: 'maintenance', label: 'Planned downtime' }];   // Batch 75
   if (selectedId === 'reports') return [{ id: 'reports', label: 'Reports' }];   // Batch 77
+  if (selectedId === 'broadcasts') return [{ id: 'broadcasts', label: 'Broadcasts' }];   // Batch 80
   if (selectedId === 'admin-users') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-users', label: 'Users & roles' }];
   if (selectedId === 'admin-registry') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-registry', label: 'Registry' }];
   if (selectedId === 'admin-collectors') return [{ id: 'admin', label: 'Admin', clickable: false }, { id: 'admin-collectors', label: 'Collectors' }];
@@ -101,7 +102,7 @@ export function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
     </div>
   );
 }
-export function NotificationBell({ c, n, onNavigate }) {
+export function NotificationBell({ c, n, onNavigate, team, TeamList, onOpenTeam }) {   // team / TeamList / onOpenTeam: Batch 80
   const [open, setOpen] = useState(false); const [only, setOnly] = useState('all'); const ref = useRef(null);
   const close = useCallback(() => { setOpen(false); if (n.unread > 0) n.markRead(); }, [n]);
   useEffect(() => {
@@ -112,25 +113,27 @@ export function NotificationBell({ c, n, onNavigate }) {
     return () => { document.removeEventListener('mousedown', away); window.removeEventListener('keydown', esc); };
   }, [open, close]);
   const sevCol = (s) => (s === 'crit' ? c.crit : s === 'warn' ? c.warn : s === 'ok' ? c.ok : c.signal);
+  const teamN = (team && team.unseen) || 0;   // Batch 80
   const items = n.items.filter((x) => only === 'all' || (only === 'problems' ? x.severity === 'crit' || x.severity === 'warn' : true));
   const go = (x) => { if (x.databaseId != null) onNavigate('db-' + x.databaseId); else if (x.serverId != null) onNavigate('srv-' + x.serverId); close(); };
   return (
     <div className="relative" ref={ref}>
       <button onClick={() => (open ? close() : setOpen(true))} className="focusable relative p-1.5 rounded-md transition-colors duration-150" title="Notifications" aria-label="Notifications" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
-        {n.unread > 0 ? <BellRing size={14} style={{ color: c.signal }} /> : <Bell size={14} style={{ color: c.textSecondary }} />}
-        {n.unread > 0 && <span className="absolute -top-1.5 -right-1.5 text-[10px] mono px-1 rounded-full" style={{ backgroundColor: c.crit, color: '#fff', minWidth: 16, textAlign: 'center' }}>{n.unread > 99 ? '99+' : n.unread}</span>}
+        {n.unread + teamN > 0 ? <BellRing size={14} style={{ color: c.signal }} /> : <Bell size={14} style={{ color: c.textSecondary }} />}
+        {n.unread + teamN > 0 && <span className="absolute -top-1.5 -right-1.5 text-[10px] mono px-1 rounded-full" style={{ backgroundColor: n.unread ? c.crit : c.signal, color: n.unread ? '#fff' : c.onSignal, minWidth: 16, textAlign: 'center' }}>{n.unread + teamN > 99 ? '99+' : n.unread + teamN}</span>}
       </button>
       {open && (
         <div className="absolute right-0 mt-2 rounded-lg shadow-xl z-50 flex flex-col" style={{ width: 400, maxHeight: 520, backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>
           <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}>
             <h2 className="text-sm font-medium">Notifications</h2>
             <div className="flex items-center gap-2">
-              <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['all', 'All'], ['problems', 'Problems']].map(([v, l]) => <Chip key={v} c={c} active={only === v} onClick={() => setOnly(v)}>{l}</Chip>)}</div>
-              <button onClick={() => n.markRead()} disabled={n.unread === 0} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: n.unread ? c.signal : c.textTertiary }}>Mark all read</button>
+              <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['all', 'All'], ['problems', 'Problems'], ...(team ? [['team', 'Team' + (teamN ? ' · ' + teamN : '')]] : [])].map(([v, l]) => <Chip key={v} c={c} active={only === v} onClick={() => setOnly(v)}>{l}</Chip>)}</div>
+              {only !== 'team' && <button onClick={() => n.markRead()} disabled={n.unread === 0} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: n.unread ? c.signal : c.textTertiary }}>Mark all read</button>}
             </div>
           </div>
           <div style={{ overflowY: 'auto' }}>
-            {!n.ready ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Notifications need migration 025 on the database.</p>
+            {only === 'team' && TeamList ? <TeamList c={c} team={team} onOpenAll={(id) => { close(); onOpenTeam(id); }} />
+              : !n.ready ? <p className="p-5 text-xs" style={{ color: c.textTertiary }}>Notifications need migration 025 on the database.</p>
               : items.length === 0 ? <p className="p-6 text-sm text-center" style={{ color: c.textTertiary }}>{only === 'problems' ? 'No problems reported.' : 'No events yet.'}</p>
               : items.map((x) => { const Icon = x.severity === 'ok' ? CheckCircle2 : x.severity === 'info' ? Circle : AlertTriangle; const unread = x.id > n.lastSeen; return (
                 <button key={x.id} onClick={() => go(x)} className="focusable row-hover w-full text-left flex items-start gap-3 px-4 py-3" style={{ borderTop: `1px solid ${c.hairline}`, backgroundColor: unread ? hexToRgba(sevCol(x.severity), 0.06) : 'transparent' }}>
@@ -189,7 +192,7 @@ export function ThemeToggle({ c, mode, onToggle }) {
 export function paletteItems({ servers, fleet, perms, actions }) {
   const fd = Object.fromEntries((((fleet && fleet.data) || {}).databases || []).map((d) => [d.id, d]));
   const out = [];
-  const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell], ['maintenance', 'Planned downtime', Clock], ['reports', 'Reports — daily, weekly, monthly', CalendarDays],   // reports: Batch 77
+  const pages = [['overview', 'Overview', LayoutDashboard], ['servers-list', 'All servers', Server], ['capacity', 'Capacity', TrendingUp], ['alerts', 'Alerts', Bell], ['maintenance', 'Planned downtime', Clock], ['reports', 'Reports — daily, weekly, monthly', CalendarDays], ['broadcasts', 'Broadcasts — messages to the team', Megaphone],   // reports: Batch 77
     ...(perms.includes('view.audit') ? [['audit', 'Audit log', FileText]] : []), ['admin-users', 'Users & roles', Users], ['admin-registry', 'Registry — add servers & databases', Plus],
     ['admin-collectors', 'Collectors', RefreshCw], ['admin-credentials', 'Database accounts', KeyRound], ['admin-settings', 'System settings', Settings], ['admin-notify', 'External notifications — email, Google Chat, webhooks', BellRing], ['admin-runbooks', 'Runbooks — what to do per alert', BookOpen], ['profile', 'Profile & appearance', User], ['about', "About DBOps — versions & what's new", Info]];
   for (const [id, label, icon] of pages) out.push({ group: 'Pages', id, label, icon, hint: GOTO_HINT[id], hay: label });   // hint: Batch 70

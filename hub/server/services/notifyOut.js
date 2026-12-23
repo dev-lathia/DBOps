@@ -142,6 +142,22 @@ export async function sendReport(m, groups, cfg, label) {
   await logAll(log);
   return { sent: log.filter((x) => x.ok).length, failed: log.filter((x) => !x.ok).length, emails: emails.length, spaces: dests.length, errors };
 }
+// ---- Batch 80: a team broadcast to Google Chat spaces (the spaces of the @groups in it). One card per space, logged as event
+// 'broadcast' in the same delivery log; a failure rings the bell like any other. Returns { sent, failed, errors }. Never throws.
+export async function sendChatCards(destIds, card, title, cfg) {
+  const destById = new Map(cfg.dests.map((d) => [d.id, d]));
+  const dests = [...new Set(destIds)].map((id) => destById.get(id)).filter((d) => d && d.active && d.dtype === 'GCHAT');
+  const log = [];
+  for (const d of dests) {
+    let r; let sec = null; try { sec = getSecret(d.id); } catch (e) { r = { ok: false, error: e.message }; }
+    if (!r) r = !sec || !sec.url ? { ok: false, error: 'the address of this destination is missing on the hub (enter it again)' }
+      : await twice(() => postJson(sec.url, card, d.header_name && sec.header_value ? { [d.header_name]: sec.header_value } : {}));
+    log.push({ event: 'broadcast', channel: 'GCHAT', dest_id: d.id, target: d.name + ' (' + d.masked + ')', ok: r.ok, error: r.error, title: String(title || '').slice(0, 300) });
+  }
+  for (const row of log) if (!row.ok) bellOnFailure(row);
+  await logAll(log);
+  return { sent: log.filter((x) => x.ok).length, failed: log.filter((x) => !x.ok).length, errors: log.filter((x) => !x.ok).map((x) => x.target.replace(/ \(.*$/, '') + ': ' + x.error) };
+}
 export async function saveSettingValue(key, value, user) { await write((conn) => ntoRepo.setSetting(conn, key, value, who(user))); }
 
 // ---- the dispatcher

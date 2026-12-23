@@ -81,6 +81,10 @@ const ROUTES = [
   { m: 'POST', re: /^\/api\/alerts\/\d+\/fix$/, cat: 'ALERTS', action: 'alert_fix_recorded', fields: ['text'] },   // Batch 79 (the script stays on the alert, not in the audit row)
   { m: 'PUT', re: /^\/api\/runbooks$/, cat: 'SETTINGS', action: 'runbook_saved', fields: ['kind', 'environment', 'title'] },   // Batch 79 (the old text is in ALR_RUNBOOK_HIST)
   { m: 'DELETE', re: /^\/api\/runbooks\/[a-z_]{1,40}\/[A-Z]{1,20}$/, cat: 'SETTINGS', action: 'runbook_deleted', fields: [] },   // Batch 79
+  { m: 'POST', re: /^\/api\/broadcasts$/, cat: 'TEAM', action: 'broadcast_sent', fields: ['level', 'reply_needed', 'gchat'] },   // Batch 80 (label = the @ list; the text stays in TB_BROADCASTS)
+  { m: 'POST', re: /^\/api\/broadcasts\/templates$/, cat: 'SETTINGS', action: 'broadcast_template_added', label: (b) => b && b.name, fields: ['name', 'level'] },   // Batch 80
+  { m: 'PUT', re: /^\/api\/broadcasts\/templates\/\d+$/, cat: 'SETTINGS', action: 'broadcast_template_changed', label: (b) => b && b.name, fields: ['name', 'level'] },   // Batch 80
+  { m: 'DELETE', re: /^\/api\/broadcasts\/templates\/\d+$/, cat: 'SETTINGS', action: 'broadcast_template_deleted', fields: [] },   // Batch 80
   { m: 'POST', re: /^\/api\/maintenance(\/now)?$/, cat: 'MAINTENANCE', action: 'maintenance_planned', fields: ['scope_type', 'scope_id', 'environment', 'reason', 'starts_at', 'ends_at', 'recur', 'recur_days', 'recur_until', 'minutes', 'status'] },   // Batch 75
   { m: 'POST', re: /^\/api\/maintenance\/\d+\/(confirm|end)$/, cat: 'MAINTENANCE', action: 'maintenance_changed', fields: [] },   // Batch 75
   { m: 'POST', re: /^\/api\/ora-ignore\/apply$/, cat: 'ACTION', action: 'ora_ignore_list_changed', fields: ['database_ids', 'source_id'] },   // Batch 78b: the changes are in the label / before; each database's write is its own job

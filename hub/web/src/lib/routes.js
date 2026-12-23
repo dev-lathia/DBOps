@@ -9,7 +9,7 @@
 // Anything else the shell may select in future is kept reversible as /go/<id>.
 
 const STATIC = {
-  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about', maintenance: '/maintenance', reports: '/reports',   // about: Batch 67; maintenance: Batch 75; reports: Batch 77
+  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about', maintenance: '/maintenance', reports: '/reports', broadcasts: '/broadcasts',   // about: Batch 67; maintenance: Batch 75; reports: Batch 77
   'admin-users': '/admin/users', 'admin-registry': '/admin/registry', 'admin-collectors': '/admin/collectors',
   'admin-credentials': '/admin/credentials', 'admin-settings': '/admin/settings', 'admin-notify': '/admin/notifications', 'admin-runbooks': '/admin/runbooks',   // admin-notify: Batch 76; admin-runbooks: Batch 79
 };
@@ -83,7 +83,7 @@ export function nearest(word, options) {
   return best != null && bd <= Math.max(2, Math.floor(w.length * 0.4)) ? best : null;
 }
 const PAGE_LABEL = { overview: 'Overview', 'servers-list': 'Servers', capacity: 'Capacity', alerts: 'Alerts', audit: 'Audit', profile: 'Profile', about: 'About DBOps', maintenance: 'Maintenance',
-  reports: 'Reports', 'admin-users': 'Users', 'admin-registry': 'Registry', 'admin-collectors': 'Collectors', 'admin-credentials': 'Credentials', 'admin-settings': 'Settings', 'admin-notify': 'External notifications', 'admin-runbooks': 'Runbooks' };
+  reports: 'Reports', broadcasts: 'Broadcasts', 'admin-users': 'Users', 'admin-registry': 'Registry', 'admin-collectors': 'Collectors', 'admin-credentials': 'Credentials', 'admin-settings': 'Settings', 'admin-notify': 'External notifications', 'admin-runbooks': 'Runbooks' };
 const DB_TAB_LABEL = { pdbs: 'PDBs', dataguard: 'Data Guard', alertlog: 'Alert log' };
 const tabLabel = (t) => DB_TAB_LABEL[t] || (t.charAt(0).toUpperCase() + t.slice(1));
 

@@ -42,6 +42,7 @@ import { notificationRoutes } from './routes/notifications.js';
 import { jobRoutes } from './routes/jobs.js';
 import { currentDetailRoutes } from './routes/currentDetail.js';
 import { alertRoutes } from './routes/alerts.js';   // Batch 54: alert thresholds (Admin > Settings)
+import { broadcastRoutes } from './routes/broadcasts.js';   // Batch 80
 import { oraIgnoreRoutes } from './routes/oraIgnore.js';   // Batch 78b: the ORA ignore-list editor
 import { versionRoutes } from './routes/version.js';   // Batch 67: the About page
 import { retentionRoutes } from './routes/retention.js';   // Batch 71: data retention screen
@@ -52,7 +53,7 @@ import { reportTick } from './services/reports.js';              // Batch 77: da
 import { reportRoutes } from './routes/reports.js';             // Batch 77: the report page (any signed-in user)
 import { startupVersionCheck } from './services/version.js';
 import { startDgGroupSweep } from './services/dataguard.js';   // Batch 72
-const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes, oraIgnoreRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
+const ROUTE_GROUPS = [authUserRoutes, registryRoutes, collectorRoutes, logTableRoutes, installPackageRoutes, atpRoutes, serverSetupRoutes, agentApiRoutes, currentRoutes, agentJobRoutes, actionRoutes, dbAccountRoutes, dashboardRoutes, liveRoutes, auditRoutes, notificationRoutes, jobRoutes, currentDetailRoutes, alertRoutes, broadcastRoutes, versionRoutes, retentionRoutes, maintenanceRoutes, notifyAdminRoutes, reportRoutes, oraIgnoreRoutes];   // the original order of the route blocks (+ alertRoutes, Batch 54: new paths only)
 
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

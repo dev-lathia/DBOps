@@ -123,10 +123,10 @@ const files = walk(SRC).filter((p) => /\.(jsx?|mjs)$/.test(p)).map((p) => [p.sli
 test('no spinner left: every wait is the Heartbeat, every refresh button the Refresh mark', () => {
   for (const [rel, s] of files) {
     assert.ok(!/\bLoader2\b|spin-loop|spin-once|animate-spin|lp-spin/.test(s), 'spinner in ' + rel);
-    if (/<RefreshCw\b/.test(s)) assert.equal(rel, 'design/components/ErrorBoundary.jsx', 'circular-arrow icon on a button in ' + rel);   // "Try again" after a crash stays an arrow
+    if (/<RefreshCw\b/.test(s)) assert.ok(['design/components/ErrorBoundary.jsx', 'OpsDashboard.jsx'].includes(rel), 'circular-arrow icon on a button in ' + rel);   // + the top bar's Refresh (Batch 80: plain arrow so anyone sees it)   // "Try again" after a crash stays an arrow
   }
   const marks = files.reduce((n, [, s]) => n + (s.match(/<RefreshMark\b/g) || []).length, 0);
-  assert.ok(marks >= 29, 'refresh buttons with the mark: ' + marks);
+  assert.ok(marks >= 28, 'refresh buttons with the mark: ' + marks);
   const core = files.find(([r]) => r === 'design/components/core.jsx')[1];
   assert.match(core, /export function LiveSpinner[\s\S]{0,400}<Loading /);
 });

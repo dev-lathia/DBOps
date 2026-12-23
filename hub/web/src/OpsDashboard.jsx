@@ -1,4 +1,4 @@
-import { HubLinkCard, RefreshMark } from './design/components/motion';
+import { HubLinkCard } from './design/components/motion';
 import { onReconnect } from './lib/hubLink';
 import { useState, useEffect, useRef, Fragment, useCallback, createContext, useContext, useMemo, cloneElement } from 'react';
 import {
@@ -35,6 +35,11 @@ import { useFleet } from './hooks/useFleet';
 import { LIVE_CACHE } from './hooks/useDbDetail';
 import { FONT_PX, loadPrefs } from './hooks/usePrefs';
 import { useNotifications } from './hooks/useNotifications';
+import { useTeam } from './hooks/useTeam';   // Batch 80
+import { Composer } from './features/team/Composer';   // Batch 80
+import { ImportantBanner, TeamBellList, TeamButton } from './features/team/TeamShell';   // Batch 80
+import { BroadcastsPage, focusBroadcast } from './features/team/BroadcastsPage';   // Batch 80
+import { stateToPath } from './lib/routes';   // Batch 80: the page a broadcast links to
 import { PipCtx } from './hooks/usePip';
 import { titleWithCount, useBrandStatus } from './hooks/useBrandStatus';   // Brand 1: the logo, tab icon, title and app badge follow open alerts
 import { PostConnectForm, RegistryPage, SetupBanner } from './features/registry/RegistryPage';
@@ -244,6 +249,8 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   const [toasts, setToasts] = useState([]);
   const toastApi = useMemo(() => { const push = (kind, msg) => { const id = Date.now() + Math.random(); setToasts((t) => [...t.slice(-3), { id, kind, msg, dur: kind === 'err' ? 8000 : 4500 }]); }; return { ok: (m) => push('ok', m), err: (m) => push('err', m), info: (m) => push('info', m) }; }, []);
   const notif = useNotifications(toastApi);
+  const team = useTeam(toastApi);   // Batch 80
+  const [composeOpen, setComposeOpen] = useState(false);   // Batch 80: Tell the team
   const [search, setSearch] = useState('');
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Brand 2: Ctrl K on the 404 page comes here with the search open
@@ -264,6 +271,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
       if (r.type === 'goto') { e.preventDefault(); keyAct.current.go && keyAct.current.go(r.id); }
       else if (r.type === 'help') { e.preventDefault(); setKeysOpen(true); }
       else if (r.type === 'refresh') { e.preventDefault(); keyAct.current.refresh && keyAct.current.refresh(); }
+      else if (r.type === 'tell') { e.preventDefault(); setComposeOpen(true); }   // Batch 80
     }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -321,6 +329,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
   else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} canMaint={canMaint} canRunbook={(user && user.perms || []).includes('manage.settings')} />;
   else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
+  else if (selectedId === 'broadcasts') content = <BroadcastsPage c={c} team={team} canEdit={(user && user.perms || []).includes('manage.settings')} onNavigate={navigateTo} onCompose={() => setComposeOpen(true)} />;   // Batch 80
   else if (selectedId === 'reports') content = <ReportPage c={c} />;   // Batch 77: the report emails' "Open in DBOps"
   else if (selectedId === 'profile') content = <ProfilePage c={c} user={user} theme={theme} setTheme={setTheme} prefs={prefs} setPrefs={setPrefs} />;
   else if (selectedId === 'admin-users') content = <AdminUsersPage c={c} />;
@@ -383,8 +392,8 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
           </button>
           <div className="flex items-center gap-2 shrink-0">
             <LiveChip c={c} interval={refreshInterval} setInterval={setRefreshInterval} elapsed={elapsed} options={refreshOptions} />
-            <button onClick={() => { reload(); setTick((n) => n + 1); doRefresh(); }} aria-label="Refresh now" title="Refresh now" className="focusable h-8 w-8 flex items-center justify-center rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><RefreshMark size={14} busy={spinning} /></button>
-            <NotificationBell c={c} n={notif} onNavigate={navigateTo} />
+            <button onClick={() => { reload(); setTick((n) => n + 1); doRefresh(); }} aria-label="Refresh now" title="Refresh now" className="focusable h-8 w-8 flex items-center justify-center rounded-lg" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><RefreshCw size={14} style={{ color: spinning ? c.signal : c.textSecondary, transform: spinning ? 'rotate(360deg)' : 'none', transition: spinning ? 'transform 700ms var(--ease-out), color var(--dur-1)' : 'color var(--dur-1)' }} /></button>   {/* Batch 80: the plain round arrow on the top bar, so anyone sees it is Refresh */}
+            <NotificationBell c={c} n={notif} onNavigate={navigateTo} team={team} TeamList={TeamBellList} onOpenTeam={(id) => { focusBroadcast(id); navigateTo('broadcasts'); }} />
             <ThemeToggle c={c} mode={mode} onToggle={() => setTheme(mode === 'dark' ? 'light' : 'dark')} />
             <button onClick={() => navigateTo('profile')} className="focusable h-8 w-8 rounded-full flex items-center justify-center text-xs font-semibold ml-1" style={{ backgroundColor: hexToRgba(roleColor, 0.16), color: c.mode === 'light' ? c.signal : roleColor, boxShadow: selectedId === 'profile' ? `0 0 0 2px ${roleColor}` : 'none' }} title={((user && user.username) || '') + ' · profile & settings'} aria-label="Profile and settings">{(user && user.username ? user.username[0] : (userRole && userRole[0]) || '?').toUpperCase()}</button>
             <button onClick={onLogout} className="focusable h-8 w-8 flex items-center justify-center rounded-lg row-hover" style={{ color: c.textTertiary }} title="Sign out" aria-label="Sign out"><LogOut size={15} /></button>
@@ -392,6 +401,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
         </header>
         <FleetStrip c={c} fleet={fleet} onNavigate={navigateTo} />
         <div className="relative" style={{ height: 0 }}><HubLinkCard c={c} /></div>
+        <ImportantBanner c={c} team={team} onOpenAll={(id) => { focusBroadcast(id); navigateTo('broadcasts'); }} />   {/* Batch 80 */}
         <Modal open={!!setupFor} onClose={() => setSetupFor(null)} title="Server connected — confirm its details" c={c} width={680}><div className="p-5">{setupFor && <PostConnectForm c={c} serverId={setupFor.id} onDone={async () => { setSetupFor(null); await reload(); }} />}</div></Modal>
         <ExportCtx.Provider value={{ lines: [['Page', path.map((x) => x.label).join(' › ')], ...(selectedServer ? [['Server', selectedServer.hostname], ['Environment', selectedServer.environment || '—']] : [])] }}>
         <div ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 pt-3 pb-8"><div key={selectedId} className="page-in">
@@ -401,12 +411,19 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
         </div></div>
         </ExportCtx.Provider>
       </main>
+      {/* Batch 80: Tell the team — the page you are on goes with the message */}
+      <TeamButton c={c} onClick={() => setComposeOpen(true)} />
+      <Composer c={c} open={composeOpen} onClose={() => setComposeOpen(false)} onSent={() => team.reload()}
+        view={{ id: selectedId, label: path.map((x) => x.label).join(' › '), path: stateToPath(selectedId, dbTab),
+          ...(String(selectedId).startsWith('db-') ? { entity_type: 'DATABASE', entity_id: Number(String(selectedId).slice(3)), environment: (servers.find((s) => (s.databases || []).some((d) => 'db-' + d.id === selectedId)) || {}).environment || null }
+            : selectedServer ? { entity_type: 'SERVER', entity_id: selectedServer.id, environment: selectedServer.environment || null } : {}) }} />
       <ToastHost c={c} toasts={toasts} dismiss={(id) => setToasts((t) => t.filter((x) => x.id !== id))} />
       <CommandPalette c={c} open={paletteOpen} onClose={() => setPaletteOpen(false)} servers={servers} fleet={fleet} perms={(user && user.perms) || []} onNavigate={navigateTo}
         actions={[
           { id: 'theme', label: mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme', icon: mode === 'dark' ? Sun : Moon, run: () => setTheme(mode === 'dark' ? 'light' : 'dark'), keywords: 'theme dark light appearance' },
           { id: 'system', label: 'Follow the system theme', icon: Settings, run: () => setTheme('system'), keywords: 'theme auto os' },
           { id: 'side', label: sidebarOpen ? 'Collapse the sidebar' : 'Expand the sidebar', icon: sidebarOpen ? ChevronLeft : ChevronRight, run: () => setSidebarOpen((v) => !v), hint: '[', keywords: 'sidebar panel fold' },
+          { id: 'tell', label: 'Tell the team — a message from this page', icon: Share2, run: () => setComposeOpen(true), hint: 'T', keywords: 'broadcast message team announce notify tell share' },   // Batch 80
           { id: 'refresh', label: 'Refresh now', icon: RefreshCw, run: () => { reload(); setTick((n) => n + 1); doRefresh(); }, hint: 'R', keywords: 'reload' },
           { id: 'keys', label: 'Keyboard shortcuts', icon: Settings, run: () => setKeysOpen(true), hint: '?', keywords: 'keys shortcuts help hotkeys' },
           { id: 'logout', label: 'Sign out', icon: LogOut, run: onLogout, keywords: 'logout exit' },
