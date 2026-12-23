@@ -8,6 +8,7 @@ import { PowerOn } from './features/entry/PowerOn';
 import { BootMeter } from './features/entry/BootMeter';
 import { NotFoundPage } from './features/entry/NotFoundPage';
 import { isKnownPath } from './lib/routes';
+import { isDemoEnabled } from './demo/mockFetch.js';
 import { openCount } from './lib/brandStatus';
 import './index.css';
 
@@ -67,7 +68,7 @@ export default function App() {
   const [notFound, setNotFound] = useState(() => !isKnownPath(here()));
   const [entry, setEntry] = useState(null);                 // 'power' while Power on plays
   const [stageOut, setStageOut] = useState(false);          // the login / Power on stage is fading away
-  const [choice, setChoice] = useState(bgChoice);           // the entry background: 'cine' | 'plain'
+  const [choice, setChoice] = useState(() => (isDemoEnabled() ? 'cine' : bgChoice()));           // the entry background: 'cine' | 'plain'
   const [progress, setProgress] = useState(NO_PROGRESS);
   const [boot, setBoot] = useState('wait');                 // 'wait' (first 0.4 s) | 'meter' | 'fast' | 'off'
   const [light] = useState(lightTheme);

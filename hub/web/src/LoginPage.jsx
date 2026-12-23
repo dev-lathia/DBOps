@@ -104,7 +104,7 @@ export default function LoginPage({ onLogin, choice = 'cine', onChoice }) {
           <p className="text-xs mt-8 leading-relaxed lp-rise" style={{ color: C.textTertiary, animationDelay: '560ms' }}>No account, or forgot your password? Ask a DBOps administrator.</p>
         </div>
       </main>
-      {onChoice && (
+      {onChoice && !isDemoEnabled() && (
         <div className="absolute right-4 bottom-4 flex items-center gap-2 lp-rise" style={{ animationDelay: '700ms' }}>
           <span className="text-[11px] hidden sm:inline" style={{ color: C.textTertiary }}>Background</span>
           <div className="lp-seg" role="group" aria-label="Background">
