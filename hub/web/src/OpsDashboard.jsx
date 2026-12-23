@@ -1589,41 +1589,123 @@ function AlertRow({ c, a, onNavigate, last }) {
     </button>
   );
 }
+// ===========================================================================
+// OVERVIEW (Batch 33 / F-3b visual pass). Same data and the same navigation as before — /api/overview only, no new feed:
+// KPI cards with a tinted, decorative wave background (NOT a chart — the overview has no history, so nothing here pretends to be a trend),
+// Needs Attention as a table (Resource / Hostname / Environment / Severity / Problem / Since), and a Database Inventory with
+// search + an Environment filter + sortable/filterable columns. Servers table and size chart are unchanged.
+// ===========================================================================
+const KPI_TINT = { blue: '#3B82F6', green: '#10B981', indigo: '#6366F1', red: '#EF4444', amber: '#F59E0B', cyan: '#06B6D4' };
+const envMeta = (e) => { const k = String(e || '').toUpperCase(); return ENV_META[k] ? { key: k, ...ENV_META[k] } : { key: k || '—', label: k || '—', color: ENV_META.OTHER.color }; };
+function EnvChip({ env }) {
+  const m = envMeta(env);
+  return <span className="text-[10px] font-medium tracking-wide px-2 py-0.5 rounded-md whitespace-nowrap" title={m.key} style={{ color: m.color, backgroundColor: hexToRgba(m.color, 0.12), border: `1px solid ${hexToRgba(m.color, 0.45)}` }}>{m.label}</span>;
+}
+function SevChip({ c, sev }) {
+  const col = sev === 'crit' ? c.crit : sev === 'warn' ? c.warn : c.textTertiary;
+  return <span className="text-[10px] font-medium tracking-wide px-2 py-0.5 rounded-md whitespace-nowrap" style={{ color: col, backgroundColor: hexToRgba(col, 0.12), border: `1px solid ${hexToRgba(col, 0.45)}` }}>{sev === 'crit' ? 'CRITICAL' : sev === 'warn' ? 'WARNING' : 'INFO'}</span>;
+}
+function KpiWave({ color, id }) {
+  // decorative only (aria-hidden): a soft wave, deliberately not a rising line, so it can't be read as data
+  return (
+    <svg aria-hidden="true" viewBox="0 0 200 80" preserveAspectRatio="none" className="absolute right-0 bottom-0 pointer-events-none" style={{ width: '78%', height: '62%' }}>
+      <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={color} stopOpacity="0.32" /><stop offset="1" stopColor={color} stopOpacity="0" /></linearGradient></defs>
+      <path d="M0,64 C30,46 58,70 96,54 S160,22 200,30 L200,80 L0,80 Z" fill={`url(#${id})`} />
+      <path d="M0,64 C30,46 58,70 96,54 S160,22 200,30" fill="none" stroke={color} strokeOpacity="0.55" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      <path d="M40,80 C80,66 120,74 160,58 S190,48 200,50" fill="none" stroke={color} strokeOpacity="0.22" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+function KpiDelta({ c, d, upIsBad }) {
+  if (!d) return null;
+  const col = upIsBad == null ? c.signal : (d > 0) === upIsBad ? c.crit : c.ok;
+  return <span className="text-xs mono inline-flex items-center gap-0.5" title="change since this page was opened" style={{ color: col }}>{d > 0 ? <ArrowUp size={12} /> : <ArrowDown size={12} />}{d > 0 ? '+' : '−'}{Math.abs(d)}</span>;
+}
+function KpiCard({ c, id, icon: Icon, color, label, value, extra, sub, onClick }) {
+  return (
+    <button onClick={onClick} disabled={!onClick} className="focusable relative overflow-hidden text-left rounded-xl p-4 fade-up transition-colors duration-150" style={{ background: `linear-gradient(150deg, ${hexToRgba(color, 0.18)}, ${hexToRgba(color, 0.03)} 65%), ${c.surface}`, border: `1px solid ${hexToRgba(color, 0.38)}`, cursor: onClick ? 'pointer' : 'default', minHeight: 128 }}>
+      <KpiWave color={color} id={'kpiw-' + id} />
+      <div className="relative">
+        <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg" style={{ backgroundColor: hexToRgba(color, 0.2), color }}><Icon size={15} /></span>
+        <p className="text-xs font-medium mt-2.5" style={{ color: c.textSecondary }}>{label}</p>
+        <div className="flex items-baseline gap-2 mt-1"><span className="text-2xl mono font-medium" style={{ color: c.textPrimary }}>{value}</span>{extra}</div>
+        {sub && <p className="text-[11px] mt-1" style={{ color: c.textTertiary }}>{sub}</p>}
+      </div>
+    </button>
+  );
+}
+const invType = (d) => (d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '' : d.cdb ? 'CDB' : 'Non-CDB');
+const invState = (d) => (isDownState(d.instance_status) ? d.instance_status : (d.open_mode || d.instance_status || 'no data'));
 function Overview({ c, fleet, onNavigate }) {
+  const base = useRef(null);                                  // values when this page was opened -> the small ↑/↓ deltas
+  const [envF, setEnvF] = useState(''); const [invQ, setInvQ] = useState('');
   if (fleet.loading && !fleet.data) return <LiveSpinner c={c} />;
   if (!fleet.data) return <LiveErr c={c} msg={fleet.error} />;
   const o = fleet.data; const cn = o.counts || {};
   const dbs = o.databases || [], srvs = o.servers || [];
   const down = (cn.databases || {}).down || 0, dbOk = dbs.length - down;
-  const online = srvs.filter((x) => serverHealth(x) !== 'crit' && x.agent === 'VERIFIED').length;
+  const online = srvs.filter((x) => serverHealth(x) !== 'crit' && x.agent === 'VERIFIED').length, offline = srvs.length - online;
   const crit = (cn.alerts || {}).crit || 0, warn = (cn.alerts || {}).warn || 0;
   const needs = (o.alerts || []).filter((a) => a.sev !== 'info').slice(0, 8);
   if (!srvs.length) return <EmptyState c={c} title="No servers registered yet" subtitle="Start by registering your servers and databases from Admin → Registry." action={<button onClick={() => onNavigate('admin-registry')} className="focusable text-xs px-3 py-1.5 rounded-md mt-3" style={{ backgroundColor: c.signal, color: '#fff' }}>Add your first server</button>} />;
+  if (!base.current) base.current = { dbs: dbs.length, alerts: crit + warn };
+  const pdbTotal = dbs.reduce((a, d) => a + (Number(d.pdbs) || 0), 0);
   const sizeChart = dbs.filter((d) => d.size_gb != null).map((d) => ({ name: d.name, gb: Number(d.size_gb) }));
+  const envKeys = [...new Set(dbs.map((d) => String(d.env || '').toUpperCase()).filter(Boolean))].sort((a, b) => { const ia = ENV_ORDER.indexOf(a), ib = ENV_ORDER.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); });
+  const q = invQ.trim().toLowerCase();
+  const inv = dbs.filter((d) => (!envF || String(d.env || '').toUpperCase() === envF) && (!q || [d.name, d.host, d.version, d.role].some((x) => String(x || '').toLowerCase().includes(q))));
+  const dot = (d) => dbHealth(d);
+  const stateCol = (h) => (h === 'ok' ? c.ok : h === 'warn' ? c.warn : h === 'crit' ? c.crit : c.textTertiary);
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-4 gap-4">
-        <KpiTile c={c} label="Databases" value={`${dbOk}/${dbs.length}`} sub={down ? `${down} down — needs action` : 'all reachable'} tone={down ? 'crit' : 'ok'} onClick={() => onNavigate('servers-list')} />
-        <KpiTile c={c} label="Servers online" value={`${online}/${srvs.length}`} sub={online < srvs.length ? 'agent heartbeat lost on some' : 'agents reporting'} tone={online < srvs.length ? 'crit' : 'ok'} onClick={() => onNavigate('servers-list')} />
-        <KpiTile c={c} label="Active alerts" value={crit + warn} sub={`${crit} critical · ${warn} warning`} tone={crit ? 'crit' : warn ? 'warn' : 'ok'} onClick={() => onNavigate('alerts')} />
-        <KpiTile c={c} label="Data under management" value={cn.total_db_gb ? fmtNum(cn.total_db_gb, 1) + ' GB' : '—'} sub={`${dbs.reduce((a, d) => a + (Number(d.pdbs) || 0), 0)} PDBs across ${dbs.length} database${dbs.length === 1 ? '' : 's'}`} />
+      <div className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-6 gap-4">
+        <KpiCard c={c} id="dbs" icon={Database} color={KPI_TINT.blue} label="Total databases" value={dbs.length} extra={<KpiDelta c={c} d={dbs.length - base.current.dbs} />} sub={`${pdbTotal} PDB${pdbTotal === 1 ? '' : 's'} discovered`} onClick={() => onNavigate('servers-list')} />
+        <KpiCard c={c} id="dbonline" icon={CheckCircle2} color={down ? KPI_TINT.red : KPI_TINT.green} label="DBs online / offline" value={<>{dbOk}<span style={{ color: c.textTertiary }}> / </span><span style={{ color: down ? c.crit : c.textPrimary }}>{down}</span></>} sub={down ? `${down} down — needs action` : 'all reachable'} onClick={() => onNavigate('servers-list')} />
+        <KpiCard c={c} id="srv" icon={Server} color={offline ? KPI_TINT.red : KPI_TINT.indigo} label="Servers online / offline" value={<>{online}<span style={{ color: c.textTertiary }}> / </span><span style={{ color: offline ? c.crit : c.textPrimary }}>{offline}</span></>} sub={offline ? 'agent heartbeat lost on some' : 'agents reporting'} onClick={() => onNavigate('servers-list')} />
+        <KpiCard c={c} id="alerts" icon={AlertTriangle} color={crit ? KPI_TINT.red : warn ? KPI_TINT.amber : KPI_TINT.green} label="Active alerts" value={crit + warn} extra={<KpiDelta c={c} d={crit + warn - base.current.alerts} upIsBad />} sub={crit + warn ? 'open the alert list' : 'nothing open'} onClick={() => onNavigate('alerts')} />
+        <KpiCard c={c} id="sev" icon={Bell} color={KPI_TINT.amber} label="Critical / Warning" value={<span className="inline-flex items-center gap-3"><span className="inline-flex items-center gap-1.5" style={{ color: crit ? c.crit : c.textPrimary }}><span className="inline-block rounded-full" style={{ width: 9, height: 9, backgroundColor: c.crit }} />{crit}</span><span className="inline-flex items-center gap-1.5" style={{ color: warn ? c.warn : c.textPrimary }}><span className="inline-block rounded-full" style={{ width: 9, height: 9, backgroundColor: c.warn }} />{warn}</span></span>} sub="by severity" onClick={() => onNavigate('alerts')} />
+        <KpiCard c={c} id="data" icon={HardDrive} color={KPI_TINT.cyan} label="Data under management" value={cn.total_db_gb ? <>{fmtNum(cn.total_db_gb, 1)}<span className="text-sm ml-1" style={{ color: c.textTertiary }}>GB</span></> : '—'} sub={`across ${dbs.length} database${dbs.length === 1 ? '' : 's'}`} />
       </div>
-      <SectionCard c={c} title="Needs attention" action={<button onClick={() => onNavigate('alerts')} className="focusable text-xs" style={{ color: c.signal }}>All alerts →</button>}>
-        {needs.length === 0 ? (<div className="p-8 flex items-center gap-4"><span style={{ color: c.ok }}><CheckCircle2 size={28} /></span><div><p className="text-sm font-medium">Everything is normal</p><p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>All databases are reachable and no tablespace, disk or heartbeat threshold is crossed.</p></div></div>)
-          : needs.map((a, i) => <AlertRow key={i} c={c} a={a} onNavigate={onNavigate} last={i} />)}
+
+      <SectionCard c={c} title="Needs attention" action={<button onClick={() => onNavigate('alerts')} className="focusable text-xs px-2.5 py-1 rounded-md" style={{ color: c.signal, border: `1px solid ${hexToRgba(c.signal, 0.4)}` }}>All alerts →</button>}>
+        {needs.length === 0 ? (<div className="p-8 flex items-center gap-4"><span style={{ color: c.ok }}><CheckCircle2 size={28} /></span><div><p className="text-sm font-medium">Everything is normal</p><p className="text-xs mt-0.5" style={{ color: c.textTertiary }}>All databases are reachable and no tablespace, disk or heartbeat threshold is crossed.</p></div></div>) : (
+          <div className="overflow-x-auto"><table className="w-full text-sm">
+            <thead><tr style={{ color: c.textTertiary }}>{['Resource', 'Hostname', 'Environment', 'Severity', 'Problem', 'Since'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs whitespace-nowrap">{h}</th>)}</tr></thead>
+            <tbody>{needs.map((a, i) => (
+              <tr key={i} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(a.db_id ? `db-${a.db_id}` : a.server_id ? `srv-${a.server_id}` : 'alerts')}>
+                <td className="px-5 py-2.5"><span className="inline-flex items-center gap-2.5"><StatusDot status={a.sev} c={c} size={8} /><span className="mono" style={{ color: c.textPrimary }}>{a.db_id ? dbLabel({ name: a.source, host: a.host }) : a.source}</span></span></td>
+                <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{a.host || '—'}</td>
+                <td className="px-5 py-2.5">{a.env ? <EnvChip env={a.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
+                <td className="px-5 py-2.5"><SevChip c={c} sev={a.sev} /></td>
+                <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary, wordBreak: 'break-word' }}>{a.msg}</td>
+                <td className="px-5 py-2.5 mono text-[11px] whitespace-nowrap" style={{ color: c.textTertiary }}>{a.since ? fmtSince(a.since) : '—'}</td>
+              </tr>))}</tbody>
+          </table></div>)}
       </SectionCard>
-      <SectionCard c={c} title={`Databases (${dbs.length})`}>
-        <table className="w-full text-sm"><thead><tr style={{ color: c.textTertiary }}>{['', 'Database', 'Type', 'Role', 'Version', 'State', 'Size', 'Uptime', 'Host', 'Env'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
-          <tbody>{dbs.map((d) => { const h = dbHealth(d); return (
-            <tr key={d.id} className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`db-${d.id}`)}>
-              <td className="px-5 py-2.5"><StatusDot status={h} c={c} /></td><td className="px-5 py-2.5 mono">{dbLabel({ name: d.name, host: d.host })}</td>
-              <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '—' : d.cdb ? `CDB · ${d.pdbs == null ? '?' : d.pdbs} PDB` : 'Non-CDB'}</td>
-              <td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{d.role || '—'}</td><td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{d.version || '—'}</td>
-              <td className="px-5 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: hexToRgba(h === 'ok' ? c.ok : h === 'warn' ? c.warn : h === 'crit' ? c.crit : c.textTertiary, 0.12), color: h === 'ok' ? c.ok : h === 'warn' ? c.warn : h === 'crit' ? c.crit : c.textTertiary }}>{isDownState(d.instance_status) ? d.instance_status : (d.open_mode || d.instance_status || 'no data')}</span></td>
-              <td className="px-5 py-2.5 mono text-right">{d.size_gb != null ? fmtNum(d.size_gb, 1) + ' GB' : '—'}</td><td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{d.uptime || '—'}</td>
-              <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{d.host}</td><td className="px-5 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }}>{d.env}</span></td>
-            </tr>); })}</tbody></table>
+
+      <SectionCard c={c} title={`Database inventory (${inv.length === dbs.length ? dbs.length : `${inv.length} of ${dbs.length}`})`}
+        action={<div className="flex items-center gap-2">
+          <span className="relative"><Search size={12} className="absolute left-2 top-1/2 -translate-y-1/2" style={{ color: c.textTertiary }} /><input value={invQ} onChange={(e) => setInvQ(e.target.value)} placeholder="Search…" aria-label="Search databases" className="focusable text-xs pl-6 pr-2.5 py-1.5 rounded-md" style={{ ...selStyle(c), width: 150 }} /></span>
+          <select value={envF} onChange={(e) => setEnvF(e.target.value)} aria-label="Environment" className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}><option value="">All environments</option>{envKeys.map((k) => <option key={k} value={k}>{envMeta(k).label}</option>)}</select>
+        </div>}>
+        <DataTable c={c} rows={inv} rowKey={(d) => d.id} empty="No databases match." thClass="px-4 py-2" cols={[
+          { key: '_h', label: '', plain: true }, { key: 'name', label: 'Database' }, { key: 'type', label: 'Type', get: invType }, { key: 'role', label: 'Role' }, { key: 'version', label: 'Version' },
+          { key: 'state', label: 'State', get: invState }, { key: 'size_gb', label: 'Size', type: 'num' }, { key: 'uptime', label: 'Uptime' }, { key: 'host', label: 'Host' }, { key: 'env', label: 'Environment', get: (d) => envMeta(d.env).label }]}
+          renderRow={(d) => { const h = dot(d); return (
+            <tr className="row-hover cursor-pointer" style={{ borderTop: `1px solid ${c.hairline}` }} onClick={() => onNavigate(`db-${d.id}`)}>
+              <td className="px-4 py-2.5"><StatusDot status={h} c={c} /></td>
+              <td className="px-4 py-2.5 mono">{dbLabel({ name: d.name, host: d.host })}</td>
+              <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{d.db_type === 'ATP' ? 'ATP' : d.cdb == null ? '—' : d.cdb ? `CDB · ${d.pdbs == null ? '?' : d.pdbs} PDB` : 'Non-CDB'}</td>
+              <td className="px-4 py-2.5 text-xs" style={{ color: c.textSecondary }}>{d.role || '—'}</td>
+              <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{d.version || '—'}</td>
+              <td className="px-4 py-2.5"><span className="text-[10px] font-medium mono px-2 py-0.5 rounded-md whitespace-nowrap" style={{ backgroundColor: hexToRgba(stateCol(h), 0.12), color: stateCol(h), border: `1px solid ${hexToRgba(stateCol(h), 0.4)}` }}>{invState(d)}</span></td>
+              <td className="px-4 py-2.5 mono text-right whitespace-nowrap">{d.size_gb != null ? fmtNum(d.size_gb, 1) + ' GB' : '—'}</td>
+              <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textSecondary }}>{d.uptime || '—'}</td>
+              <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{d.host}</td>
+              <td className="px-4 py-2.5">{d.env ? <EnvChip env={d.env} /> : <span style={{ color: c.textTertiary }}>—</span>}</td>
+            </tr>); }} />
       </SectionCard>
+
       <div className="grid grid-cols-2 gap-5">
         <SectionCard c={c} title={`Servers (${srvs.length})`}>
           <table className="w-full text-sm"><thead><tr style={{ color: c.textTertiary }}>{['', 'Host', 'OS', 'CPU', 'Memory', 'Disk'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
