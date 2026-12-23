@@ -154,6 +154,14 @@ web/src/
     - **Routes:** the 83 route blocks moved verbatim into 18 groups under `routes/`. Each group runs with the same six request names and returns `NOT_HANDLED` when nothing matched. `handleApiImpl` calls the groups in the original order, then keeps `/api/health`, the dashboard permission check and the 404.
     - **Proof (differential):** the old and new hub ran side by side with the database stubbed, and got **1,012 identical answers** (85 paths × 4 methods × signed out / viewer / admin).
     - **Found (pre-existing, not changed):** `GET /set-password` writes its 200 header before reading `set_password.html`. If the read fails, the 500 path throws "headers already sent" and the **hub process exits**. It's a public route, so a missing file would let anyone crash the hub. There is also no process-wide `unhandledRejection` guard. Fix proposed as its own batch.
+  - **Hub crash fix (Batch 49, behaviour change on purpose):** two public requests could stop the whole hub.
+    - **1.** `GET /set-password` with an unreadable page. Fixed: the route now reads the page first and writes after.
+    - **2.** Any malformed address such as `GET /%`. `decodeURIComponent` in the static handler threw, and nothing caught it. Found while testing 1.
+    - **Guard:** `index.js` now runs every request inside one `.catch`. A failing request answers **400** for a malformed address, **500** otherwise, or the connection is closed if the answer had started. The error is logged and the hub keeps running.
+    - **Logger:** a process-wide `unhandledRejection` logger covers background tasks. Synchronous uncaught exceptions still stop the process (Node's default).
+    - **Proof:**
+      - `tests/test_crash_guard.mjs`: the old hub stops on the first request; the new one answers all 5 and stays up.
+      - The differential test (now also reads `routes/*.js`) gives the same 1,012 identical answers as Batch 48.
   - **Next:**
     - D3c: SQL into repositories, one statement per function, then tests;
     - D4: agent package + shared `sql/`.
@@ -300,7 +308,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |

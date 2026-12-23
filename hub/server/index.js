@@ -100,7 +100,22 @@ async function serveStatic(req, res) {
   } catch { res.writeHead(500); res.end('Server error'); }
 }
 
-const server = http.createServer(async (req, res) => {
+// Batch 49: every request runs inside ONE guard. Before, an error escaping a handler was an unhandled promise rejection
+// and Node stopped the whole hub (seen: GET /% — the static handler's decodeURIComponent throws — and /set-password
+// when its page could not be read; both public). Now only that request fails: 400 for a malformed address, 500
+// otherwise, or the connection is closed when a response had already started. The error is logged; the hub keeps running.
+function requestFailed(req, res, e) {
+  const bad = e instanceof URIError;
+  console.error(`[hub] ${req.method} ${String(req.url).slice(0, 200)} failed${bad ? ' (malformed address)' : ''}: ${(e && e.stack) || e}`);
+  try {
+    if (!res.headersSent) { res.writeHead(bad ? 400 : 500, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: bad ? 'bad request' : 'internal error' })); }
+    else res.destroy();
+  } catch (_) { try { res.destroy(); } catch (_2) { /* already gone */ } }
+}
+
+const server = http.createServer((req, res) => { onRequest(req, res).catch((e) => requestFailed(req, res, e)); });
+
+async function onRequest(req, res) {
   const { pathname } = new URL(req.url, 'http://x');
   const rctx = { ip: req.socket && req.socket.remoteAddress, ua: String(req.headers['user-agent'] || '').slice(0, 200) };
   const handleApi = (...args) => als.run(rctx, () => handleApiImpl(...args));
@@ -138,7 +153,11 @@ const server = http.createServer(async (req, res) => {
     return handleApi(req, res, pathname, body);
   }
   return serveStatic(req, res);
-});
+}
+
+// Batch 49: a promise that fails with nobody waiting (a background task) is logged instead of stopping the hub.
+// (Synchronous uncaught exceptions keep Node's default: the process exits, so a truly broken state is not kept alive.)
+process.on('unhandledRejection', (e) => { console.error('[hub] unhandled rejection (hub keeps running):', (e && e.stack) || e); });
 
 server.listen(PORT, () => {
   console.log(`[ops-console] on http://0.0.0.0:${PORT}  (dist: ${DIST})`);

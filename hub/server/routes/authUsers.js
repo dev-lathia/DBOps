@@ -90,8 +90,13 @@ export async function authUserRoutes({ req, res, pathname, body, sess0, send }) 
   }
   // ---- public set-password flow (invite / reset links) ----
   if (pathname === '/set-password' && req.method === 'GET') {
-    try { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end(await readFile(path.join(__dirname, 'set_password.html'), 'utf8')); }
+    // Batch 49: read the page FIRST. Before, the 200 header went out before the read; a failed read then tried to send
+    // a 500 on top ("headers already sent"), which nothing caught, and Node stopped the whole hub.
+    let page;
+    try { page = await readFile(path.join(__dirname, 'set_password.html'), 'utf8'); }
     catch (_) { return send(500, { error: 'page not available' }); }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    return res.end(page);
   }
   if (pathname === '/api/auth/setup-info' && req.method === 'GET') {
     const ip = req.socket && req.socket.remoteAddress;
