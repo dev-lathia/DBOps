@@ -9,6 +9,7 @@ import { BootMeter } from './features/entry/BootMeter';
 import { NotFoundPage } from './features/entry/NotFoundPage';
 import { isKnownPath } from './lib/routes';
 import { isDemoEnabled } from './demo/mockFetch.js';
+import { DemoBar } from './demo/DemoBar.jsx';
 import { openCount } from './lib/brandStatus';
 import './index.css';
 
@@ -131,6 +132,7 @@ export default function App() {
         </div></ErrorBoundary>)}
       {!stage && boot === 'wait' && <div aria-hidden="true" style={{ position: 'fixed', inset: 0, zIndex: 90, background: light ? '#F4F5F2' : '#0B0D10' }} />}
       {!stage && boot === 'meter' && <BootMeter steps={steps} light={light} onDone={() => setBoot('off')} />}
+      {!stage && isDemoEnabled() && user && <DemoBar />}
     </>
   );
 }
