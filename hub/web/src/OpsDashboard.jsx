@@ -2420,16 +2420,20 @@ function ObjectsTabLive({ c, data, loading, error, onRefresh, onMap }) {
   return (
     <div className="flex flex-col gap-4">
       <WarnNote c={c} list={data.warnings} />
-      <div className="grid grid-cols-2 gap-4">
-        <SectionCard c={c} title="By owner">
-          <div style={{ maxHeight: 190, overflowY: 'auto' }}><table className="w-full text-xs"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Owner', 'Objects', 'Invalid', 'Size GB'].map((h) => <th key={h} className="text-left font-normal px-4 py-2">{h}</th>)}</tr></thead>
-            <tbody>{(data.byOwner || []).map((o) => (<tr key={o.owner} className="row-hover cursor-pointer" onClick={() => { setOwner(o.owner); setBad(false); setShown(50); }} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-4 py-1.5">{o.owner}</td><td className="px-4 py-1.5 mono">{fmtNum(o.objects, 0)}</td><td className="px-4 py-1.5 mono" style={{ color: o.invalid > 0 ? c.crit : c.textTertiary }}>{o.invalid}</td><td className="px-4 py-1.5 mono" style={{ color: c.textSecondary }}>{fmtNum(o.size_gb, 2)}</td></tr>))}</tbody></table></div>
-        </SectionCard>
-        <SectionCard c={c} title="By type">
-          <div style={{ maxHeight: 190, overflowY: 'auto' }}><table className="w-full text-xs"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Type', 'Count', 'Invalid'].map((h) => <th key={h} className="text-left font-normal px-4 py-2">{h}</th>)}</tr></thead>
-            <tbody>{(data.byType || []).map((o) => (<tr key={o.object_type} className="row-hover cursor-pointer" onClick={() => { setType(o.object_type); setBad(false); setShown(50); }} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-4 py-1.5 mono">{o.object_type}</td><td className="px-4 py-1.5 mono">{fmtNum(o.count, 0)}</td><td className="px-4 py-1.5 mono" style={{ color: o.invalid > 0 ? c.crit : c.textTertiary }}>{o.invalid}</td></tr>))}</tbody></table></div>
-        </SectionCard>
-      </div>
+      {(() => { const owners_ = data.byOwner || []; const maxO = Math.max(0.0001, ...owners_.map((o) => Number(o.size_gb) || 0)); const types_ = data.byType || []; const hues = CAT_HUES(c); return (<>
+      <SectionCard c={c} title="Object types" action={<span className="text-[11px]" style={{ color: c.textTertiary }}>click a type to filter</span>}>
+        <div className="p-4 flex flex-wrap gap-2">{types_.map((o, k) => { const on = type === o.object_type; return (
+          <button key={o.object_type} onClick={() => { setType(on ? 'ALL' : o.object_type); setBad(false); setShown(50); }} aria-pressed={on} className="focusable inline-flex items-center gap-2 h-8 pl-2.5 pr-2 rounded-lg text-xs row-hover" style={{ backgroundColor: on ? c.raised : 'transparent', border: `1px solid ${on ? c.signal : c.hairline}`, color: c.textPrimary }}>
+            <span className="inline-block rounded-sm" style={{ width: 8, height: 8, backgroundColor: hues[k % hues.length] }} /><span className="mono">{o.object_type}</span><span className="mono" style={{ color: c.textTertiary }}>{fmtNum(o.count, 0)}</span>
+            {o.invalid > 0 && <span className="mono px-1.5 rounded" style={{ backgroundColor: hexToRgba(c.crit, 0.14), color: c.crit }}>{o.invalid} invalid</span>}
+          </button>); })}{types_.length === 0 && <span className="text-xs" style={{ color: c.textTertiary }}>No type summary returned.</span>}</div>
+      </SectionCard>
+      <SectionCard c={c} title="By owner" action={<span className="text-[11px]" style={{ color: c.textTertiary }}>bar = share of the largest owner's size · click to filter</span>}>
+        <div style={{ maxHeight: 220, overflowY: 'auto' }}><table className="w-full text-xs"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Owner', 'Objects', 'Invalid', 'Size'].map((h) => <th key={h} className="text-left font-normal px-4 py-2">{h}</th>)}</tr></thead>
+          <tbody>{owners_.map((o) => (<tr key={o.owner} className="row-hover cursor-pointer" onClick={() => { setOwner(owner === o.owner ? 'ALL' : o.owner); setBad(false); setShown(50); }} style={{ borderTop: `1px solid ${c.hairline}`, boxShadow: owner === o.owner ? `inset 2px 0 0 ${c.signal}` : 'none' }}>
+            <td className="px-4 py-1.5 mono">{o.owner}</td><td className="px-4 py-1.5 mono">{fmtNum(o.objects, 0)}</td><td className="px-4 py-1.5 mono" style={{ color: o.invalid > 0 ? c.crit : c.textTertiary }}>{o.invalid}</td>
+            <td className="px-4 py-1.5" style={{ width: '38%' }}><div className="flex items-center gap-2"><div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: c.raised }}><span className="block h-full rounded-full" style={{ width: Math.max(1, ((Number(o.size_gb) || 0) / maxO) * 100) + '%', backgroundColor: seqFill(c, 0.3 + 0.55 * ((Number(o.size_gb) || 0) / maxO)) }} /></div><span className="mono w-16 text-right" style={{ color: c.textSecondary }}>{fmtNum(o.size_gb, 2)} GB</span></div></td></tr>))}</tbody></table></div>
+      </SectionCard></>); })()}
       <div className="flex flex-wrap gap-2 items-center">
         <select value={owner} onChange={(e) => setOwner(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{owners.map((o) => <option key={o} value={o}>{o === 'ALL' ? 'All owners' : o}</option>)}</select>
         <select value={type} onChange={(e) => setType(e.target.value)} className="focusable text-xs px-2.5 py-1.5 rounded-md" style={selStyle(c)}>{types.map((t) => <option key={t} value={t}>{t === 'ALL' ? 'All types' : t}</option>)}</select>
@@ -2444,7 +2448,7 @@ function ObjectsTabLive({ c, data, loading, error, onRefresh, onMap }) {
           { key: 'size_gb', label: 'Size GB', type: 'num' }, { key: 'created', label: 'Created' }, { key: 'last_ddl', label: 'Last DDL' }, { key: 'status', label: 'Status' }]}
           renderRow={(o, i) => (<tr key={i} style={{ borderTop: `1px solid ${c.hairline}` }}>
             <td className="px-5 py-2.5">{o.owner}</td><td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{o.object_type}</td><td className="px-5 py-2.5 mono">{o.object_name}{onMap && <MapButton c={c} onClick={() => onMap(o)} disabled={!(REL_IDENT.test(o.owner || '') && REL_IDENT.test(o.object_name || ''))} />}</td>
-            <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{o.tablespace_name || '—'}</td><td className="px-5 py-2.5 text-right mono">{o.size_gb == null ? '—' : fmtNum(o.size_gb, 3)}</td>
+            <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{o.tablespace_name || '—'}</td><td className="px-5 py-2.5 text-right mono">{o.size_gb == null ? '—' : <span className="inline-flex items-center gap-2 justify-end"><span className="inline-block h-1.5 rounded-full" style={{ width: 44, backgroundColor: c.raised, overflow: 'hidden' }}><span className="block h-full" style={{ width: Math.max(2, Math.min(100, ((Number(o.size_gb) || 0) / Math.max(0.0001, ...base.map((x) => Number(x.size_gb) || 0))) * 100)) + '%', backgroundColor: seqFill(c, 0.75) }} /></span>{fmtNum(o.size_gb, 3)}</span>}</td>
             <td className="px-5 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{o.created || '—'}</td><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{o.last_ddl || '—'}</td>
             <td className="px-5 py-2.5">{o.status ? <span className="text-xs mono px-2 py-0.5 rounded" style={STATUS_STYLE(c, o.status)}>{o.status}</span> : <span style={{ color: c.textTertiary }}>—</span>}</td></tr>)} />
       </SectionCard>
@@ -2476,10 +2480,21 @@ function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, onMap })
   const rows = all.filter((u) => (!hideSys || u.oracle_maintained !== 'Y') && (st === 'ALL' || kind(u) === st) && (!ql || [u.username, u.profile, u.default_tablespace].some((v) => String(v || '').toLowerCase().includes(ql))));
   const counts = { OPEN: 0, LOCKED: 0, EXPIRED: 0 }; all.filter((u) => !hideSys || u.oracle_maintained !== 'Y').forEach((u) => { counts[kind(u)] += 1; });
   const soon = (d) => d && (new Date(d).getTime() - now) / 86400000 <= 14 && (new Date(d).getTime() - now) > 0;
+  const daysTo = (d) => (d ? Math.ceil((new Date(d).getTime() - now) / 86400000) : null);
+  const scoped = all.filter((u) => !hideSys || u.oracle_maintained !== 'Y'); const expiring = scoped.filter((u) => kind(u) === 'OPEN' && soon(u.expiry_date)).length;
+  const stTone = (u) => { const a = String(u.account_status || ''); return /EXPIRED\(GRACE\)/.test(a) ? 'warn' : a.includes('EXPIRED') ? 'crit' : a.includes('LOCKED') ? 'warn' : 'ok'; };
+  const rank = (u) => { const k = kind(u); return k === 'EXPIRED' ? 0 : k === 'LOCKED' ? 1 : soon(u.expiry_date) ? 2 : 3; };
+  const sortedRows = [...rows].sort((x, y) => rank(x) - rank(y) || String(x.username).localeCompare(String(y.username)));   // problems first
   const th = 'text-left font-normal px-4 py-2 text-xs';
   return (
     <div className="flex flex-col gap-4">
       <WarnNote c={c} list={data.warnings} />
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+        <KpiTile c={c} label="Open accounts" value={counts.OPEN} sub={st === 'OPEN' ? 'filtered — click to clear' : 'click to filter'} onClick={() => setSt(st === 'OPEN' ? 'ALL' : 'OPEN')} />
+        <KpiTile c={c} label="Locked" value={counts.LOCKED} sub={st === 'LOCKED' ? 'filtered — click to clear' : 'click to filter'} tone={counts.LOCKED ? 'warn' : undefined} onClick={() => setSt(st === 'LOCKED' ? 'ALL' : 'LOCKED')} />
+        <KpiTile c={c} label="Expired" value={counts.EXPIRED} sub={st === 'EXPIRED' ? 'filtered — click to clear' : 'click to filter'} tone={counts.EXPIRED ? 'crit' : undefined} onClick={() => setSt(st === 'EXPIRED' ? 'ALL' : 'EXPIRED')} />
+        <KpiTile c={c} label="Password expires ≤ 14 days" value={expiring} sub="open accounts, soonest first in the list" tone={expiring ? 'warn' : undefined} />
+      </div>
       <div className="flex flex-wrap gap-2 items-center">
         <div className="flex gap-1 rounded-md p-0.5" style={{ backgroundColor: c.raised }}>{[['ALL', 'All'], ['OPEN', 'Open (' + counts.OPEN + ')'], ['LOCKED', 'Locked (' + counts.LOCKED + ')'], ['EXPIRED', 'Expired (' + counts.EXPIRED + ')']].map(([v, l]) => <Chip key={v} c={c} active={st === v} onClick={() => setSt(v)}>{l}</Chip>)}</div>
         <label className="flex items-center gap-1.5 text-xs" style={{ color: c.textSecondary }}><input type="checkbox" checked={hideSys} onChange={(e) => setHideSys(e.target.checked)} style={{ accentColor: c.signal }} />Hide Oracle-maintained</label>
@@ -2487,18 +2502,18 @@ function DbUsersTabLive({ c, data, profiles, loading, error, onRefresh, onMap })
         <span className="text-xs ml-auto" style={{ color: c.textTertiary }}>{rows.length} of {all.length}</span>
       </div>
       <SectionCard c={c} title="Database users">
-        <div className="tbl-scroll"><DataTable c={c} rows={rows} rowKey={(u) => u.username} empty="No users match." thClass="px-4 py-2" cols={[
+        <div className="tbl-scroll"><DataTable c={c} rows={sortedRows} rowKey={(u) => u.username} empty="No users match." thClass="px-4 py-2" cols={[
           { key: 'username', label: 'Username' }, { key: 'account_status', label: 'Status' }, { key: 'profile', label: 'Profile' }, { key: 'default_tablespace', label: 'Default TS' }, { key: 'temporary_tablespace', label: 'Temp TS' },
           { key: 'authentication_type', label: 'Auth' }, { key: 'created', label: 'Created' }, { key: 'last_login', label: 'Last login', get: (u) => u.last_login || 'never' }, { key: 'password_changed', label: 'Password changed' },
           { key: 'expiry_date', label: 'Expires' }, { key: 'lock_date', label: 'Locked on' }, { key: 'sessions', label: 'Sessions', type: 'num', get: (u) => u.sessions || 0 }]}
           renderRow={(u) => { const k = kind(u); const bad = k !== 'OPEN'; return (<tr key={u.username} style={{ borderTop: `1px solid ${c.hairline}` }}>
             <td className="px-4 py-2.5 mono">{u.username}{onMap && <MapButton c={c} title="Show this user's relations" onClick={() => onMap(u)} disabled={!REL_IDENT.test(u.username || '')} />}{u.is_dba && <span className="ml-2 text-[10px] mono px-1 rounded" style={{ backgroundColor: hexToRgba(c.warn, 0.16), color: c.warn }}>DBA</span>}</td>
-            <td className="px-4 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: hexToRgba(bad ? c.crit : c.ok, 0.12), color: bad ? c.crit : c.ok }}>{u.account_status}</span></td>
+            <td className="px-4 py-2.5"><ToneChip c={c} tone={stTone(u)}>{u.account_status}</ToneChip></td>
             <td className="px-4 py-2.5" style={{ color: c.textSecondary }}>{u.profile}</td><td className="px-4 py-2.5 mono" style={{ color: c.textSecondary }}>{u.default_tablespace}</td><td className="px-4 py-2.5 mono" style={{ color: c.textSecondary }}>{u.temporary_tablespace}</td>
             <td className="px-4 py-2.5 text-xs" style={{ color: c.textSecondary }}>{u.authentication_type}</td><td className="px-4 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{u.created || '—'}</td>
             <td className="px-4 py-2.5 mono text-xs" style={{ color: u.last_login ? c.textSecondary : c.textTertiary }}>{u.last_login || 'never'}</td>
             <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{u.password_changed || '—'}</td>
-            <td className="px-4 py-2.5 mono text-xs" style={{ color: soon(u.expiry_date) ? c.warn : c.textTertiary }}>{u.expiry_date || '—'}</td>
+            <td className="px-4 py-2.5 mono text-xs whitespace-nowrap" style={{ color: soon(u.expiry_date) ? c.warn : c.textTertiary }}>{u.expiry_date ? (soon(u.expiry_date) ? <span title={u.expiry_date}>in {daysTo(u.expiry_date)} d</span> : u.expiry_date) : '—'}</td>
             <td className="px-4 py-2.5 mono text-xs" style={{ color: c.textTertiary }}>{u.lock_date || '—'}</td>
             <td className="px-4 py-2.5 mono text-right">{u.sessions || 0}</td></tr>); }} /></div>
       </SectionCard>
@@ -3734,6 +3749,13 @@ function PrivilegesTab({ c, dbId, pdbId }) {
           {segs}
         </span>
       </div>
+      {sel && t && view === 'grants' && (
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+          <KpiTile c={c} label={sel.kind === 'ROLE' ? 'Role' : sel.kind === 'PUBLIC' ? 'Everyone' : 'User'} value={<span className="mono text-[22px]">{sel.name}</span>} sub={sel.oracle_maintained ? 'Oracle-maintained' : 'local principal'} />
+          <KpiTile c={c} label="Roles (incl. nested)" value={fmtNum(t.roles_total, 0)} sub="granted directly or through other roles" />
+          <KpiTile c={c} label="System privileges" value={fmtNum(t.effective_sys, 0)} sub="effective, from all paths" />
+          <KpiTile c={c} label="Direct object privileges" value={fmtNum(t.direct_objects, 0)} sub="granted on named objects" />
+        </div>)}
       {view === 'check' ? <PrivCheck c={c} read={read} sel={sel} />
         : !sel ? (<SectionCard c={c} title="Choose a user or role" action={<span className="text-[11px]" style={{ color: c.textTertiary }}>then see everything it can do — directly and through roles and PUBLIC</span>}>
             <PrivPicker c={c} list={list} sel={sel} onPick={pick} q={q} setQ={setQ} filter={filter} onRefresh={() => loadP(true)} wide />
@@ -6111,14 +6133,14 @@ function BucketView({ c, dbId = null, embedded = false }) {
       {loading && !res && <LiveSpinner c={c} variant="mixed" />}
       {err && <div className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(c.crit, 0.12), color: c.crit }}>{err}</div>}
       {allPending && (
-        <div className="rounded-lg p-4 text-sm" style={{ backgroundColor: hexToRgba(c.signal, 0.08), border: `1px solid ${hexToRgba(c.signal, 0.3)}` }}>
-          <p className="text-xs font-medium" style={{ color: c.signal }}>No data yet — pending grants</p>
+        <div className="rounded-lg p-4 text-sm" style={{ backgroundColor: hexToRgba(c.info, 0.08), border: `1px solid ${hexToRgba(c.info, 0.3)}` }}>
+          <p className="text-xs font-medium" style={{ color: c.info }}>No data yet — pending grants</p>
           <p className="mt-1" style={{ color: c.textSecondary }}>{BUCKET_KIND_NOTE.privilege}</p>
         </div>
       )}
       {!allPending && failed.length > 0 && (
         <div className="flex flex-col gap-1.5">{failed.map((b) => (
-          <div key={b.id} className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(b.kind === 'privilege' ? c.signal : c.warn, 0.08), color: b.kind === 'privilege' ? c.signal : c.warn }}>
+          <div key={b.id} className="text-xs px-3 py-2 rounded-md" style={{ backgroundColor: hexToRgba(b.kind === 'privilege' ? c.info : c.warn, 0.08), color: b.kind === 'privilege' ? c.info : c.warn }}>
             <span className="font-medium">{b.label || b.name}:</span> {b.kind === 'privilege' ? 'pending grants' : 'could not list'} — {BUCKET_KIND_NOTE[b.kind] || 'the listing failed.'}{b.message && <span className="mono" style={{ color: c.textTertiary }}> {String(b.message).slice(0, 200)}</span>}
           </div>))}
         </div>
@@ -6238,8 +6260,8 @@ function PackSection({ c, sec }) {
     <SectionCard c={c} title={sec.title} action={sec.ok ? <span className="text-[11px] mono" style={{ color: c.textTertiary }}>{hasRows ? `${sec.rows.length} row${sec.rows.length === 1 ? '' : 's'}${sec.truncated ? '+' : ''}` : 'empty'}</span> : null}>
       {sec.desc && <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>{sec.desc}</p>}
       {!sec.ok && (
-        <div className="m-5 rounded-md p-3 text-sm" style={{ backgroundColor: hexToRgba(calm ? c.signal : c.warn, 0.08), border: `1px solid ${hexToRgba(calm ? c.signal : c.warn, 0.3)}` }}>
-          <p className="text-xs font-medium" style={{ color: calm ? c.signal : c.warn }}>{PACK_KIND_NOTE[sec.kind] || 'Could not run this check'}</p>
+        <div className="m-5 rounded-lg p-3 text-sm" style={{ backgroundColor: hexToRgba(calm ? c.info : c.warn, 0.08), border: `1px solid ${hexToRgba(calm ? c.info : c.warn, 0.3)}` }}>
+          <p className="text-xs font-medium" style={{ color: calm ? c.info : c.warn }}>{PACK_KIND_NOTE[sec.kind] || 'Could not run this check'}</p>
           {sec.message && <p className="mt-1 text-xs mono" style={{ color: c.textTertiary, wordBreak: 'break-word' }}>{sec.message}</p>}
         </div>
       )}
@@ -6253,6 +6275,25 @@ function PackSection({ c, sec }) {
           </tr>)} />
       )}
     </SectionCard>
+  );
+}
+// ATP compute at a glance: CPU utilisation as a ring (lime scale, amber ≥ 80 %, rose ≥ 95 %), the auto-scale ceiling and throttling beside it
+function AtpCompute({ c, pdb, sessions }) {
+  const u = pdb && pdb.cpu_util_pct != null ? Number(pdb.cpu_util_pct) : null; const tone = u == null ? null : u >= 95 ? c.crit : u >= 80 ? c.warn : null;
+  const thr = pdb && pdb.cpu_throttle_wait_sec != null ? Number(pdb.cpu_throttle_wait_sec) : null;
+  const fact = (l, v, sub, col) => (<div className="min-w-0"><p className="eyebrow" style={{ color: c.textTertiary }}>{l}</p><p className="text-[20px] mono font-medium mt-0.5" style={{ color: col || c.textPrimary }}>{v}</p>{sub && <p className="text-[11px]" style={{ color: c.textTertiary }}>{sub}</p>}</div>);
+  return (
+    <div className="rounded-xl px-5 py-4 flex items-center gap-8 flex-wrap fade-up" style={{ backgroundColor: c.surface, border: `1px solid ${tone ? hexToRgba(tone, 0.45) : c.hairline}`, boxShadow: c.shadow }}>
+      <Donut c={c} size={124} thick={12} label={`CPU utilisation ${u == null ? 'unknown' : fmtNum(u, 0) + ' percent'}`} parts={u == null ? [] : [{ v: u, color: tone || seqFill(c, 0.85), label: 'used' }, { v: Math.max(0, 100 - u), color: 'transparent', label: 'idle' }]}>
+        <span className="text-[22px] leading-none mono font-medium" style={{ color: tone || c.textPrimary }}>{u == null ? '—' : fmtNum(u, 0) + '%'}</span><span className="eyebrow mt-1" style={{ color: c.textTertiary }}>CPU</span>
+      </Donut>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 flex-1 min-w-[280px]">
+        {fact('Allocated CPUs', pdb && pdb.allocated_cpus != null ? fmtNum(pdb.allocated_cpus, 0) : '—', pdb && pdb.auto_scale_ceiling_pct != null ? `auto-scale ceiling ${fmtNum(pdb.auto_scale_ceiling_pct, 0)}%` : 'latest sample')}
+        {fact('Throttle wait', thr == null ? '—' : fmtNum(thr, 2) + 's', 'CPU throttling by Resource Manager', thr > 0 ? c.warn : null)}
+        {fact('Queued sessions', pdb && pdb.avg_queued_sessions != null ? fmtNum(pdb.avg_queued_sessions, 2) : '—', pdb && pdb.queued_px_stmts != null ? `${fmtNum(pdb.queued_px_stmts, 2)} queued PX stmts` : '', pdb && pdb.avg_queued_sessions > 0 ? c.warn : null)}
+        {fact('User sessions', sessions ? fmtNum(sessions.total, 0) : '—', sessions ? `${fmtNum(sessions.active, 0)} active` : 'V$SESSION')}
+      </div>
+    </div>
   );
 }
 function AtpPackView({ c, dbId, pack }) {
@@ -6290,14 +6331,9 @@ function AtpPackView({ c, dbId, pack }) {
       )}
       {!loading && d && d.ok && (<>
         {pack === 'resources' && (pdb || sessions) && (
-          <div className="grid grid-cols-4 gap-4">
-            <KpiTile c={c} label="Allocated CPUs" value={pdb && pdb.allocated_cpus != null ? fmtNum(pdb.allocated_cpus, 0) : '—'} sub={pdb && pdb.auto_scale_ceiling_pct != null ? `auto-scale ceiling ${fmtNum(pdb.auto_scale_ceiling_pct, 0)}%` : 'latest sample'} />
-            <KpiTile c={c} label="CPU utilization" value={pdb && pdb.cpu_util_pct != null ? fmtNum(pdb.cpu_util_pct, 1) + '%' : '—'} sub={pdb && pdb.cpu_throttle_wait_sec != null ? `throttle wait ${fmtNum(pdb.cpu_throttle_wait_sec, 2)}s` : 'latest sample'} />
-            <KpiTile c={c} label="Queued sessions" value={pdb && pdb.avg_queued_sessions != null ? fmtNum(pdb.avg_queued_sessions, 2) : '—'} sub={pdb && pdb.queued_px_stmts != null ? `${fmtNum(pdb.queued_px_stmts, 2)} queued PX stmts` : 'resource manager'} />
-            <KpiTile c={c} label="User sessions" value={sessions ? fmtNum(sessions.total, 0) : '—'} sub={sessions ? `${fmtNum(sessions.active, 0)} active` : 'V$SESSION'} />
-          </div>
+          <AtpCompute c={c} pdb={pdb} sessions={sessions} />
         )}
-        {pending > 0 && <p className="text-xs" style={{ color: c.signal }}>{pending} of {secs.length} sections are waiting for grants — they fill in by themselves once the ATP user can read those views.</p>}
+        {pending > 0 && <p className="text-xs" style={{ color: c.info }}>{pending} of {secs.length} sections are waiting for grants — they fill in by themselves once the ATP user can read those views.</p>}
         {secs.map((sec) => <PackSection key={sec.id} c={c} sec={sec} />)}
       </>)}
       {!loading && !res && !err && <p className="text-sm text-center py-8" style={{ color: c.textTertiary }}>Press “Run checks” to read the current state from the ATP database.</p>}
