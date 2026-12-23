@@ -23,11 +23,12 @@ DBOps is designed around a **three-tier hub-and-agent architecture** with strict
 
 ```mermaid
 flowchart LR
-  UI["Web UI (React + Vite + Tailwind)"] -->|HTTPS / REST| Hub["Hub Server (Node.js + oracledb)"]
-  Hub -->|Metadata, Rollups & Audit| MetaDB[("Hub Metadata PDB")]
-  Hub -->|Wallet Connection (Read-Only)| ATP[("OCI Autonomous DB")]
-  Hub -->|Cataloged Actions & Polling| Agent["Host Agent (Python 3)"]
-  Agent -->|Least-Priv / SYSDBA Read| TargetDB[("Target DB (Oracle / Future: MySQL)")]
+  UI["Web UI - React, Vite, Tailwind"] -->|HTTPS / REST| Hub["Hub Server - Node.js + oracledb"]
+  Hub -->|Metadata, Rollups, Audit| MetaDB[("Hub Metadata PDB")]
+  Hub -->|Wallet Connection - Read-Only| ATP[("OCI Autonomous DB")]
+  Hub -->|Cataloged Actions & Polling| Agent["Host Agent - Python 3"]
+  Agent -->|Least-Priv / SYSDBA Read| TargetDB[("Target DB - Oracle / Future: MySQL")]
+  Hub -.->|Roadmap: DBOps 4.0| AI["AI Service - Ask Dev"]
 ```
 
 ### Core Design Principles
