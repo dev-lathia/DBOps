@@ -142,7 +142,17 @@ web/src/
     - **How:** `lib/routes.js` (pure, 7 unit tests) + `hooks/useUrlSync.js` (History API) keep the shell's existing state and the address in step. Every existing navigation works unchanged.
     - **Decision:** **no React Router**. The app's navigation is two state values, so the History API gives the same result with no new dependency, no `npm install` on the servers and no shell rewrite. Revisit only if nested layouts or per-route data loading are ever needed.
     - **No hub change:** the hub already answers every non-file path with index.html.
-  - **Next:** D3 hub router + repositories, D4 agent package + shared `sql/`.
+- **Hub progress:**
+  - **D3a (Batch 47): `server/agent.js` split, 3,225 → 57 lines (a facade).** 172 declarations moved verbatim into:
+    - `db/pool.js`, `lib/util.js`, `config/constants.js` and `paths.js`;
+    - `services/{agentBus, ingest, install, reads, live, dataguard, registry, alerts, capacity, auditLog, notifications, collectorsConfig, atpHub}.js`.
+    - **What did not change:** the facade's export list, `index.js` and every other module.
+    - **New tool checks for server code:** a moved `let` may only be assigned inside its new module (ES imports are read-only); `import.meta` code may not change folder (so `HERE` went to `server/paths.js`); and imports keep the `.js` extension.
+    - **Proof:** the old and new `agent.js` loaded side by side export the same 71 names, the 70 functions have byte-identical source, and the 1 value is deep-equal. All 18 files pass `node --check`, and every identifier resolves.
+  - **Next:**
+    - D3b: `index.js` routing (59 `if (pathname === …)` branches) into `routes/`;
+    - D3c: SQL into repositories, one statement per function, then tests;
+    - D4: agent package + shared `sql/`.
 
 ### 4.2 Hub (Node)
 ```
@@ -286,7 +296,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |
