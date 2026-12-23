@@ -31,6 +31,15 @@ export async function atpRoutes({ req, res, pathname, body, sess0, send }) {
     catch (e) { return send(e.status || 500, { error: e.message }); }
   }
 
+  // Batch 66: which ATP tabs can really read (the others are greyed out with the reason). SELECT-only, fail-soft, cached 6 h; refresh=1 re-checks.
+  if (pathname === '/api/atp/tab-check' && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    const sp = new URL(req.url, 'http://x').searchParams;
+    try { return send(200, await agent.atpTabCheck(sp.get('database_id'), guard.user, sp.get('refresh') === '1')); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+
   // Batch 31 (F-2b): ATP Resources / Analysis packs — fixed SELECT-only queries, manual trigger, env-scoped, audited.
   if (pathname === '/api/atp/pack' && req.method === 'GET') {
     const guard = requirePerm(req, 'view.details');

@@ -99,25 +99,33 @@ def go(cur):
     total, active, bg = int(s["total"] or 0), int(s["active"] or 0), int(s["background"] or 0)
 
     # Active user sessions. SQL text only when V$SQL is readable.
+    # Batch 66 (DEV hand-edit, refined): OS user + login time. On ATP (CLOUD_SERVICE set) the server clock is UTC, so the time is sent
+    # as ISO UTC with 'Z' and the browser shows it in the viewer's local time; on-premises it stays the server's local time, like every other time.
     if HAS_SQL:
-        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.machine, s.program, s.sql_id,
+        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.osuser, s.machine, s.program, s.sql_id,
                                   s.blocking_session, s.final_blocking_session, %s,
+                                  CASE WHEN SYS_CONTEXT('USERENV', 'CLOUD_SERVICE') IS NOT NULL
+                                       THEN TO_CHAR(s.logon_time, 'YYYY-MM-DD"T"HH24:MI:SS') || 'Z'
+                                       ELSE TO_CHAR(s.logon_time, 'YYYY-MM-DD HH24:MI:SS') END,
                                   ROUND(s.last_call_et), SUBSTR(q.sql_text, 1, %d)
                            FROM V$SESSION s LEFT JOIN V$SQL q
                              ON q.sql_id = s.sql_id AND q.child_number = s.sql_child_number
                            WHERE s.type = 'USER' AND s.username IS NOT NULL AND s.status = 'ACTIVE'
                            ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""" % (ACT_SQL, SQLCHARS),
-                   ["sid", "serial", "username", "machine", "program", "sql_id", "blocking_session",
-                    "final_blocking_session"] + ACT_COLS + ["elapsed_sec", "sql_text"])
+                   ["sid", "serial", "username", "osuser", "machine", "program", "sql_id", "blocking_session",
+                    "final_blocking_session"] + ACT_COLS + ["login_at", "elapsed_sec", "sql_text"])
     else:
-        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.machine, s.program, s.sql_id,
+        act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.osuser, s.machine, s.program, s.sql_id,
                                   s.blocking_session, s.final_blocking_session, %s,
+                                  CASE WHEN SYS_CONTEXT('USERENV', 'CLOUD_SERVICE') IS NOT NULL
+                                       THEN TO_CHAR(s.logon_time, 'YYYY-MM-DD"T"HH24:MI:SS') || 'Z'
+                                       ELSE TO_CHAR(s.logon_time, 'YYYY-MM-DD HH24:MI:SS') END,
                                   ROUND(s.last_call_et), NULL AS sql_text
                            FROM V$SESSION s
                            WHERE s.type = 'USER' AND s.username IS NOT NULL AND s.status = 'ACTIVE'
                            ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""" % ACT_SQL,
-                   ["sid", "serial", "username", "machine", "program", "sql_id", "blocking_session",
-                    "final_blocking_session"] + ACT_COLS + ["elapsed_sec", "sql_text"])
+                   ["sid", "serial", "username", "osuser", "machine", "program", "sql_id", "blocking_session",
+                    "final_blocking_session"] + ACT_COLS + ["login_at", "elapsed_sec", "sql_text"])
     act = [activity(r) for r in act]
 
     # Activity mix over ALL active user sessions (not only the 100 listed): ON CPU or the wait class.

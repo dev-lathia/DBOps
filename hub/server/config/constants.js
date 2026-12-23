@@ -74,6 +74,14 @@ export const ROOT_ONLY_READS = new Set(['read_archivelog', 'read_redo', 'read_ba
 // batch 24: these run as LOCAL sysdba on the agent (they read V$ facts and the DBA's own log tables, whose owner differs per database),
 // so they need the database's SID from the registry and cannot run against an ATP database.
 export const BEQUEATH_READS = new Set(['read_logical_backups', 'read_instance', 'read_parameters', 'resolve_logtables', 'read_privileges', 'read_alert_history', 'tail_alert_log', 'read_downtime', 'read_dataguard', 'read_relations']);
+// Batch 66 (restores the DEV hand-edit "ATP tab parity", refined): reads ALLOWED on an ATP database although they are instance-level or
+// bequeath reads elsewhere. The hub runs them itself over the ATP connection (runReadAtp, SELECT-only) and they FAIL SOFT: a view or log table
+// that does not exist / is not granted there returns {available:false} (a calm, greyed tab) instead of an error.
+// Still blocked on ATP: archivelog / redo / Data Guard / alert-log tail (Oracle manages them; no file access).
+export const ATP_SOFT_READS = new Set(['read_instance', 'read_parameters', 'read_privileges', 'read_downtime', 'read_alert_history', 'read_logical_backups', 'read_backups', 'resolve_logtables']);
+// Batch 66: which read decides whether an ATP tab can work (the tab check greys out the others, with the reason).
+export const ATP_TAB_READS = { privileges: 'read_privileges', instance: 'read_instance', parameters: 'read_parameters', alertlog: 'read_alert_history', downtime: 'read_downtime' };
+export const ATP_TAB_CHECK_TTL_MS = 6 * 3600 * 1000;
 export const READ_WAIT_MS  = 20000;   // how long the hub holds the UI request waiting for the agent
 export const READ_CACHE_S  = 30;      // reuse a COMPLETED identical read newer than this. Non-fresh tab opens / DB-PDB switches re-show the
 export const ENVIRONMENTS = ['RND', 'DEV', 'TEST', 'PROD'];   // Batch 30: TEST added (prerequisite for the environment sidebar)

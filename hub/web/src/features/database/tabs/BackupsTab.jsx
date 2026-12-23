@@ -9,6 +9,7 @@ import { KpiTile, LiveEmpty, LiveErr, LiveSpinner, WarnNote } from '../../../des
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import { DataTable } from '../../../design/components/DataTable';
 import { FindingList, LogTableNote, toneCol } from '../shared';
+import { groupIntoSets } from '../../../lib/bucketParser';   // Batch 66: ATP bucket check
 
 // ---- Backups: recovery point meter (age of the last good DB backup vs the 36 h / 72 h alert thresholds) + 14-day run timeline ----
 export function BackupRpo({ c, sm, jobs }) {
@@ -199,13 +200,12 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
   const histC = cls === 'all' ? allHist : allHist.filter((h) => h.backup_class === cls);
   const asc = [...histC].reverse();
   const lastFullFor = (clsKey) => {
-    const rows = allRuns.filter((h) => h.backup_class === clsKey);
-    const lf = rows.find(ok) || rows[0];
+    const rows = allRuns.filter((h) => h.backup_class === clsKey);   // newest-first (history is BKP_DATE DESC)
+    const lf = rows[0];   // the MOST RECENT full/structure backup — show its TRUE status (not the last successful one)
     const okRows = rows.filter(ok);
     const avgS = okRows.length ? okRows.reduce((a, r) => a + (r.bkp_took_s || 0), 0) / okRows.length : null;
     const deltaS = lf && lf.bkp_took_s != null && avgS != null ? lf.bkp_took_s - avgS : null;
-    const lo = (data.last_ok || {})[clsKey];
-    return { lf, deltaS, avgS, ageH: lo ? lo.age_h : (lf ? lf.age_h : null) };
+    return { lf, deltaS, avgS, ageH: lf ? lf.age_h : null };
   };
   const tot = allHist.length, okN = allHist.filter(ok).length, rate = tot ? Math.round((okN / tot) * 100) : null;
   const lastOkRow = allHist.find(ok);
@@ -407,7 +407,7 @@ export function LogicalBackups({ c, data, loading, error, onRefresh, dbId, pdbId
   );
 }
 export function BackupsTab(props) {
-  const { c, live, dbId, pdbId, isPdb, canRun } = props;
+  const { c, live, dbId, pdbId, isPdb, canRun, isAtp = false } = props;
   const [mode, setMode] = useState(() => (isPdb ? 'logical' : (localStorage.getItem('dbops_backup_mode') || 'logical')));
   const kind = isPdb ? 'logical' : mode;
   useEffect(() => { if (kind === 'logical' && live && live.loadKind) live.loadKind('logicalbackups'); }, [kind, dbId, pdbId]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -416,10 +416,72 @@ export function BackupsTab(props) {
   return (
     <div className="flex flex-col gap-4">
       {!isPdb && <div className="flex gap-1 rounded-lg p-1 w-fit" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}>{seg('logical', 'Logical')}{seg('physical', 'Physical')}</div>}
+      {kind === 'logical' && isAtp && live && live.lbk.unavailable && <AtpNote c={c} text={live.lbk.unavailable.message || 'The backup log table is not available on this ATP database.'} />}
+      {kind === 'logical' && isAtp && <AtpBucketCheck c={c} dbId={dbId} history={live && live.lbk.data ? live.lbk.data.history : null} />}
       {kind === 'logical'
         ? <LogicalBackups c={c} dbId={dbId} pdbId={pdbId} canRun={canRun} data={live ? live.lbk.data : null} loading={live ? live.lbk.loading : true} error={live ? live.lbk.error : null} onRefresh={() => live && live.loadKind('logicalbackups', true)} />
-        : <PhysicalBackups c={c} dbId={dbId} onRefresh={props.onRefresh} data={live ? live.backups.data : null} loading={live ? live.backups.loading : true} error={live ? live.backups.error : null} />}
+        : isAtp
+          ? <>
+              <AtpOracleBackupsCard c={c} />
+              {live && live.backups.data && <PhysicalBackups c={c} dbId={dbId} onRefresh={props.onRefresh} data={live.backups.data} loading={live.backups.loading} error={live.backups.error} />}
+            </>
+          : <PhysicalBackups c={c} dbId={dbId} onRefresh={props.onRefresh} data={live ? live.backups.data : null} loading={live ? live.backups.loading : true} error={live ? live.backups.error : null} />}
     </div>
+  );
+}
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Batch 66 — ATP database, Backups tab.
+//  Physical: Oracle Cloud makes and keeps the automatic backups; they are not in your bucket and the database shows little about them.
+//  Logical:  your backup log table, plus a check that each recent run's dump files are really in the bucket (names only, SELECT-only).
+// ---------------------------------------------------------------------------------------------------------------------------------
+function AtpNote({ c, text }) {
+  return <div className="text-xs px-4 py-3 rounded-lg" style={{ backgroundColor: hexToRgba(c.info || c.signal, 0.07), border: `1px solid ${hexToRgba(c.info || c.signal, 0.25)}`, color: c.textSecondary }}>{text}</div>;
+}
+export function AtpOracleBackupsCard({ c }) {
+  return (
+    <SectionCard c={c} title="Automatic backups (managed by Oracle Cloud)">
+      <div className="px-5 py-4 text-sm flex flex-col gap-2" style={{ color: c.textSecondary }}>
+        <p>An ATP database backs itself up automatically, every day, and keeps the backups for the retention set in Oracle Cloud (1–60 days). These backups are <b>not in your bucket</b> and the database itself shows almost nothing about them; point-in-time restore is done from the OCI console.</p>
+        <p className="text-xs" style={{ color: c.textTertiary }}>If the RMAN history view is readable on this database, its runs are listed below. Your own exports and copies are under <b>Logical</b> and in the <b>Bucket</b> tab.</p>
+      </div>
+    </SectionCard>
+  );
+}
+const _bkKey = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const _bkType = (cls) => (/full/i.test(cls || '') ? 'full_dump' : /struct|no.?row|nodata/i.test(cls || '') ? 'nodata' : null);
+const _dayDiff = (a, b) => Math.abs((Date.parse(a + 'T00:00:00Z') - Date.parse(b + 'T00:00:00Z')) / 86400000);
+export function AtpBucketCheck({ c, dbId, history }) {
+  const [sets, setSets] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setBusy(true); setErr('');
+    api('/api/atp/bucket-objects/all?database_id=' + encodeURIComponent(dbId))
+      .then((r) => { const objs = []; for (const b of (r && r.buckets) || []) { if (b.ok === false) continue; for (const o of b.objects || []) objs.push({ ...o, bucket: b.label || b.name }); } setSets(groupIntoSets(objs)); })
+      .catch((e) => setErr(e.message)).finally(() => setBusy(false));
+  }, [dbId]);
+  useEffect(() => { load(); }, [load]);
+  const rows = (history || []).slice(0, 10);
+  if (!rows.length) return null;
+  const find = (h) => {
+    if (!sets) return null;
+    const db = _bkKey(h.db_name); const day = String(h.bkp_date || '').slice(0, 10); const t = _bkType(h.backup_class);
+    if (!db || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+    return sets.find((s) => s.db === db && s.date && _dayDiff(s.date, day) <= 1 && (!t || s.type === t)) || false;
+  };
+  const th = 'text-left font-normal px-4 py-2 text-xs';
+  return (
+    <SectionCard c={c} title="Are the latest runs in the bucket?" action={<button onClick={load} disabled={busy} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ color: c.textSecondary, border: `1px solid ${c.hairline}` }}><RefreshCw size={12} />{busy ? 'Checking…' : 'Check again'}</button>}>
+      {err && <div className="px-5 py-2 text-xs" style={{ color: c.warn }}>The bucket could not be listed: {err}</div>}
+      <table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Database', 'Type', 'Run date', 'Log status', 'In the bucket'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((h, i) => { const m = find(h); return (
+          <tr key={(h.srno || i) + ':' + i} style={{ borderTop: `1px solid ${c.hairline}` }}>
+            <td className="px-4 py-2 mono">{h.db_name || '—'}</td><td className="px-4 py-2">{h.backup_class || '—'}</td>
+            <td className="px-4 py-2 mono text-xs">{h.bkp_date ? fmtDateTime(h.bkp_date) : '—'}</td>
+            <td className="px-4 py-2 text-xs" style={{ color: /^success/i.test(h.backup_status || '') ? c.ok : c.warn }}>{h.backup_status || '—'}</td>
+            <td className="px-4 py-2 text-xs" style={{ color: m == null ? c.textTertiary : m === false ? c.warn : m.status === 'complete' ? c.ok : c.crit }}>
+              {m == null ? (busy ? 'checking…' : '—') : m === false ? 'not found' : m.status === 'complete' ? '✓ complete (' + m.present + '/' + m.expected + ')' : (m.issues && m.issues[0]) || m.status}</td>
+          </tr>); })}</tbody></table>
+      <div className="px-5 py-2 text-[11px]" style={{ color: c.textTertiary }}>Matched by database name, date (± 1 day) and type in the bucket folder names. Names only; nothing is downloaded.</div>
+    </SectionCard>
   );
 }
 export function PhysicalBackups({ c, data, loading, error, onRefresh, dbId }) {

@@ -98,7 +98,8 @@ export function BkBar({ c, label, value, total, color }) {
   const w = total > 0 ? Math.max(2, (value / total) * 100) : 0;
   return (<div className="flex flex-col gap-1"><div className="flex justify-between text-[11px]"><span style={{ color: c.textSecondary }}>{label}</span><span className="mono" style={{ color: c.textPrimary }}>{fmtBytes(value)}</span></div><div className="h-1.5 rounded" style={{ backgroundColor: c.raised }}><div className="h-1.5 rounded" style={{ width: w + '%', backgroundColor: color || c.signal }} /></div></div>);
 }
-export function BucketView({ c, dbId = null, embedded = false }) {
+// Batch 66: onlyDb = show only this database's sets (the Bucket tab inside an ATP database); the Bucket under the ATP server shows all.
+export function BucketView({ c, dbId = null, embedded = false, onlyDb = null }) {
   const [cfg, setCfg] = useState(null); const [cfgErr, setCfgErr] = useState('');
   const [dbSel, setDbSel] = useState(dbId);
   const [res, setRes] = useState(null); const [loading, setLoading] = useState(false); const [busy, setBusy] = useState(false);
@@ -139,7 +140,9 @@ export function BucketView({ c, dbId = null, embedded = false }) {
   const allPending = buckets.length > 0 && failed.length === buckets.length && failed.every((b) => b.kind === 'privilege');
   const truncated = okBuckets.filter((b) => b.truncated);
   const objects = useMemo(() => { const out = []; for (const b of okBuckets) for (const o of b.objects || []) out.push({ ...o, bucket: b.label || b.name }); return out; }, [res]); // eslint-disable-line react-hooks/exhaustive-deps
-  const sets = useMemo(() => groupIntoSets(objects), [objects]);
+  const onlyKey = onlyDb ? String(onlyDb).toLowerCase().replace(/[^a-z0-9]/g, '') : null;   // folder names carry the DB name in lower case
+  const allSets = useMemo(() => groupIntoSets(objects), [objects]);
+  const sets = useMemo(() => (onlyKey ? allSets.filter((s) => s.db === onlyKey) : allSets), [allSets, onlyKey]);
   const cov = useMemo(() => bucketCoverage(sets), [sets]);
   const scheduled = useMemo(() => sets.filter((s) => s.status !== 'other'), [sets]);
   const dbs = cov.dbs;
@@ -194,7 +197,8 @@ export function BucketView({ c, dbId = null, embedded = false }) {
   const td = 'px-3 py-2';
   return (
     <div className="flex flex-col gap-5">
-      {!embedded && <div className="text-xs" style={{ color: c.textTertiary }}>Backups in OCI Object Storage, read through the ATP database (metadata only, SELECT-only), grouped into backup sets — one row per run, expand for its pieces. Auto-refreshes; use Refresh to reload now.</div>}
+      {onlyKey && <div className="text-xs" style={{ color: c.textTertiary }}>Only the backup sets of <span className="mono" style={{ color: c.textSecondary }}>{onlyKey}</span> (matched by the database name in the folder name).{objects && objects.length > 0 && sets.length === 0 ? ' None found in the buckets — the Bucket under the ATP server shows every database.' : ''}</div>}
+      {!embedded && !onlyKey && <div className="text-xs" style={{ color: c.textTertiary }}>Backups in OCI Object Storage, read through the ATP database (metadata only, SELECT-only), grouped into backup sets — one row per run, expand for its pieces. Auto-refreshes; use Refresh to reload now.</div>}
       <SectionCard c={c} title="Object Storage backups" action={<button onClick={() => load(false)} disabled={!dId || busy} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.raised, color: c.textPrimary, opacity: !dId || busy ? 0.5 : 1 }}><RefreshCw size={13} style={busy ? { animation: 'spin-loop 0.9s linear infinite' } : undefined} />Refresh</button>}>
         <div className="px-5 py-3 flex flex-wrap items-center gap-3">
           {cfgErr && <span className="text-xs" style={{ color: c.crit }}>{cfgErr}</span>}

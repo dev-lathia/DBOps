@@ -3,7 +3,7 @@
 import * as atp from '../atp.js';
 import { getPool } from '../db/pool.js';
 import { httpErr } from '../lib/util.js';
-import { ATP_PACKS, BUCKET_ALL_MAX, CLOUD_SERVER, ENVIRONMENTS, PACK_COOLDOWN_MS, READ_CACHE_S, TYPE_LABEL } from '../config/constants.js';
+import { ATP_PACKS, ATP_SOFT_READS, BUCKET_ALL_MAX, CLOUD_SERVER, ENVIRONMENTS, PACK_COOLDOWN_MS, READ_CACHE_S, TYPE_LABEL } from '../config/constants.js';
 import { loadSchedule } from './collectorsConfig.js';
 import { envScoped, runLogClientIp } from './agentBus.js';
 import { ingestOneDb } from './ingest.js';
@@ -96,7 +96,7 @@ export async function runReadAtp(actionName, aid, ver, target, user, opts) {
     }
     const cip = await runLogClientIp(conn);
     jobId = await actRepo.startAtpRead(conn, { actorUserId: (user.userId != null ? user.userId : user.id), databaseId: target.id, actionId: aid, version: ver }, cip); await conn.commit();
-    const r = await atp.runReadScript(actionName, target.id);
+    const r = await atp.runReadScript(actionName, target.id, target.params || null);   // Batch 66: the read's parameters (e.g. log-table owner) reach the script
     const lines = String(r.stdout || '').trim().split('\n').filter(Boolean);
     const okRun = r.code === 0 && lines.length;
     let data = null; if (okRun) { try { data = JSON.parse(lines[lines.length - 1]); } catch (_) { /* treated as failure */ } }
@@ -108,6 +108,12 @@ export async function runReadAtp(actionName, aid, ver, target, user, opts) {
     const why = (String(r.stderr || '').trim().split('\n').filter(Boolean).pop() || 'no output').slice(0, 400);
     await actRepo.failAtpRead(conn, jobId, why);
     await conn.commit();
+    // Batch 66 (DEV hand-edit, kept for the ATP-allowed reads only): a read that cannot run on ATP (view or table missing / not granted)
+    // answers calmly with {available:false} so the tab shows "not available" instead of a red error. Core reads still fail loudly.
+    if (ATP_SOFT_READS.has(actionName)) {
+      const missing = /ORA-00942|ORA-01031|does not exist|insufficient privileges/i.test(String(r.stderr || '') + ' ' + why);
+      return { job_id: jobId, data: { available: false, state: 'no_credential', message: missing ? 'Not available on this ATP database: the view or table does not exist here or is not granted to the DBOps account.' : 'Could not read on this ATP database: ' + why } };
+    }
     throw httpErr(`[error] ${actionName}: ${why}`, 502);
   } finally { conn.release(); }
 }

@@ -3,7 +3,7 @@ import { useToast } from '../../../design/components/toast';
 import { useState } from 'react';
 import { actionSummary, runAction } from '../../../lib/api';
 import { CountUp, LiveEmpty, LiveErr, LiveSpinner, Modal, TabSearch, WarnNote } from '../../../design/components/core';
-import { fmtDur, fmtNum } from '../../../lib/format';
+import { fmtDateTime, fmtDur, fmtNum } from '../../../lib/format';
 import { CheckCircle2, List, RefreshCw, Share2, XCircle } from 'lucide-react';
 import { CAT_HUES, hexToRgba } from '../../../design/tokens';
 import { SectionCard, SqlCell } from '../../../design/components/card';
@@ -167,11 +167,11 @@ export function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbNa
       <SectionCard c={c} source="Read live by the agent (read_sessions): V$SESSION, USER sessions with STATUS = ACTIVE, longest-running first, max 100. Now = ON CPU unless STATE = WAITING (then the wait event and class); the time is the current wait, or time on CPU since the last wait. SQL text: V$SQL." title={`Active sessions (${act.length})`}>
         {act.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>{q ? 'No active session matches.' : 'No active user sessions.'}</p> : (
           <DataTable c={c} rows={act} rowKey={(x) => x.sid + '-' + x.serial} cols={[
-            { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'username', label: 'User' }, { key: 'machine', label: 'Machine' }, { key: 'program', label: 'Program' },
+            { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'username', label: 'User' }, { key: 'osuser', label: 'OS user' }, { key: 'machine', label: 'Machine' }, { key: 'login_at', label: 'Login' }, { key: 'program', label: 'Program' },
             { key: 'elapsed_sec', label: 'Running', type: 'num' }, { key: 'activity', label: 'Now' }, { key: 'blocking_session', label: 'Blocked by', type: 'num' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
             renderRow={(x) => (<tr key={x.sid + '-' + x.serial} style={{ borderTop: `1px solid ${c.hairline}` }}>
               <td className="px-5 py-2.5 mono">{x.sid},{x.serial}</td><td className="px-5 py-2.5">{x.username}</td>
-              <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{x.machine}</td><td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.program}</td>
+              <td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.osuser || '—'}</td><td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{x.machine || '—'}</td><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{x.login_at ? fmtDateTime(x.login_at) : '—'}</td><td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.program}</td>
               <td className="px-5 py-2.5 mono text-xs">{fmtDur(x.elapsed_sec)}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}><ActivityCell c={c} x={x} /></td>
               <td className="px-5 py-2.5 mono" style={{ color: x.blocking_session ? c.crit : c.textTertiary }}>{x.blocking_session || '—'}</td>
               <td className="px-5 py-2.5"><SqlCell sql={x.sql_text} c={c} /></td>{sessBtn(x)}</tr>)} />)}

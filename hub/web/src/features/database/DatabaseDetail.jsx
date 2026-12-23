@@ -136,15 +136,16 @@ export function TabStrip({ c, tabs, sel, onPick, barRef }) {
   useEffect(() => { window.addEventListener('resize', measure); const t = setTimeout(measure, 300); return () => { window.removeEventListener('resize', measure); clearTimeout(t); }; }, [measure]);   // fonts load late: re-measure once
   const onKey = (e) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-    e.preventDefault(); const i = tabs.findIndex((t) => t.id === sel); const n = tabs[Math.min(tabs.length - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1)))];
+    e.preventDefault(); const live = tabs.filter((t) => !t.disabled); const i = live.findIndex((t) => t.id === sel); const n = live[Math.min(live.length - 1, Math.max(0, i + (e.key === 'ArrowRight' ? 1 : -1)))];
     if (n) { onPick(n.id); setTimeout(() => btns.current[n.id] && btns.current[n.id].focus(), 0); }
   };
   return (
     <div ref={barRef} role="tablist" aria-label="Database sections" onKeyDown={onKey} title="Scroll here to step through tabs" className="noscrollbar relative flex gap-0.5 overflow-x-auto min-w-0 flex-1"
       style={{ WebkitMaskImage: 'linear-gradient(90deg, #000 calc(100% - 32px), transparent)', maskImage: 'linear-gradient(90deg, #000 calc(100% - 32px), transparent)' }}>
       {tabs.map((t) => { const on = t.id === sel; return (
-        <button key={t.id} ref={(el) => { btns.current[t.id] = el; }} role="tab" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onPick(t.id)}
-          className="tab focusable relative shrink-0 px-3 h-11 text-[13px] font-medium rounded-t-md" style={{ color: on ? c.textPrimary : c.textTertiary }}>{t.label}</button>); })}
+        <button key={t.id} ref={(el) => { btns.current[t.id] = el; }} role="tab" aria-selected={on} aria-disabled={t.disabled ? true : undefined} tabIndex={on ? 0 : -1}
+          onClick={() => { if (!t.disabled) onPick(t.id); }} title={t.disabled ? (t.why || 'Not available here') : undefined}
+          className="tab focusable relative shrink-0 px-3 h-11 text-[13px] font-medium rounded-t-md" style={{ color: on ? c.textPrimary : c.textTertiary, opacity: t.disabled ? 0.38 : 1, cursor: t.disabled ? 'not-allowed' : undefined }}>{t.label}</button>); })}
       {ind && <span aria-hidden="true" className="absolute bottom-0 rounded-full pointer-events-none" style={{ height: 2, left: ind.left + 8, width: Math.max(0, ind.width - 16), backgroundColor: c.signal, boxShadow: `0 0 12px ${hexToRgba(c.signal, 0.55)}`, transition: 'left 240ms cubic-bezier(.2,.8,.2,1), width 240ms cubic-bezier(.2,.8,.2,1)' }} />}
     </div>
   );
@@ -171,6 +172,15 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const mountedStandby = !isPdb && standby && !readable && /^MOUNTED$/i.test(String((info && (info.open_mode || info.instance_status)) || ''));   // 26c: a recovering physical standby — healthy, fixed views only
   const dgHidden = !!info && info.dg_configured === false && !standby && !isPdb;                                                                // 26c: only an explicit "not configured" hides the tab
   const isAtp = !isPdb && db.dbType === 'ATP';       // reached by the hub through a wallet: no OS, no agent, no instance lifecycle
+  // Batch 66: on an ATP database, ask the hub once which tabs can really read (SELECT-only, cached 6 h on the hub); the others are greyed out with the reason.
+  const [atpCheck, setAtpCheck] = useState(null);
+  const recheckAtp = useCallback((fresh) => {
+    if (!isAtp) { setAtpCheck(null); return () => {}; }
+    let on = true;
+    api('/api/atp/tab-check?database_id=' + encodeURIComponent(dbId) + (fresh ? '&refresh=1' : '')).then((r) => { if (on) setAtpCheck((r && r.tabs) || {}); }).catch(() => { if (on) setAtpCheck({}); });
+    return () => { on = false; };
+  }, [isAtp, dbId]);
+  useEffect(() => recheckAtp(false), [recheckAtp]);
   const mapOk = !isAtp && !dbDown && !pdbClosed && !mountedStandby;                           // 27B: the dictionary must be readable (bequeath, open database)
   const isCdb = !isPdb && (info && info.is_cdb != null ? info.is_cdb : /^cdb$/i.test(db.cdbMode || ''));
   pausedRef.current = dbDown || pdbClosed;
@@ -184,15 +194,16 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const T = (id, label) => ({ id, label });
   let tabs;
   if (dbDown || pdbClosed) tabs = [T('health', 'Status')];
-  else if (isAtp) tabs = [T('health', 'Health'), ...(isCdb ? [T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`)] : []), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('resources', 'Resources'), T('analysis', 'Analysis'), T('backups', 'Backups')];
+  else if (isAtp) tabs = [T('health', 'Health'), ...(isCdb ? [T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`)] : []), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('resources', 'Resources'), T('analysis', 'Analysis'), T('backups', 'Backups'), T('bucket', 'Bucket'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];   // Batch 66: ATP tab parity (DEV hand-edit) + Bucket; tabs that cannot read are greyed out (atpCheck)
   else if (isPdb) tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('privileges', 'Privileges'), T('backups', 'Backups'), T('downtime', 'Downtime')];
   else if (mountedStandby) tabs = [T('dataguard', 'Data Guard'), T('status', 'Status'), T('instance', 'Instance'), T('parameters', 'Parameters')];
   else if (standby) tabs = [T('health', 'Health'), ...(readable ? [T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('users', 'Users')] : []), T('dataguard', 'Data Guard'), ...(readable ? [T('archivelog', 'Archivelog'), T('redo', 'Redo')] : []), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log')];
   else if (isCdb) tabs = [T('health', 'Health'), T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('users', 'Users'), T('dataguard', 'Data Guard'), T('archivelog', 'Archivelog'), T('redo', 'Redo'), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];
   else tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('dataguard', 'Data Guard'), T('archivelog', 'Archivelog'), T('redo', 'Redo'), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];
   if (dgHidden) tabs = tabs.filter((t) => t.id !== 'dataguard');
-  const selTab = tabs.find((t) => t.id === tab) ? tab : tabs[0].id;           // the tab the user picked (drives the tab bar)
-  const unavail = d.unav(selTab);                                              // 26c: that tab's read reported not_open / no_credential
+  if (isAtp && atpCheck) tabs = tabs.map((t) => (atpCheck[t.id] && atpCheck[t.id].available === false ? { ...t, disabled: true, why: atpCheck[t.id].why } : t));   // Batch 66 (option c)
+  const selTab = tabs.find((t) => t.id === tab && !t.disabled) ? tab : tabs[0].id;   // the tab the user picked (drives the tab bar); a greyed tab is never selected
+  const unavail = (isAtp && (selTab === 'backups' || selTab === 'bucket')) ? null : d.unav(selTab);   // 26c; on ATP the Backups tab explains its own parts
   const activeTab = unavail ? '__unavailable' : selTab;                        // what renders: the calm card instead of the tab
   // the hook loads the reads of `tab`; when the effective tab differs (a mounted standby has no Health tab; Data Guard may be hidden) follow it
   useEffect(() => { if ((mountedStandby || dgHidden) && tab !== selTab) setTab(selTab); }, [mountedStandby, dgHidden, tab, selTab]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -261,7 +272,10 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {!(dbDown || pdbClosed) && (<div className="sticky top-0 z-10 -mx-6 px-6 flex items-end justify-between gap-3" style={{ backgroundColor: c.void, borderBottom: `1px solid ${c.hairline}` }}>
         <TabStrip c={c} tabs={tabs} sel={selTab} onPick={setTab} barRef={tabBarRef} />
-        <div className="pb-3 shrink-0"><RefreshBadge c={c} meta={d.meta(selTab)} /></div>
+        <div className="pb-3 shrink-0 flex items-center gap-2">
+          {isAtp && tabs.some((t) => t.disabled) && <button onClick={() => recheckAtp(true)} className="focusable text-[11px] px-2 py-1 rounded-md" style={{ color: c.textTertiary, border: `1px solid ${c.hairline}` }} title="Some tabs are greyed out because their read is not available on this ATP database. Check again (for example after a grant).">Re-check tabs</button>}
+          <RefreshBadge c={c} meta={d.meta(selTab)} />
+        </div>
       </div>)}
 
 
@@ -297,14 +311,14 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       {activeTab === 'redo' && !isPdb && !isAtp && <RedoTab c={c} dbId={dbId} dbName={db.name} env={db.environment} canRun={canRun} onRefresh={() => live && live.reload()} onChanged={() => live && live.reload()} data={live ? live.redo.data : null} loading={live ? live.redo.loading : true} error={live ? live.redo.error : null} />}
 
       {(activeTab === 'resources' || activeTab === 'analysis') && isAtp && <AtpPackView key={activeTab + dbId} c={c} dbId={dbId} pack={activeTab} />}
-      {activeTab === 'backups' && isAtp && <BucketView c={c} dbId={dbId} embedded />}
-      {activeTab === 'backups' && !isAtp && <BackupsTab c={c} live={live} dbId={dbId} pdbId={pdbId} isPdb={isPdb} canRun={canRun} onRefresh={() => live && live.reload()} />}
-      {activeTab === 'privileges' && !isAtp && <PrivilegesTab c={c} dbId={dbId} pdbId={pdbId} />}
-      {activeTab === 'instance' && !isPdb && !isAtp && <InstanceTab c={c} onRefresh={() => live && live.reload()} data={live ? live.inst.data : null} loading={live ? live.inst.loading : true} error={live ? live.inst.error : null} />}
-      {activeTab === 'parameters' && !isPdb && !isAtp && <ParametersTab c={c} onRefresh={() => live && live.reload()} data={live ? live.prm.data : null} loading={live ? live.prm.loading : true} error={live ? live.prm.error : null} />}
+      {activeTab === 'backups' && <BackupsTab c={c} live={live} dbId={dbId} pdbId={pdbId} isPdb={isPdb} isAtp={isAtp} dbName={db.name} canRun={canRun} onRefresh={() => live && live.reload()} />}
+      {activeTab === 'bucket' && isAtp && <BucketView c={c} dbId={dbId} onlyDb={db.name} />}
+      {activeTab === 'privileges' && <PrivilegesTab c={c} dbId={dbId} pdbId={pdbId} />}
+      {activeTab === 'instance' && !isPdb && <InstanceTab c={c} onRefresh={() => live && live.reload()} data={live ? live.inst.data : null} loading={live ? live.inst.loading : true} error={live ? live.inst.error : null} />}
+      {activeTab === 'parameters' && !isPdb && <ParametersTab c={c} onRefresh={() => live && live.reload()} data={live ? live.prm.data : null} loading={live ? live.prm.loading : true} error={live ? live.prm.error : null} />}
 
-      {activeTab === 'alertlog' && !isPdb && !isAtp && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
-      {activeTab === 'downtime' && !isAtp && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
+      {activeTab === 'alertlog' && !isPdb && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
+      {activeTab === 'downtime' && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
       </ErrorBoundary>
     </div>
     </ExportCtx.Provider>

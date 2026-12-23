@@ -38,7 +38,7 @@ export const fmtNum = (v, d = 1) => (v == null || v === '' ? '—' : Number(v).t
 // Full date+time: DD-MM-YYYY HH:MI:SS AM (12-hour). Time-only: HH:MI:SS AM. Date-only: DD-MM-YYYY.
 // Accepts a Date, an ISO string, or the agent's "YYYY-MM-DD HH24:MI:SS" string; returns '—' when empty.
 export const _pad2 = (n) => String(n).padStart(2, '0');
-export const _toDate = (v) => { if (!v) return null; if (v instanceof Date) return v; const s = String(v).trim(); if (!s) return null;
+export const _toDate = (v) => { if (!v) return null; if (v instanceof Date) return v; if (typeof v === 'number' && isFinite(v)) { const dd0 = new Date(v); return isNaN(dd0) ? null : dd0; } const s = String(v).trim(); if (!s) return null; if (/^\d{12,}$/.test(s)) { const dn = new Date(Number(s)); return isNaN(dn) ? null : dn; }
   const d = new Date(s.replace(' ', 'T')); if (!isNaN(d)) return d;
   const m = s.match(/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(:\d{2})?)?/); if (m) { const dd = new Date(s.slice(0,10)+'T'+(s.slice(11).replace('T','')||'00:00:00')); return isNaN(dd) ? null : dd; }
   return null; };

@@ -3,7 +3,7 @@
 import { logTableParams, logTableParamsAs, normalizeResolve, pdbKey } from '../logtables.js';
 import { getPool } from '../db/pool.js';
 import { httpErr, sleep } from '../lib/util.js';
-import { BEQUEATH_READS, DSN_RE, READ_CACHE_S, READ_WAIT_MS, ROOT_ONLY_READS, SID_RE } from '../config/constants.js';
+import { ATP_SOFT_READS, ATP_TAB_CHECK_TTL_MS, ATP_TAB_READS, BEQUEATH_READS, DSN_RE, READ_CACHE_S, READ_WAIT_MS, ROOT_ONLY_READS, SID_RE } from '../config/constants.js';
 import { envScoped, runLogClientIp, validateParams } from './agentBus.js';
 import { runReadAtp } from './atpHub.js';
 import * as actRepo from '../db/repositories/act.js';   // D3c3: repository
@@ -35,14 +35,15 @@ export async function runRead(actionName, target, user, opts = {}) {
       ownerServer = Number(s.id); env = s.environment;
     }
     if (!envScoped(user, env)) throw httpErr('not scoped to this environment', 403);
+    const atpSoft = isAtp && ATP_SOFT_READS.has(actionName);   // Batch 66: allowed on ATP, run by the hub, fail-soft
     if (ROOT_ONLY_READS.has(actionName)) {
-      if (isAtp) throw httpErr('archivelog / redo / backups are managed by Oracle on an ATP database', 400);
-      if (target.pdbId) throw httpErr('archivelog / redo / backups belong to the CDB (instance), not to a PDB — open them on the CDB', 400);
+      if (isAtp && !atpSoft) throw httpErr('archivelog / redo / backups are managed by Oracle on an ATP database', 400);
+      if (!isAtp && target.pdbId) throw httpErr('archivelog / redo / backups belong to the CDB (instance), not to a PDB — open them on the CDB', 400);
     }
 
     if (BEQUEATH_READS.has(actionName)) {
-      if (isAtp) throw httpErr('this view reads the database through its local agent — an ATP database is managed by Oracle and has none', 400);
-      if (!dbSid) throw httpErr('this database has no SID saved in the registry — save its SID first (Admin → Registry)', 409);
+      if (isAtp && !atpSoft) throw httpErr('this view reads the database through its local agent — an ATP database is managed by Oracle and has none', 400);
+      if (!isAtp && !dbSid) throw httpErr('this database has no SID saved in the registry — save its SID first (Admin → Registry)', 409);
     }
     if (isAtp) {   // agentless: no owning agent, no job queue — the hub runs the read itself (see runReadAtp)
       if (target.pdbId) throw httpErr('an ATP database has no registered PDBs', 400);
@@ -115,6 +116,33 @@ export async function runRead(actionName, target, user, opts = {}) {
 // ---- batch 24: per-database log-table registry (REG_DB_LOGTABLES) --------------------------------------------------------
 // The table names are the same on every database, the OWNER is not. resolve_logtables (agent, local sysdba) discovers it; we validate and
 // store it per database (and per PDB); every later read uses the stored owner.table for THAT database — never a global owner.
+// Batch 66: which tabs of an ATP database can really read (option c: the others are greyed out with the reason).
+// Runs each deciding read once (SELECT-only, fail-soft) and keeps the answer for ATP_TAB_CHECK_TTL_MS; refresh=true re-checks.
+const ATP_TAB_CHECK = new Map();   // database id -> { at, tabs }
+export async function atpTabCheck(id, user, refresh = false) {
+  const dbId = Number(id);
+  if (!Number.isInteger(dbId) || dbId <= 0) throw httpErr('database_id required', 400);
+  await assertDbScope(dbId, user);
+  const hit = ATP_TAB_CHECK.get(dbId);
+  if (hit && !refresh && Date.now() - hit.at < ATP_TAB_CHECK_TTL_MS) return { checked_at: new Date(hit.at).toISOString(), cached: true, tabs: hit.tabs };
+  const tabs = {};
+  for (const [tab, action] of Object.entries(ATP_TAB_READS)) {
+    try {
+      const r = action === 'read_downtime' ? await readDowntime(dbId, user, {})
+        : action === 'read_alert_history' ? await readAlertHistory(dbId, user, {})
+          : await runRead(action, { type: 'DATABASE', id: dbId }, user, {});
+      const d = (r && r.data) || {};
+      if (d.resolved === false) tabs[tab] = { available: false, why: 'The log table ' + (d.table || '') + ' was not found on this ATP database.' };
+      else if (d.available === false) tabs[tab] = { available: false, why: String(d.message || 'Not available on this ATP database.').slice(0, 300) };
+      else tabs[tab] = { available: true };
+    } catch (e) {
+      tabs[tab] = { available: false, why: String((e && e.message) || 'could not be read').replace(/^\[error\]\s*/, '').slice(0, 300) };
+    }
+  }
+  const at = Date.now();
+  ATP_TAB_CHECK.set(dbId, { at, tabs });
+  return { checked_at: new Date(at).toISOString(), cached: false, tabs };
+}
 export async function assertDbScope(id, user) {
   const conn = await (await getPool()).getConnection();
   try {

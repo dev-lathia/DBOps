@@ -22,7 +22,7 @@ PRELUDE = ("SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMSPOOL ON 
            "LONG 32767 SERVEROUTPUT OFF\nWHENEVER SQLERROR CONTINUE\n")
 SECRET_RE = re.compile(r"password|passwd|pwd\s*=", re.I)
 
-# TEMP (ATP tab parity): optional wallet-connection backend for these bequeath reads.
+# ATP mode (DEV hand-edit, adopted by Batch 66): with --atp the same reads run over the hub's ATP connection instead of / as sysdba.
 _ATP_SPEC = None
 
 def _set_atp_spec(spec):
@@ -31,7 +31,7 @@ def _set_atp_spec(spec):
 
 def _atp_exec(body, container=None, timeout=120):
     import os as _os
-    sys.path.insert(0, _os.environ.get("DBOPS_AGENT_SRC", "${DBOPS_AGENT_DIR:-/opt/dbops/agent}") + "/scripts")
+    sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))   # Batch 66: _dbread sits next to this file (no hard-coded install path)
     import _dbread
     conn = _dbread.atp_connect(_ATP_SPEC)
     cur = conn.cursor()
@@ -161,7 +161,7 @@ def hms_to_s(v):
 def entry(tag, fn):
     """Common main(): parse --dbsid, load env, run fn(env, sid, container), print ONE json document.
     Exit codes follow the other read actions: 2 bad argument, 3 cannot reach the instance, 4 query failed.
-    TEMP: with --atp (spec on stdin) the reads run over the ATP wallet (see _atp_exec)."""
+    With --atp (spec on stdin) the reads run over the ATP connection (see _atp_exec); used only by the hub for ATP databases."""
     if "--atp" in sys.argv:
         try:
             _spec = json.load(sys.stdin)

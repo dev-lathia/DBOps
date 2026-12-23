@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ATP_HOME = process.env.DBOPS_ATP_HOME || path.resolve(HERE, '..', '_atp');   // hub project tree; git-ignored
-const AGENT_SRC = process.env.DBOPS_AGENT_SRC || '/u01/dev_files/scripts/dbops_agent';
+// Batch 66: no hard-coded fallback path (it pointed at another install's agent). The hub's own env (DBOPS_AGENT_SRC) says where the agent code is.
+const AGENT_SRC = process.env.DBOPS_AGENT_SRC || '';
 const PY = process.env.DBOPS_PYTHON || 'python3';
 const TOOLS = path.join(HERE, 'atp_tools.py');
 const MAX_ZIP = 2 * 1024 * 1024;
@@ -55,6 +56,7 @@ function loadCreds(dbId) {
 // ---------------------------------------------------------------- python
 function runPy(script, args, stdinObj, timeoutMs) {
   return new Promise((resolve) => {
+    if (!AGENT_SRC) { resolve({ code: null, stdout: '', stderr: 'DBOPS_AGENT_SRC is not set in the hub environment (server/dbops_env.sh)' }); return; }
     const p = spawn(PY, [script, ...args], { stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: process.env.HOME, LANG: 'C.UTF-8', DBOPS_AGENT_SRC: AGENT_SRC, PYTHONDONTWRITEBYTECODE: '1', ORACLE_HOME: process.env.ORACLE_HOME, ORACLE_BASE: process.env.ORACLE_BASE, DBOPS_ATP_PREFER: process.env.DBOPS_ATP_PREFER } });
     let out = '', err = '', done = false;
     const t = setTimeout(() => { if (!done) { try { p.kill('SIGKILL'); } catch (_) { /* gone */ } resolve({ code: null, stdout: out, stderr: 'timed out after ' + Math.round(timeoutMs / 1000) + 's' }); done = true; } }, timeoutMs);
@@ -137,12 +139,23 @@ async function collectOne(dbId, timeoutMs = 45000) {
   return j;
 }
 // run an existing read_*.py script against ATP (the script connects through _dbread's --atp path; spec on stdin)
-async function runReadScript(scriptName, dbId, timeoutMs = 60000) {
-  if (!/^read_[a-z_]+$/.test(scriptName)) throw httpErr('invalid read action', 400);
+// Batch 66: `params` (from the hub's own registry, e.g. the log-table owner/name) are passed as --key value, the same form the agent uses;
+// keys and values are checked here and again by the script (ident_arg), and nothing comes from the browser unchecked.
+const PARAM_KEY_RE = /^[a-z][a-z0-9_]{0,30}$/;
+const PARAM_VAL_RE = /^[A-Za-z0-9_$#.:\- ]{0,128}$/;
+async function runReadScript(scriptName, dbId, params = null, timeoutMs = 60000) {
+  if (!/^(read_[a-z_]+|resolve_logtables)$/.test(scriptName)) throw httpErr('invalid read action', 400);
+  if (!AGENT_SRC) throw httpErr('DBOPS_AGENT_SRC is not set in the hub environment (server/dbops_env.sh)', 500);
   const script = path.join(AGENT_SRC, 'scripts', scriptName + '.py');
   if (!fs.existsSync(script)) throw httpErr('read script not found on the hub: ' + scriptName, 500);
+  const args = ['--atp'];
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v == null || k === 'pdb' || k === 'dbsid' || k === 'dsn') continue;           // ATP has no PDB / SID / DSN parameters
+    if (!PARAM_KEY_RE.test(k) || !PARAM_VAL_RE.test(String(v))) throw httpErr('invalid read parameter: ' + k, 400);
+    args.push('--' + k.toLowerCase().replace(/_/g, '-'), String(v));   // same key form as the agent (dbops_agent.py)
+  }
   const spec = specForDb(dbId);
-  const r = await runPy(script, ['--atp'], spec, timeoutMs);
+  const r = await runPy(script, args, spec, timeoutMs);
   return r;
 }
 

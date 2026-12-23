@@ -21,7 +21,11 @@ import stat
 import sys
 import zipfile
 
-AGENT_SRC = os.environ.get("DBOPS_AGENT_SRC", "/u01/dev_files/scripts/dbops_agent")
+# Batch 66: no hard-coded fallback path; the hub passes DBOPS_AGENT_SRC (its own env). Not set -> stop with a clear message.
+AGENT_SRC = os.environ.get("DBOPS_AGENT_SRC") or ""
+if not AGENT_SRC:
+    sys.stderr.write("atp_tools: DBOPS_AGENT_SRC is not set (hub environment)\n")
+    sys.exit(2)
 for _p in (os.path.join(AGENT_SRC, "scripts"), AGENT_SRC):
     if os.path.isdir(_p) and _p not in sys.path:
         sys.path.insert(0, _p)

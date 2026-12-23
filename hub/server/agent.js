@@ -36,7 +36,7 @@ if (!process.env.DBOPS_AGENT_SRC) console.warn('[agent] WARNING: DBOPS_AGENT_SRC
 export { getPool, generateInstall, enroll, ingestTelemetry, ingestDbTelemetry, currentServer,
          authenticateAgent, pollJobs, reportJobResult, sweepTimedOut, sweepExpiredPending, sweepOffline, triggerAction, listRecentJobs, activeCatalog, catalogStats,
          listCapacityTablespaces, listAuditLog, close, notifyEvent, listNotifications, markNotificationsRead, purgeNotifications,
-         readLive, resolveLogTables, listLogTables, updatePackage, readCron, readCronScript, syncPdbs, listOratab, detectDatabase, testConnection, provisionDatabase, verifyDatabase, removeDatabase, removeServer, archHistory, backupHistory, ingestOneDb, listCollectors, setCollector, invalidateAgentConfig, getJob, streamAgentPackage, checkBootstrapToken, dbIdsForServer, agentStatuses, latestAgentVersion, fleetOverview, listAlerts, registerAtpDatabase, setAtpWalletName, listAtpDatabases, listAtpBuckets, readAtpBucket, readAtpBucketsAll, readAtpPack, startAtpCollector, atpPollOnce, sweepAbandonedSetups,
+         readLive, resolveLogTables, listLogTables, updatePackage, readCron, readCronScript, syncPdbs, listOratab, detectDatabase, testConnection, provisionDatabase, verifyDatabase, removeDatabase, removeServer, archHistory, backupHistory, ingestOneDb, listCollectors, setCollector, invalidateAgentConfig, getJob, streamAgentPackage, checkBootstrapToken, dbIdsForServer, agentStatuses, latestAgentVersion, fleetOverview, listAlerts, registerAtpDatabase, setAtpWalletName, listAtpDatabases, listAtpBuckets, readAtpBucket, readAtpBucketsAll, readAtpPack, atpTabCheck, startAtpCollector, atpPollOnce, sweepAbandonedSetups,
          envScoped, emitNotification,
          evaluateAlerts, describeAlertThresholds, setAlertThresholds,   // Batch 54: alert lifecycle + admin thresholds
          renderInstaller, installerErrorScript, quickAddServer, regenerateInstall, revokeCredential, serverSetupState, completeServerSetup, DEFAULT_AGENT_HOME
@@ -55,6 +55,6 @@ import { listCapacityTablespaces } from './services/capacity.js';
 import { listAuditLog } from './services/auditLog.js';
 import { currentServer, ingestDbTelemetry, ingestOneDb, ingestTelemetry } from './services/ingest.js';
 import { atpPollOnce, listAtpBuckets, listAtpDatabases, readAtpBucket, readAtpBucketsAll, readAtpPack, registerAtpDatabase, setAtpWalletName, startAtpCollector } from './services/atpHub.js';
-import { archHistory, backupHistory, listLogTables, readCron, readCronScript, resolveLogTables } from './services/reads.js';
+import { archHistory, atpTabCheck, backupHistory, listLogTables, readCron, readCronScript, resolveLogTables } from './services/reads.js';
 import { readLive } from './services/live.js';
 import { dbIdsForServer, detectDatabase, listOratab, provisionDatabase, removeDatabase, removeServer, sweepAbandonedSetups, syncPdbs, testConnection, verifyDatabase } from './services/registry.js';
