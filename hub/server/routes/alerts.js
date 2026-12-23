@@ -7,6 +7,7 @@ import { requirePerm } from '../http/helpers.js';
 import * as agent from '../agent.js';
 import * as audit from '../audit.js';
 import { setAlertThresholdsEnv } from '../services/alertLifecycle.js';   // Batch 71
+import { alertAction, alertDetail } from '../services/alertActions.js';   // Batch 74
 import { NOT_HANDLED } from './notHandled.js';
 
 export async function alertRoutes({ req, res, pathname, body, sess0, send }) {
@@ -41,6 +42,19 @@ export async function alertRoutes({ req, res, pathname, body, sess0, send }) {
       }
       return send(200, await setAlertThresholdsEnv(env, values, guard.user));
     } catch (e) { return send(e.status || 500, { error: e.message, errors: e.errors }); }
+  }
+  // Batch 74: one alert with its timeline; and what a person does with it (anyone who can see the target, D12)
+  let m;
+  if ((m = /^\/api\/alerts\/(\d{1,12})$/.exec(pathname)) && req.method === 'GET') {
+    const guard = requirePerm(req, 'view.details');
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { return send(200, await alertDetail(m[1], guard.user)); } catch (e) { return send(e.status || 500, { error: e.message }); }
+  }
+  if ((m = /^\/api\/alerts\/(\d{1,12})\/(ack|unack|note|assign|snooze|unsnooze|close)$/.exec(pathname)) && req.method === 'POST') {
+    const guard = requirePerm(req, 'ack.alerts');   // DBAs and admins; read-only and auditor roles can look, not act
+    if (guard.err) return send(guard.err.code, guard.err);
+    try { audit.annotate({ label: ('alert ' + m[1] + ' ' + m[2]).slice(0, 200) }); return send(200, await alertAction(m[1], m[2], body || {}, guard.user)); }
+    catch (e) { return send(e.status || 500, { error: e.message }); }
   }
   return NOT_HANDLED;
 }

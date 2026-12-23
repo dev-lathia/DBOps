@@ -48,3 +48,32 @@ export async function resolveNow(conn, id, note) {
 export async function reopen(conn, id, a, peak) {
   await conn.execute(SQL.UPDATE_ALERT_REOPEN, { ...fields(a, peak), id });
 }
+
+// ---- Batch 74 (migration 050): workflow columns and the timeline. Callers treat ORA-00904 / ORA-00942 as "not yet migrated".
+const wfOf = (r, o) => ({ alert_class: r[o] || 'A', ack_by: r[o + 1] || null, ack_at: iso(r[o + 2]), assigned_to: r[o + 3] || null,
+  snoozed_until: iso(r[o + 4]), snooze_sev: r[o + 5] || null, closed_by: r[o + 6] || null, close_reason: r[o + 7] || null });
+// Map id -> workflow for every open alert
+export async function openWorkflow(conn) {
+  const m = new Map();
+  for (const r of (await conn.execute(SQL.SELECT_WORKFLOW_OPEN)).rows) m.set(Number(r[0]), wfOf(r, 1));
+  return m;
+}
+export async function alertById(conn, id) {
+  const r = (await conn.execute(SQL.SELECT_ALERT_BY_ID, { id })).rows[0];
+  return r ? { ...rowOf(r), ...wfOf(r, 17) } : null;
+}
+export async function insertReview(conn, x) {
+  await conn.execute(SQL.INSERT_REVIEW, { k: clip(x.key, 300), et: x.entity_type, eid: x.entity_id, src: clip(x.source, 200), host: clip(x.host, 200), env: clip(x.env, 30), msg: clip(x.msg, 1000) });
+}
+export async function expireReviews(conn, days) { return (await conn.execute(SQL.EXPIRE_REVIEWS, { d: days })).rowsAffected || 0; }
+export async function ack(conn, id, user) { return (await conn.execute(SQL.ACK_ALERT, { u: clip(user, 100), id })).rowsAffected || 0; }
+export async function unack(conn, id) { return (await conn.execute(SQL.UNACK_ALERT, { id })).rowsAffected || 0; }
+export async function assign(conn, id, user) { return (await conn.execute(SQL.ASSIGN_ALERT, { u: clip(user, 100), id })).rowsAffected || 0; }
+export async function snooze(conn, id, minutes) { return (await conn.execute(SQL.SNOOZE_ALERT, { m: minutes, id })).rowsAffected || 0; }
+export async function unsnooze(conn, id) { return (await conn.execute(SQL.UNSNOOZE_ALERT, { id })).rowsAffected || 0; }
+export async function closeEvent(conn, id, user, reason) { return (await conn.execute(SQL.CLOSE_EVENT_ALERT, { u: clip(user, 100), r: clip(reason, 20), id })).rowsAffected || 0; }
+export async function clearWorkflow(conn, id) { await conn.execute(SQL.CLEAR_WORKFLOW, { id }); }
+export async function addEvent(conn, id, user, action, text) { await conn.execute(SQL.INSERT_ALERT_EVENT, { id, u: clip(user, 100), a: action, t: clip(text, 1000) }); }
+export async function events(conn, id) {
+  return (await conn.execute(SQL.SELECT_ALERT_EVENTS, { id })).rows.map(([at, by, a, t]) => ({ at: iso(at), by: by || null, action: a, text: t || null }));
+}

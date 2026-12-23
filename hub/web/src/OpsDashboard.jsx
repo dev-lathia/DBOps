@@ -295,7 +295,7 @@ export default function OpsConsoleV3({ user, onLogout }) {
   if (regLoading && servers.length === 0) content = <div className="p-20 text-center text-sm" style={{ color: c.textTertiary }}>Loading registry…</div>;
   else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /></div>);
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
-  else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} />;
+  else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} />;
   else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
   else if (selectedId === 'profile') content = <ProfilePage c={c} user={user} theme={theme} setTheme={setTheme} prefs={prefs} setPrefs={setPrefs} />;
   else if (selectedId === 'admin-users') content = <AdminUsersPage c={c} />;

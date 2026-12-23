@@ -143,14 +143,14 @@ export async function listAlerts() {
     try {
       history = await metRepo.listRecentTransitions(conn);   // D3c3
     } catch (_) { /* migration 020 not applied */ }
-    return { alerts: lc.alerts, pending: lc.extra, resolved, history, thresholds: t,
+    return { alerts: lc.alerts, pending: lc.extra, reviews: lc.reviews || [], resolved, history, thresholds: t,   // reviews: Batch 74
              lifecycle: { ready: lc.ready, evaluated_at: lastEvaluation.at, ok: lastEvaluation.ok, counts: lastEvaluation.counts } };
   } finally { conn.release(); }
 }
 export async function fleetOverview() {
   const conn = await (await getPool()).getConnection();
   try {
-    const alerts = (await withLifecycle(conn, await buildAlerts(conn), null)).alerts;   // Batch 54: + first seen / since
+    const alerts = (await withLifecycle(conn, await buildAlerts(conn), null)).alerts.filter((a) => !a.snoozed_until);   // Batch 54: + first seen / since; Batch 74: snoozed ones are hidden from the Overview
     const iso = (d) => (d ? new Date(d).toISOString() : null);
     const servers = await regRepo.fleetServers(conn);   // D3c3
     try {   // fullest real partition per server (batch 18) — the Servers list shows the worst disk, not just / and /u01

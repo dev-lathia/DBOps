@@ -19,6 +19,9 @@ import { ENVIRONMENTS } from '../config/constants.js';   // Batch 71
 
 export { SEV_RANK, worseSev, KIND_FAMILY, BLIND_KINDS, identify, plan } from '../lib/alertPlan.js';
 import { worseSev, plan } from '../lib/alertPlan.js';
+import { REVIEW_EXPIRE_DAYS, isSnoozed, outageReview, snoozeBroken } from '../lib/alertWorkflow.js';   // Batch 74
+// Batch 74: the workflow columns arrive with migration 050; before it these statements fail and are simply skipped.
+const notMigrated = (e) => /ORA-00904|ORA-00942/.test(String(e && e.message));
 
 // ---- thresholds (admin overrides, cached for a minute)
 let thrCache = { at: 0, stored: null, ready: false, env: {}, envReady: false };
@@ -109,15 +112,36 @@ export async function evaluateAlertLifecycle(evaluateLive) {
     const recent = t.reopen_window_min > 0 ? await alrRepo.listRecentlyResolved(conn, t.reopen_window_min) : [];
     const p = plan({ open, recent, live: alerts, evaluated: meta.evaluated, known: meta.known });
     const dup = (e) => /ORA-00001/.test(String(e && e.message));
-    for (const x of p.touch) await alrRepo.touch(conn, x.id, x.a, x.peak);
-    for (const x of p.reopen) { try { await alrRepo.reopen(conn, x.id, x.a, x.peak); } catch (e) { if (!dup(e)) throw e; } }
+    let wf = null; try { wf = await alrRepo.openWorkflow(conn); } catch (e) { if (!notMigrated(e)) throw e; }   // Batch 74
+    let unsnoozed = 0, reviews = 0, expired = 0;
+    for (const x of p.touch) {
+      await alrRepo.touch(conn, x.id, x.a, x.peak);
+      const w = wf && wf.get(x.id);
+      if (w && isSnoozed(w) && snoozeBroken(w.snooze_sev, x.a.sev)) {   // a snoozed alert comes back at once when it gets worse
+        await alrRepo.unsnooze(conn, x.id); await alrRepo.addEvent(conn, x.id, 'dbops', 'unsnooze', 'got worse (' + x.a.sev + ')'); unsnoozed++;
+      }
+    }
+    for (const x of p.reopen) {
+      try { await alrRepo.reopen(conn, x.id, x.a, x.peak); } catch (e) { if (!dup(e)) throw e; continue; }
+      if (wf) { try { await alrRepo.clearWorkflow(conn, x.id); } catch (e) { if (!notMigrated(e)) throw e; } }   // a re-opened alert needs a fresh acknowledge
+    }
     for (const a of p.insert) { try { await alrRepo.insertOpen(conn, a); } catch (e) { if (!dup(e)) throw e; } }
     for (const id of p.clearing) await alrRepo.markClearing(conn, id);
     let resolved = 0;
-    for (const id of p.resolve) resolved += await alrRepo.resolveIfClear(conn, id, t.resolve_after_min);
+    const openById = new Map(open.map((r) => [r.id, r]));
+    for (const id of p.resolve) {
+      const n = await alrRepo.resolveIfClear(conn, id, t.resolve_after_min); resolved += n;
+      if (!n || !wf) continue;
+      // Batch 74 (D3): an unplanned database-down that just closed leaves one "please review" record (class B).
+      // (Batch 75 skips this inside a planned downtime window.)
+      const rv = outageReview(openById.get(id), new Date());
+      if (rv) { try { await alrRepo.insertReview(conn, rv); reviews++; } catch (e) { if (!dup(e) && !notMigrated(e)) throw e; } }
+    }
+    if (wf) { try { expired = await alrRepo.expireReviews(conn, REVIEW_EXPIRE_DAYS); } catch (e) { if (!notMigrated(e)) throw e; } }   // D5: 7 days
     for (const id of p.removed) resolved += await alrRepo.resolveNow(conn, id, 'target_removed');
     await conn.commit();
-    const counts = { live: alerts.length, opened: p.insert.length, reopened: p.reopen.length, still: p.touch.length, clearing: p.clearing.length, resolved, held: p.held.length };
+    const counts = { live: alerts.length, opened: p.insert.length, reopened: p.reopen.length, still: p.touch.length, clearing: p.clearing.length, resolved, held: p.held.length,
+                     reviews, expired, unsnoozed };
     Object.assign(lastEvaluation, { at: new Date().toISOString(), ok: true, counts, error: null });
     return counts;
   } catch (e) {
@@ -134,23 +158,30 @@ export async function withLifecycle(conn, alerts, meta) {
   let open;
   try { open = await alrRepo.listOpen(conn); } catch (e) { if (/ORA-00942/.test(String(e.message))) return { alerts, extra: [], ready: false }; throw e; }
   const byKey = new Map(open.map((r) => [r.key, r]));
+  let wf = null; try { wf = await alrRepo.openWorkflow(conn); } catch (e) { if (!notMigrated(e)) throw e; }   // Batch 74
+  const wfOf = (r) => { const w = wf && wf.get(r.id); return w ? { id: r.id, alert_class: w.alert_class, ack_by: w.ack_by, ack_at: w.ack_at, assigned_to: w.assigned_to,
+    snoozed_until: isSnoozed(w) ? w.snoozed_until : null } : { id: r.id }; };
   const out = alerts.map((a) => {
     const r = byKey.get(a.key); if (!r) return { ...a, first_seen: null, peak_sev: a.sev, reopened: 0 };
-    return { ...a, since: a.since || r.first_seen, first_seen: r.first_seen, peak_sev: worseSev(r.peak_sev, a.sev), reopened: r.reopen_count };
+    return { ...a, since: a.since || r.first_seen, first_seen: r.first_seen, peak_sev: worseSev(r.peak_sev, a.sev), reopened: r.reopen_count, ...wfOf(r) };
   });
+  // Batch 74: open class B records (events / outage reviews) wait for a person; they are listed apart, never as "unconfirmed"
+  const reviews = open.filter((r) => wf && wf.get(r.id) && wf.get(r.id).alert_class === 'B').map((r) => ({ key: r.key, kind: r.kind, sev: r.sev, source: r.source, host: r.host, env: r.env,
+    msg: r.msg, db_id: r.entity_type === 'DATABASE' ? r.entity_id : undefined, server_id: r.entity_type === 'SERVER' ? r.entity_id : undefined, since: r.first_seen, first_seen: r.first_seen, ...wfOf(r) }));
+  const isB = new Set(reviews.map((x) => x.id));
   const extra = [];
   if (meta) {
     const p = plan({ open, recent: [], live: alerts, evaluated: meta.evaluated, known: meta.known });
     const held = new Set(p.held), clearing = new Set([...p.clearing, ...p.resolve]);
     for (const r of open) {
-      if (!held.has(r.id) && !clearing.has(r.id)) continue;
+      if (isB.has(r.id) || (!held.has(r.id) && !clearing.has(r.id))) continue;
       extra.push({ key: r.key, kind: r.kind, sev: r.sev, peak_sev: r.peak_sev, source: r.source, host: r.host, env: r.env, msg: r.msg,
         db_id: r.entity_type === 'DATABASE' ? r.entity_id : undefined, server_id: r.entity_type === 'SERVER' ? r.entity_id : undefined,
         since: r.first_seen, first_seen: r.first_seen, last_seen: r.last_seen, reopened: r.reopen_count,
-        state: held.has(r.id) ? 'unconfirmed' : 'clearing', clear_since: r.clear_since });
+        state: held.has(r.id) ? 'unconfirmed' : 'clearing', clear_since: r.clear_since, ...wfOf(r) });
     }
   }
-  return { alerts: out, extra, ready: true };
+  return { alerts: out, extra, reviews, ready: true };
 }
 export async function resolvedAlerts(conn, days) {
   try { return await alrRepo.listResolved(conn, days); } catch (e) { if (/ORA-00942/.test(String(e.message))) return []; throw e; }

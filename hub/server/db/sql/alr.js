@@ -36,3 +36,23 @@ export const UPDATE_ALERT_RESOLVE_NOW = `UPDATE dbops_admin.alr_alerts SET resol
 export const UPDATE_ALERT_REOPEN = `UPDATE dbops_admin.alr_alerts SET resolved_at = NULL, resolve_note = NULL, clear_since = NULL, reopen_count = reopen_count + 1,
        kind = :kind, sev = :sev, peak_sev = :peak, source = :src, host = :host, environment = :env, msg = :msg, last_seen = SYSTIMESTAMP
        WHERE id = :id AND resolved_at IS NOT NULL`;
+
+// ---- Batch 74 (migration 050): alert kinds A / B and the people side (acknowledge, assign, snooze, close, timeline).
+// Kept apart from the statements above so the evaluator still runs before migration 050 (these then fail with ORA-00904 / ORA-00942).
+const WF = `alert_class, ack_by, ack_at, assigned_to, snoozed_until, snooze_sev, closed_by, close_reason`;
+export const SELECT_WORKFLOW_OPEN = `SELECT id, ${WF} FROM dbops_admin.alr_alerts WHERE resolved_at IS NULL`;
+export const SELECT_ALERT_BY_ID = `SELECT ${COLS}, ${WF} FROM dbops_admin.alr_alerts WHERE id = :id`;
+export const INSERT_REVIEW = `INSERT INTO dbops_admin.alr_alerts (alert_key, kind, sev, peak_sev, entity_type, entity_id, source, host, environment, msg, alert_class)
+       VALUES (:k, 'outage_review', 'warn', 'warn', :et, :eid, :src, :host, :env, :msg, 'B')`;
+export const EXPIRE_REVIEWS = `UPDATE dbops_admin.alr_alerts SET resolved_at = SYSTIMESTAMP, resolve_note = 'expired', close_reason = 'expired'
+       WHERE alert_class = 'B' AND resolved_at IS NULL AND first_seen <= SYSTIMESTAMP - :d`;
+export const ACK_ALERT = `UPDATE dbops_admin.alr_alerts SET ack_by = :u, ack_at = SYSTIMESTAMP WHERE id = :id AND resolved_at IS NULL`;
+export const UNACK_ALERT = `UPDATE dbops_admin.alr_alerts SET ack_by = NULL, ack_at = NULL WHERE id = :id AND resolved_at IS NULL`;
+export const ASSIGN_ALERT = `UPDATE dbops_admin.alr_alerts SET assigned_to = :u WHERE id = :id AND resolved_at IS NULL`;
+export const SNOOZE_ALERT = `UPDATE dbops_admin.alr_alerts SET snoozed_until = SYSTIMESTAMP + :m/1440, snooze_sev = sev WHERE id = :id AND resolved_at IS NULL`;
+export const UNSNOOZE_ALERT = `UPDATE dbops_admin.alr_alerts SET snoozed_until = NULL, snooze_sev = NULL WHERE id = :id`;
+export const CLOSE_EVENT_ALERT = `UPDATE dbops_admin.alr_alerts SET resolved_at = SYSTIMESTAMP, resolve_note = 'closed', closed_by = :u, close_reason = :r
+       WHERE id = :id AND resolved_at IS NULL AND alert_class = 'B'`;
+export const CLEAR_WORKFLOW = `UPDATE dbops_admin.alr_alerts SET ack_by = NULL, ack_at = NULL, snoozed_until = NULL, snooze_sev = NULL WHERE id = :id`;
+export const INSERT_ALERT_EVENT = `INSERT INTO dbops_admin.alr_events (alert_id, by_user, action, text) VALUES (:id, :u, :a, :t)`;
+export const SELECT_ALERT_EVENTS = `SELECT at, by_user, action, text FROM dbops_admin.alr_events WHERE alert_id = :id ORDER BY at, id`;
