@@ -100,6 +100,12 @@ export function packageFileList() {
   if (fs.existsSync(sd))
     for (const f of fs.readdirSync(sd).sort())
       if (/^[a-z0-9_]+\.py$/.test(f)) files.push('scripts/' + f);
+  // Batch 60 (D4a, agent 1.23.0): the shared SQL folder. It lives under scripts/ because the updater already on every
+  // server copies only dbops_agent.py and scripts/* — a top-level folder would never reach a self-updating agent.
+  const qd = path.join(sd, 'sql');
+  if (fs.existsSync(qd))
+    for (const f of fs.readdirSync(qd).sort())
+      if (/^[a-z0-9_]+\.sql$/.test(f)) files.push('scripts/sql/' + f);
   return files;
 }
 export function latestAgentVersion() {

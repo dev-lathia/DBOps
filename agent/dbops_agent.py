@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.22.0"   # 42: Phase C2 rotate_db_credential, retire_legacy_accounts, password age in the account report
+__version__ = "1.23.0"   # 60: D4a shared SQL folder scripts/sql/ — the tablespace facts have ONE definition (B5)
 
 _LAST_CATALOG_SIG = None
 
@@ -806,35 +806,33 @@ def _collect_one(conn, did):
 
         # --- tablespaces: REAL fullness = (allocated - free) / max-extendable, from DBA_FREE_SPACE ---
         # per file the ceiling is MAXBYTES when autoextensible else BYTES; used = allocated - free.
+        # 1.23.0 (D4a, B5): ONE definition of these facts, shared with the Tablespaces tab: scripts/sql/tablespace_usage.sql
+        # (every tablespace with its CONTENTS; the collector keeps PERMANENT, as before).
         ts_rows = []
         mode = "skipped"
-        if not str(open_mode or "").upper().startswith("READ"):
+        try:
+            if SCRIPTS_DIR not in sys.path:
+                sys.path.insert(0, SCRIPTS_DIR)
+            import _sql
+            ts_sql, ts_sql_df = _sql.load("tablespace_usage"), _sql.load("tablespace_usage_datafile_only")
+        except Exception as e:     # an agent package without scripts/sql: report it, never guess
+            ts_sql = None
+            notes.append("tablespace SQL not found (scripts/sql — update the agent): %s" % str(e).splitlines()[0][:100])
+        if ts_sql is None:
+            pass
+        elif not str(open_mode or "").upper().startswith("READ"):
             notes.append("database is %s — tablespace data not readable" % (open_mode or instance_status))
         else:
           try:
-            ts_rows = cur.execute("""
-                select df.tablespace_name,
-                       df.alloc_b, nvl(fs.free_b,0), df.max_b, df.n_yes, df.n_all
-                from (select tablespace_name, sum(bytes) alloc_b,
-                             sum(case when autoextensible='YES' then greatest(maxbytes,bytes) else bytes end) max_b,
-                             sum(case when autoextensible='YES' then 1 else 0 end) n_yes, count(*) n_all
-                      from dba_data_files group by tablespace_name) df
-                left join (select tablespace_name, sum(bytes) free_b from dba_free_space group by tablespace_name) fs
-                       on fs.tablespace_name = df.tablespace_name
-                where df.tablespace_name in (select tablespace_name from dba_tablespaces where contents='PERMANENT')
-                order by 1""").fetchall()
+            ts_rows = [r for r in cur.execute(ts_sql).fetchall() if r[1] == "PERMANENT"]
             mode = "free_space"
           except Exception as e:
             notes.append("DBA_FREE_SPACE not readable (grant SELECT ON SYS.DBA_FREE_SPACE): %s" % str(e).splitlines()[0][:100])
             mode = "datafile_only"
-            ts_rows = [(a, b, 0, c, d, e2) for (a, b, c, d, e2) in cur.execute(
-                "select tablespace_name, sum(bytes), sum(case when autoextensible='YES' then greatest(maxbytes,bytes) else bytes end), "
-                "sum(case when autoextensible='YES' then 1 else 0 end), count(*) from dba_data_files "
-                "where tablespace_name in (select tablespace_name from dba_tablespaces where contents='PERMANENT') "
-                "group by tablespace_name").fetchall()]
+            ts_rows = [r for r in cur.execute(ts_sql_df).fetchall() if r[1] == "PERMANENT"]
 
         tablespaces, worst = [], 0.0
-        for (tname, alloc_b, free_b, max_b, n_yes, n_all) in ts_rows:
+        for (tname, _contents, _status, alloc_b, free_b, max_b, n_yes, n_all) in ts_rows:
             alloc_b, free_b, max_b = float(alloc_b or 0), float(free_b or 0), float(max_b or 0)
             used_b = max(alloc_b - free_b, 0.0)
             ceiling = max_b if max_b > 0 else alloc_b

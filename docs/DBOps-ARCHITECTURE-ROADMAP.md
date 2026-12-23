@@ -25,7 +25,7 @@
 | **B2** | Fragmentation (`read_fragmentation.py`) | Block size is **hard-coded to 8192**, which is wrong for 16K/32K tablespaces. PCTFREE and block overhead are ignored, so reclaim is overstated. System schemas are excluded by a fixed list of 5 owners. It is ordered by size rather than reclaimable space, so badly fragmented mid-size tables are missed. Stale optimizer stats make the estimate wrong, and nothing says so. Free-space "frag %" is meaningless for autoextend tablespaces. | Join `DBA_TABLESPACES.BLOCK_SIZE`; use `num_rows*avg_row_len / (block_size*(1-pct_free/100) - overhead)`; filter with `ORACLE_MAINTAINED='N'`; order by reclaimable MB; show `LAST_ANALYZED` and `DBA_TAB_STATISTICS.STALE_STATS` beside each row. Optional exact check: `DBMS_SPACE.SPACE_USAGE` for a single table on demand. |
 | **B3** | Tablespaces: UNDO | Used = allocated − free counts **expired** undo extents as used, so a healthy UNDO looks almost full. | Use `DBA_UNDO_EXTENTS` grouped by status: ACTIVE and UNEXPIRED are in use, EXPIRED is reusable. Show it as a 3-part gauge. |
 | **B4** | Tablespaces | Recycle-bin segments count as used space. | Add "reclaimable by purging the recycle bin" from `DBA_RECYCLEBIN.SPACE × block_size`, per tablespace. |
-| **B5** | Single source of truth | The tablespace SQL is written **twice** (collector and tab script), so a fix in one can drift from the other. | One shared SQL file used by both (see §4.3). |
+| **B5** | Single source of truth | The tablespace SQL is written **twice** (collector and tab script), so a fix in one can drift from the other. | One shared SQL file used by both (see §4.3). **Done in Batch 60** (agent 1.23.0, `scripts/sql/tablespace_usage.sql`). |
 | **B6** | DBOps DB growth | `MET_SERVER_RAW`, `MET_DB_RAW`, `MET_TABLESPACE_RAW`, `MET_STATUS_TRANSITIONS`, `AUDIT_EVENTS` and `ACT_RUN_LOG` have **no delete anywhere in the hub**. At a 20 s cadence that's ~4,300 rows/day per server and per DB, plus one per tablespace per cycle. Only `MET_ARCH_RAW` (90 d), `MET_RMAN_JOBS` (365 d) and notifications (30 d) are trimmed. *Verify on DEV whether an early migration (001–020) created a DB-side purge job.* | Retention policy plus hourly and daily roll-ups (§5.4). |
 | **B7** | Alerts | False "critical" with the text "Database state OPEN READ WRITE" (known: F-1 P1). | F-1. |
 | **B8** | Data Guard | `V$DATAGUARD_STATS` values have a `TIME_COMPUTED`. If that is old, the lag shown is stale but is still shown as current. | Flag it when `TIME_COMPUTED` is older than ~2 min ("lag value is N min old"). |
@@ -236,7 +236,11 @@ web/src/
       - *Coverage:* 279/279 repository functions ran.
       - *Earlier tests:* the recorded-SQL and HTTP tests are identical.
   - **Next:**
-    - D4: agent package + shared `sql/`.
+    - **D4a (Batch 60, agent 1.23.0): the shared SQL folder; B5 fixed.**
+      - **Where:** `agent/scripts/sql/<name>.sql`, loaded by `scripts/_sql.py`, NOT a top-level `sql/`. The updater already on every server (`scripts/update_agent.py`) installs only `dbops_agent.py` and `scripts/*`, so a top-level folder would never reach an agent that updates itself from an older version (it would start without its SQL). The hub packages `scripts/sql/*.sql` (`services/install.js packageFileList`).
+      - **B5:** `tablespace_usage.sql` (+ the no-DBA_FREE_SPACE fallback) is the ONE definition of the tablespace space facts. The db collector (CUR_TABLESPACE_STATUS, alerts) keeps PERMANENT; the Tablespaces tab rounds the exact bytes the way Oracle's ROUND did, so it shows the same numbers.
+      - **Proof:** 400+ random databases (old vs new tab identical, incl. x.xx5 GB boundaries), 300+ collector records identical with and without DBA_FREE_SPACE, both send the same statement, the 1.22.0 updater installs `scripts/sql`; on DEV, old and new code read the real database side by side and must agree.
+    - **Next — D4b:** move the agent's other fixed SQL into `scripts/sql/` verbatim (like D3c1 for the hub). **D4c:** split `dbops_agent.py` into modules under `scripts/` (config, transport, scheduler, collectors), keeping `dbops_agent.py` as the entry point, so the installed updater and `run_agent.sh` keep working. A package outside `scripts/` needs an updater that knows it first — one release earlier.
 
 ### 4.2 Hub (Node)
 ```
@@ -263,7 +267,8 @@ agent/
     collectors/ os.py · db.py · tablespace.py · archive.py · rman.py · sessions.py …
     actions/    registry.py (the action catalog) + one module per action
     oracle/     connect.py (bequeath / SEPS wallet / ATP) · sqlrun.py
-  sql/                    named .sql files — ONE definition per fact, used by BOTH collectors and read actions (fixes B5)
+  scripts/sql/            named .sql files — ONE definition per fact, used by BOTH collectors and read actions (fixes B5; Batch 60).
+                          Under scripts/ so the updater already installed on every server delivers it.
   scripts/                thin CLI shims kept for the existing action catalog (backward compatible)
   tests/                  pytest with a fake cursor (already used ad-hoc in 31a)
 ```
@@ -380,7 +385,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50, D3c2 in 51, D3c3 slices: cfg+ntf in 52, audit+met in 53, agt+cur in 55, act in 56, sec in 57, reg part 1 in 58, reg part 2 in 59 (D3c complete)* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50, D3c2 in 51, D3c3 slices: cfg+ntf in 52, audit+met in 53, agt+cur in 55, act in 56, sec in 57, reg part 1 in 58, reg part 2 in 59 (D3c complete), D4a in 60 (agent 1.23.0, B5)* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |

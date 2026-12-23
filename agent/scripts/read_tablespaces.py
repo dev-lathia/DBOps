@@ -18,37 +18,44 @@ effective max is GREATEST(bytes, maxbytes) when autoextensible, and just BYTES o
   * Recycle bin: recyclebin_gb per tablespace (DBA_RECYCLEBIN.SPACE x block size). Information
     only: that space counts as used (as Oracle reports it) and is freed by PURGE or under pressure.
   * Datafile "Next (MB)" uses the tablespace's block size (was db_block_size).
+
+1.23.0 (D4a, roadmap B5): the per-tablespace space facts come from scripts/sql/tablespace_usage.sql — the SAME
+statement the db collector uses for CUR_TABLESPACE_STATUS and the alerts — so the tab and the collector can no longer
+drift. The statement returns exact bytes; the GB figures are rounded here exactly as Oracle's ROUND(x, 2) did before
+(decimal arithmetic, half away from zero), so the tab shows the same numbers.
 """
 import sys
+from decimal import Decimal, ROUND_HALF_UP
 from _dbread import rows, run
+from _sql import load
 
 GB = "1024/1024/1024"
+_GIB = Decimal(1073741824)
+
+
+def _gb(nbytes):
+    """Bytes -> GB rounded to 2 places EXACTLY as Oracle's ROUND(bytes/1024/1024/1024, 2) (decimal, half away from
+    zero), returned the way the driver returned that NUMBER (int when whole, float otherwise)."""
+    v = (Decimal(str(nbytes)) / _GIB).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return int(v) if v == v.to_integral_value() else float(v)
+
+
+def _usage(cur):
+    """The shared facts (scripts/sql/tablespace_usage.sql), shaped as this tab always showed them."""
+    out = []
+    for r in rows(cur, load("tablespace_usage"), ["ts_name", "contents", "status", "alloc_b", "free_b", "max_b", "n_yes", "n_all"]):
+        alloc, free, n_yes, n_all = int(r["alloc_b"] or 0), int(r["free_b"] or 0), int(r["n_yes"] or 0), int(r["n_all"] or 0)
+        out.append({"ts_name": r["ts_name"], "contents": r["contents"], "status": r["status"],
+                    "allocated_gb": _gb(alloc), "free_allocated_gb": _gb(free), "used_gb": _gb(alloc - free),
+                    "max_extendable_gb": _gb(int(r["max_b"] or 0)),
+                    "autoextensible_status": "YES" if n_yes == n_all else ("NO" if n_yes == 0 else "MIXED"),
+                    "non_extensible_files": n_all - n_yes, "datafile_count": n_all})
+    return out
 
 
 def go(cur):
     warnings = []
-    ts = rows(cur, """
-        SELECT df.tablespace_name,
-               t.contents, t.status,
-               ROUND(SUM(df.bytes) / %(gb)s, 2)                                              AS allocated_gb,
-               ROUND(NVL(MAX(fs.free_bytes), 0) / %(gb)s, 2)                                 AS free_allocated_gb,
-               ROUND((SUM(df.bytes) - NVL(MAX(fs.free_bytes), 0)) / %(gb)s, 2)               AS used_gb,
-               ROUND(SUM(CASE WHEN df.autoextensible = 'YES' THEN GREATEST(df.maxbytes, df.bytes)
-                              ELSE df.bytes END) / %(gb)s, 2)                                AS max_extendable_gb,
-               CASE WHEN MIN(df.autoextensible) = 'YES' AND MAX(df.autoextensible) = 'YES' THEN 'YES'
-                    WHEN MIN(df.autoextensible) = 'NO'  AND MAX(df.autoextensible) = 'NO'  THEN 'NO'
-                    ELSE 'MIXED' END                                                         AS autoextensible_status,
-               SUM(CASE WHEN df.autoextensible = 'NO' THEN 1 ELSE 0 END)                     AS non_extensible_files,
-               COUNT(*)                                                                      AS datafile_count
-        FROM dba_data_files df
-        JOIN dba_tablespaces t ON t.tablespace_name = df.tablespace_name
-        LEFT JOIN (SELECT tablespace_name, SUM(bytes) AS free_bytes
-                   FROM dba_free_space GROUP BY tablespace_name) fs
-               ON fs.tablespace_name = df.tablespace_name
-        GROUP BY df.tablespace_name, t.contents, t.status
-        ORDER BY df.tablespace_name""" % {"gb": GB},
-        ["ts_name", "contents", "status", "allocated_gb", "free_allocated_gb", "used_gb",
-         "max_extendable_gb", "autoextensible_status", "non_extensible_files", "datafile_count"])
+    ts = _usage(cur)
 
     files = {}
     try:
