@@ -1,6 +1,7 @@
 // services/alerts.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 // Alerts (one place for every threshold) and the fleet overview.
 import { getPool } from '../db/pool.js';
+import { plannedThisWeek } from './maintenance.js';   // Batch 75
 import { hoursAgo } from '../lib/util.js';
 import { DOWNISH } from '../config/constants.js';
 import { evaluateAlertLifecycle, getAlertThresholds, resolvedAlerts, withLifecycle, lastEvaluation } from './alertLifecycle.js';   // Batch 54
@@ -150,7 +151,7 @@ export async function listAlerts() {
 export async function fleetOverview() {
   const conn = await (await getPool()).getConnection();
   try {
-    const alerts = (await withLifecycle(conn, await buildAlerts(conn), null)).alerts.filter((a) => !a.snoozed_until);   // Batch 54: + first seen / since; Batch 74: snoozed ones are hidden from the Overview
+    const alerts = (await withLifecycle(conn, await buildAlerts(conn), null)).alerts.filter((a) => !a.snoozed_until && !a.maintenance);   // Batch 75: not in maintenance   // Batch 54: + first seen / since; Batch 74: snoozed ones are hidden from the Overview
     const iso = (d) => (d ? new Date(d).toISOString() : null);
     const servers = await regRepo.fleetServers(conn);   // D3c3
     try {   // fullest real partition per server (batch 18) — the Servers list shows the worst disk, not just / and /u01
@@ -183,7 +184,8 @@ export async function fleetOverview() {
     const total_gb = databases.reduce((a, d) => a + (Number(d.size_gb) || 0), 0);
     let recent = []; try { recent = await listRecentJobs(8); } catch (_) { /* optional */ }
     let transitions = []; try { transitions = (await metRepo.listRecentTransitions(conn)).slice(0, 8); } catch (_) { /* optional (migration 020) */ }   // Batch 54: read directly (was a second full alert evaluation)
-    return { generated_at: new Date().toISOString(), servers, databases, top_tablespaces: topTs, alerts, recent_jobs: recent, transitions,
+    const planned = await plannedThisWeek({ envs: ['ALL'] });   // Batch 75: "Planned this week" (the Overview shows the whole fleet, as before)
+    return { generated_at: new Date().toISOString(), servers, databases, top_tablespaces: topTs, alerts, recent_jobs: recent, transitions, planned,
              counts: { servers: srvCount, databases: dbCount, alerts: { crit: alerts.filter((a) => a.sev === 'crit').length, warn: alerts.filter((a) => a.sev === 'warn').length }, total_db_gb: Math.round(total_gb * 10) / 10 } };
   } finally { conn.release(); }
 }

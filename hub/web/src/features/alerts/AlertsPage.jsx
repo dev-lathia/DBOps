@@ -18,7 +18,7 @@ const REASONS = [['fixed', 'Fixed'], ['expected', 'Expected'], ['false_alarm', '
 const CAUSES = [['os_patch', 'OS patch'], ['db_patch', 'Database patch'], ['planned_work', 'Planned work'], ['crash', 'Crash'], ['network', 'Network'], ['storage', 'Storage'], ['human_error', 'Human error'], ['other', 'Other']];
 const ACT_LABEL = { note: 'note', ack: "I'm on it", unack: 'no longer on it', assign: 'assigned', snooze: 'snoozed', unsnooze: 'un-snoozed', close: 'closed', review: 'reviewed' };
 
-export function AlertsPage({ c, onNavigate, canAct = true }) {   // canAct = ack.alerts (Batch 74)
+export function AlertsPage({ c, onNavigate, canAct = true, canMaint = false }) {   // canAct = ack.alerts (Batch 74)
   const [st, setSt] = useState({ loading: true, error: null, alerts: [], pending: [], reviews: [], resolved: [], history: [], thresholds: null, lifecycle: null });
   const [f, setF] = useState('all'); const [tab, setTab] = useState('open'); const [openId, setOpenId] = useState(null);
   const load = useCallback(() => { api('/api/alerts').then((d) => setSt({ loading: false, error: null, alerts: d.alerts || [], pending: d.pending || [], reviews: d.reviews || [], resolved: d.resolved || [], history: d.history || [], thresholds: d.thresholds || null, lifecycle: d.lifecycle || null })).catch((e) => setSt((p) => ({ ...p, loading: false, error: e.message }))); }, []);
@@ -81,13 +81,13 @@ export function AlertsPage({ c, onNavigate, canAct = true }) {   // canAct = ack
             <tbody>{st.history.map((h, i) => (<tr key={i} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5 mono text-xs" style={{ color: c.textSecondary }}>{fmtSince(h.at)}</td><td className="px-5 py-2.5 mono">{h.name}</td>
               <td className="px-5 py-2.5 text-xs">{h.from || '—'}</td><td className="px-5 py-2.5 text-xs">{h.to || '—'}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textTertiary }}>{h.detail || ''}</td></tr>))}</tbody></table>)}
       </SectionCard>
-      <AlertPanel c={c} id={openId} canAct={canAct} onClose={() => setOpenId(null)} onChanged={load} onGo={(r) => { setOpenId(null); go(r); }} />
+      <AlertPanel c={c} id={openId} canAct={canAct} canMaint={canMaint} onClose={() => setOpenId(null)} onChanged={load} onGo={(r) => { setOpenId(null); go(r); }} />
     </div>
   );
 }
 
 // One alert: what, where, since; its timeline; and what you can do with it.
-export function AlertPanel({ c, id, onClose, onChanged, onGo, canAct = true }) {
+export function AlertPanel({ c, id, onClose, onChanged, onGo, canAct = true, canMaint = false }) {
   const toast = useToast();
   const [d, setD] = useState(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(''); const [to, setTo] = useState(''); const [reason, setReason] = useState('fixed'); const [cause, setCause] = useState('');
@@ -137,6 +137,8 @@ export function AlertPanel({ c, id, onClose, onChanged, onGo, canAct = true }) {
                   {a.kind === 'outage_review' && <select value={cause} onChange={(e) => setCause(e.target.value)} className="focusable text-xs px-2 py-1.5 rounded-md" style={sel} aria-label="Cause"><option value="">What caused it?</option>{CAUSES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>}
                   <select value={reason} onChange={(e) => setReason(e.target.value)} className="focusable text-xs px-2 py-1.5 rounded-md" style={sel} aria-label="Close reason">{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                   {btn(a.kind === 'outage_review' ? 'Close review' : 'Close', () => act('close', { reason, cause: cause || undefined, text: note || undefined }), true, a.kind === 'outage_review' && !cause && !note.trim())}
+                  {/* Batch 75: record the outage as planned (counts as planned downtime; the SLA figure leaves it out) */}
+                  {a.kind === 'outage_review' && canMaint && btn('This was planned', () => act('planned', { text: note || undefined }))}
                 </div>)}
               {!isB && <p className="text-[11px]" style={{ color: c.textTertiary }}>This alert closes by itself when the problem is gone.</p>}
             </div>)}

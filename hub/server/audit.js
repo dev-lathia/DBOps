@@ -77,6 +77,9 @@ const ROUTES = [
   { m: 'PUT', re: /^\/api\/admin\/alert-thresholds\/env$/, cat: 'SETTINGS', action: 'alert_thresholds_env_changed', fields: ['environment', 'values'] },   // Batch 71
   { m: 'PUT', re: /^\/api\/admin\/retention$/, cat: 'SETTINGS', action: 'retention_changed', fields: ['changes'] },   // Batch 71
   { m: 'POST', re: /^\/api\/alerts\/\d+\/(ack|unack|note|assign|snooze|unsnooze|close)$/, cat: 'ALERTS', action: 'alert_action', fields: ['text', 'to', 'for', 'reason', 'cause'] },   // Batch 74
+  { m: 'POST', re: /^\/api\/alerts\/\d+\/planned$/, cat: 'ALERTS', action: 'outage_marked_planned', fields: ['text'] },   // Batch 75
+  { m: 'POST', re: /^\/api\/maintenance(\/now)?$/, cat: 'MAINTENANCE', action: 'maintenance_planned', fields: ['scope_type', 'scope_id', 'environment', 'reason', 'starts_at', 'ends_at', 'recur', 'recur_days', 'recur_until', 'minutes', 'status'] },   // Batch 75
+  { m: 'POST', re: /^\/api\/maintenance\/\d+\/(confirm|end)$/, cat: 'MAINTENANCE', action: 'maintenance_changed', fields: [] },   // Batch 75
   { m: 'PUT', re: /^\/api\/admin\/collectors\/([a-z]+)$/, cat: 'SETTINGS', action: 'collector_changed', label: (b, o, m) => m && m[1], fields: ['key', 'enabled', 'interval', 'interval_sec', 'preset'] },
   // ---- actions: ACT_RUN_LOG already records every queued job; here we record only the ones refused BEFORE a job existed
   { m: 'POST', re: /^\/api\/actions\/trigger$/, cat: 'ACTION', action: 'action_refused', tt: 'ACTION', label: (b) => b && b.action_name, failOnly: true, fields: ['action_name', 'server_id', 'database_id'] },

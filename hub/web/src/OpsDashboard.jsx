@@ -42,6 +42,7 @@ import { AdminCredentialsPage } from './features/admin/AdminCredentialsPage';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { AboutPage, WhatsNewBanner } from './features/about/AboutPage';   // Batch 67
 import { ShortcutSheet } from './features/shell/ShortcutSheet';   // Batch 70
+import { MaintenanceBar, MaintenancePage, PlannedThisWeek } from './features/maintenance/MaintenancePage';   // Batch 75
 import { createSequence } from './lib/shortcuts';                  // Batch 70
 import { Overview } from './features/overview/Overview';
 import { AlertsPage } from './features/alerts/AlertsPage';
@@ -291,11 +292,13 @@ export default function OpsConsoleV3({ user, onLogout }) {
   const selectedPdb = (() => { if (!selectedId.startsWith('pdb-')) return null; for (const s of servers) for (const d of s.databases || []) for (const p of d.pdbs || []) if (`pdb-${p.id}` === selectedId) return { ...p, hostname: s.hostname, parentDb: d.name, parentDbId: d.id, version: d.version, role: d.role, cdbMode: 'PDB', environment: d.environment || s.environment }; return null; })();
 
   keyAct.current = { go: (id) => navigateTo(id), refresh: () => { reload(); setTick((n) => n + 1); doRefresh(); } };   // Batch 70: read by the key handler
+  const canMaint = (user && user.perms || []).includes('manage.maintenance');   // Batch 75
   let content;
   if (regLoading && servers.length === 0) content = <div className="p-20 text-center text-sm" style={{ color: c.textTertiary }}>Loading registry…</div>;
-  else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /></div>);
+  else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /><PlannedThisWeek c={c} planned={fleet && fleet.data ? fleet.data.planned : null} servers={servers} onOpen={() => navigateTo('maintenance')} /></div>);
+  else if (selectedId === 'maintenance') content = <MaintenancePage c={c} servers={servers} canManage={canMaint} />;   // Batch 75
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
-  else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} />;
+  else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} canMaint={canMaint} />;
   else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
   else if (selectedId === 'profile') content = <ProfilePage c={c} user={user} theme={theme} setTheme={setTheme} prefs={prefs} setPrefs={setPrefs} />;
   else if (selectedId === 'admin-users') content = <AdminUsersPage c={c} />;
@@ -308,8 +311,8 @@ export default function OpsConsoleV3({ user, onLogout }) {
   else if (selectedId.startsWith('bucket-')) content = <BucketView c={c} />;
   else if (selectedId.startsWith('cron-')) content = <CronPage c={c} tick={tick} server={servers.find((x) => `cron-${x.id}` === selectedId)} canManage={(user && user.perms || []).includes('manage.crontab') && (user && user.perms || []).includes('run.actions')} />;
   else if (selectedPdb) content = <DatabaseDetail db={selectedPdb} tab={dbTab} setTab={setDbTab} c={c} scope="pdb" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} />;
-  else if (selectedDb) content = <DatabaseDetail db={selectedDb} tab={dbTab} setTab={setDbTab} c={c} scope="root" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} onNavigate={navigateTo} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} canRun={(user && user.perms || []).includes('run.actions')} />;
-  else if (selectedServer) content = <ServerDetail server={selectedServer} c={c} canRun={(user && user.perms || []).includes('run.actions')} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} onNavigate={navigateTo} />;
+  else if (selectedDb) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="DATABASE" id={selectedDb.id} canManage={canMaint} /><DatabaseDetail db={selectedDb} tab={dbTab} setTab={setDbTab} c={c} scope="root" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} onNavigate={navigateTo} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} canRun={(user && user.perms || []).includes('run.actions')} /></div>);
+  else if (selectedServer) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="SERVER" id={selectedServer.id} canManage={canMaint} /><ServerDetail server={selectedServer} c={c} canRun={(user && user.perms || []).includes('run.actions')} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} onNavigate={navigateTo} /></div>);
   else content = <Overview c={c} fleet={fleet} onNavigate={navigateTo} />;
 
   const userPerms = (user && user.perms) || [];

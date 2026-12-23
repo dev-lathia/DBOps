@@ -55,11 +55,12 @@ const PERMS = [
   // view.details (all roles).
   'view.audit',
   'manage.crontab','ack.alerts','run.actions','manage.users','manage.settings',
+  'manage.maintenance',   // Batch 75: plan / start / confirm / end planned downtime (D12)
 ];
 const ROLE_PERMS = {
   // Same role names in DB (SEC_ROLES.name) and UI - no mapping layer.
   readonly: ['view.dashboards','view.details','view.alerts','view.reports','view.crontab'],
-  user:     ['view.dashboards','view.details','view.alerts','view.reports','view.crontab','manage.crontab','ack.alerts','run.actions'],
+  user:     ['view.dashboards','view.details','view.alerts','view.reports','view.crontab','manage.crontab','ack.alerts','run.actions','manage.maintenance'],
   admin:    PERMS.slice(),
   // PHASE 5: Auditor — view-only, sees everything a Viewer/readonly can
   // (dashboards, details, alerts, reports, crontab, and the full audit log)

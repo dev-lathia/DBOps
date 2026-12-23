@@ -20,6 +20,7 @@ import { ENVIRONMENTS } from '../config/constants.js';   // Batch 71
 export { SEV_RANK, worseSev, KIND_FAMILY, BLIND_KINDS, identify, plan } from '../lib/alertPlan.js';
 import { worseSev, plan } from '../lib/alertPlan.js';
 import { REVIEW_EXPIRE_DAYS, isSnoozed, outageReview, snoozeBroken } from '../lib/alertWorkflow.js';   // Batch 74
+import { annotateMaintenance, wasPlanned } from './maintenance.js';   // Batch 75: planned downtime
 // Batch 74: the workflow columns arrive with migration 050; before it these statements fail and are simply skipped.
 const notMigrated = (e) => /ORA-00904|ORA-00942/.test(String(e && e.message));
 
@@ -133,8 +134,10 @@ export async function evaluateAlertLifecycle(evaluateLive) {
       const n = await alrRepo.resolveIfClear(conn, id, t.resolve_after_min); resolved += n;
       if (!n || !wf) continue;
       // Batch 74 (D3): an unplanned database-down that just closed leaves one "please review" record (class B).
-      // (Batch 75 skips this inside a planned downtime window.)
-      const rv = outageReview(openById.get(id), new Date());
+      // Batch 75: no review when the outage was (mostly) inside a planned downtime window.
+      const row0 = openById.get(id); const now0 = new Date();
+      const rv = outageReview(row0, now0);
+      if (rv && row0.first_seen && (await wasPlanned(row0, new Date(row0.first_seen), now0))) continue;
       if (rv) { try { await alrRepo.insertReview(conn, rv); reviews++; } catch (e) { if (!dup(e) && !notMigrated(e)) throw e; } }
     }
     if (wf) { try { expired = await alrRepo.expireReviews(conn, REVIEW_EXPIRE_DAYS); } catch (e) { if (!notMigrated(e)) throw e; } }   // D5: 7 days
@@ -181,7 +184,8 @@ export async function withLifecycle(conn, alerts, meta) {
         state: held.has(r.id) ? 'unconfirmed' : 'clearing', clear_since: r.clear_since, ...wfOf(r) });
     }
   }
-  return { alerts: out, extra, reviews, ready: true };
+  // Batch 75: alerts inside a planned window are marked "in maintenance" (kept, but no outside message and no review); an overrun says so
+  return { alerts: await annotateMaintenance(out), extra: await annotateMaintenance(extra), reviews, ready: true };
 }
 export async function resolvedAlerts(conn, days) {
   try { return await alrRepo.listResolved(conn, days); } catch (e) { if (/ORA-00942/.test(String(e.message))) return []; throw e; }

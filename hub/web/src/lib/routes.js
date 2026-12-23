@@ -9,7 +9,7 @@
 // Anything else the shell may select in future is kept reversible as /go/<id>.
 
 const STATIC = {
-  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about',   // about: Batch 67
+  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about', maintenance: '/maintenance',   // about: Batch 67; maintenance: Batch 75
   'admin-users': '/admin/users', 'admin-registry': '/admin/registry', 'admin-collectors': '/admin/collectors',
   'admin-credentials': '/admin/credentials', 'admin-settings': '/admin/settings',
 };

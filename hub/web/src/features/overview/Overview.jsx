@@ -19,11 +19,12 @@ export function AlertRow({ c, a, onNavigate, last, onOpen }) {   // onOpen (Batc
       <div className="flex-1 min-w-0"><p className="text-sm"><span className="mono" style={{ color: c.textPrimary }}>{dbLabel({ name: a.source, host: a.host })}</span>{a.env && <span className="text-[10px] mono ml-2 px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>{a.env}</span>}</p>
         <p className="text-xs mt-0.5" style={{ color: col === c.textTertiary ? c.textSecondary : col, wordBreak: 'break-word' }}>{a.msg}</p>
         {/* Batch 54: what the alert history knows — state, worst severity so far, how often it came back */}
-        {(a.state || a.reopened > 0 || (a.peak_sev === 'crit' && a.sev !== 'crit') || a.ack_by || a.assigned_to || a.snoozed_until) && (
+        {(a.state || a.reopened > 0 || (a.peak_sev === 'crit' && a.sev !== 'crit') || a.ack_by || a.assigned_to || a.snoozed_until || a.maintenance) && (
           <p className="flex flex-wrap gap-1.5 mt-1">
             {/* Batch 74: who is on it, who it is given to, snoozed */}
             {a.ack_by && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.signal }} title={a.ack_at ? 'since ' + fmtSince(a.ack_at) : undefined}>on it: {a.ack_by}</span>}
             {a.assigned_to && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }}>assigned: {a.assigned_to}</span>}
+            {a.maintenance && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.warn }} title={a.maintenance.reason}>in maintenance until {fmtSince(a.maintenance.until)}</span>}
             {a.snoozed_until && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textTertiary }}>snoozed until {fmtSince(a.snoozed_until)}</span>}
             {a.state === 'unconfirmed' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.textSecondary }} title="The hub cannot check this right now (target offline or a check could not run). It stays open until it can be confirmed.">unconfirmed · last seen {fmtSince(a.last_seen)}</span>}
             {a.state === 'clearing' && <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: c.raised, color: c.ok }} title="No longer seen. It is marked resolved if it stays away for the resolve-after time.">clearing</span>}

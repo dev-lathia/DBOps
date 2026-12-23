@@ -5,6 +5,7 @@ import { SectionCard } from '../../../design/components/card';
 import { EmptyState, KpiTile, StatusDot, WarnNote } from '../../../design/components/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../lib/api';
+import { unplannedMinutes } from '../../../lib/downtime';
 import { RefreshCw } from 'lucide-react';
 import { DataTable } from '../../../design/components/DataTable';
 
@@ -70,6 +71,18 @@ export function DowntimeTimeline({ c, hist }) {
     </SectionCard>
   );
 }
+function UnplannedNote({ c, dbId, hist, sm }) {
+  const [w, setW] = useState(null);
+  useEffect(() => { let on = true; api('/api/maintenance?days_back=365&days_ahead=0&database_id=' + dbId).then((d) => { if (on) setW(d.windows || []); }).catch(() => { if (on) setW([]); }); return () => { on = false; }; }, [dbId]);
+  if (w == null) return null;
+  const pct = (down, days) => Math.max(0, 1 - down / (days * 1440)) * 100;
+  const f30 = unplannedMinutes(hist, w, 30), f365 = unplannedMinutes(hist, w, 365);
+  const show = (v) => (v >= 99.995 ? '100' : v.toFixed(v >= 99 ? 3 : 2)) + '%';
+  return (
+    <p className="text-xs -mt-2" style={{ color: c.textSecondary }} title="Downtime inside confirmed planned windows (or marked 'this was planned' on an outage review) is left out. Computed from the events listed below.">
+      <b>Unplanned only (SLA):</b> 30 days {show(pct(f30.unplanned, 30))} ({f30.planned} of {f30.total} min were planned) · 12 months {show(pct(f365.unplanned, 365))} ({f365.planned} of {f365.total} min planned){sm && sm.total_rows > (hist || []).length ? ' · from the newest ' + (hist || []).length + ' events' : ''}
+    </p>);
+}
 export function DowntimeTab({ c, dbId, pdbId }) {
   const [st, setSt] = useState({ loading: true, data: null, error: null });
   const alive = useRef(true);
@@ -97,6 +110,7 @@ export function DowntimeTab({ c, dbId, pdbId }) {
       <WarnNote c={c} list={d.warnings} />
       <HeartbeatCard c={c} hb={d.heartbeat} facts={facts} />
       <AvailabilityTiles c={c} sm={sm} />
+      <UnplannedNote c={c} dbId={dbId} hist={hist} sm={sm} />
       <div className="grid grid-cols-4 gap-4">
         <KpiTile c={c} label="Events (30 days)" value={sm.events_30d ?? 0} sub={fmtMin(sm.downtime_min_30d) + ' down'} tone={lastTone} />
         <KpiTile c={c} label="Events (12 months)" value={sm.events_365d ?? 0} sub={fmtMin(sm.downtime_min_365d) + ' down'} />
