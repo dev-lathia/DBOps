@@ -4,7 +4,7 @@ import {
   Bell, ShieldCheck, Settings, ChevronRight, ChevronDown, ChevronLeft, Search, RefreshCw,
   Sun, Moon, XCircle, Plus, TrendingUp, TrendingDown, Minus, LogOut, Clock, Trash2,
   X, Copy, Share2, List, Maximize2, CheckCircle2, AlertTriangle, MinusCircle, Loader2, Circle,
- CloudUpload, ArrowUp, ArrowDown, Filter, Power, PowerOff, FileText, Download, BellRing, Info, Calendar,} from 'lucide-react';
+ CloudUpload, Cloud, ArrowUp, ArrowDown, Filter, Power, PowerOff, FileText, Download, BellRing, Info, Calendar,} from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LineChart, Line, ReferenceLine, ReferenceArea, ComposedChart, Area, Legend } from 'recharts';
 
@@ -419,74 +419,227 @@ function GlobalSearch({ c, servers, onNavigate, onQueryChange }) {
   );
 }
 
-function TreeNode({ node, depth, expanded, toggleExpand, selectedId, onSelect, c, query }) {
-  if (query && !nodeMatches(node, query)) return null;
-  const Icon = kindIcon[node.kind] || Folder;
-  const hasChildren = node.children && node.children.length > 0;
-  const isOpen = query ? true : expanded.has(node.id);
-  const isGroup = node.kind === 'group';
-  const isSelected = selectedId === node.id || (node.parentDbId && selectedId === node.parentDbId) || (node.parentPdbId && selectedId === node.parentPdbId);
-  return (
-    <div>
-      <div role="button" tabIndex={0} className="focusable flex items-center gap-1.5 rounded-md cursor-pointer transition-colors duration-150" style={{ paddingLeft: 10 + depth * 16, paddingRight: 8, paddingTop: 6, paddingBottom: 6, backgroundColor: isSelected ? c.raised : 'transparent' }}
-        onClick={() => {
-          // Same behavior everywhere: a click both toggles expand (if it has children) and
-          // navigates (if it's a selectable node, or a group with a navTarget) — no separate
-          // chevron-only interaction to learn.
-          if (hasChildren) toggleExpand(node.id);
-          if (isGroup) { if (node.navTarget) onSelect({ id: node.navTarget, kind: 'nav' }); }
-          else onSelect(node);
-        }}>
-        {hasChildren ? (<span role="button" tabIndex={-1} onClick={(e) => { e.stopPropagation(); toggleExpand(node.id); }} className="focusable rounded" style={{ display: 'inline-flex' }}>{isOpen ? <ChevronDown size={13} style={{ color: c.textTertiary }} /> : <ChevronRight size={13} style={{ color: c.textTertiary }} />}</span>) : <span style={{ width: 13 }} />}
-        <Icon size={14} strokeWidth={1.75} style={{ color: isSelected ? c.textPrimary : c.textTertiary }} />
-        <span className="text-sm flex-1 truncate" style={{ color: isSelected ? c.textPrimary : c.textSecondary }}>{node.label}</span>
-        {node.badge > 0 && <span className="text-[10px] mono px-1.5 rounded-full" style={{ backgroundColor: hexToRgba(node.badgeTone === 'crit' ? c.crit : c.warn, 0.18), color: node.badgeTone === 'crit' ? c.crit : c.warn }}>{node.badge}</span>}
-        {node.status && <StatusDot status={node.status} c={c} size={6} />}
-      </div>
-      {hasChildren && isOpen && node.children.map((child) => (<TreeNode key={child.id} node={child} depth={depth + 1} expanded={expanded} toggleExpand={toggleExpand} selectedId={selectedId} onSelect={onSelect} c={c} query={query} />))}
-    </div>
-  );
-}
+// ===========================================================================
+// INFRASTRUCTURE SIDEBAR (Batch 32 / F-3a) — layered containers, not a flat tree:
+//   Environment (tinted container, health badge) → Server (neutral container) → CDB (indigo/blue container with its PDBs inset)
+//   | non-CDB database (directly under its server — never a fake CDB) | Cron jobs / Bucket utility rows.
+// Built ONLY from the registry + the fleet health feed (the same sources as before — no new feed, no hardcoded names).
+// Expansion is stored as the set of COLLAPSED ids (localStorage), so new servers/DBs appear open; selecting anything opens its parents.
+// ===========================================================================
+const ENV_ORDER = ['PROD', 'TEST', 'DEV', 'RND'];
+const ENV_META = {
+  PROD: { label: 'PRODUCTION', color: '#10B981' }, TEST: { label: 'TESTING', color: '#06B6D4' },
+  DEV: { label: 'DEVELOPMENT', color: '#8B5CF6' }, RND: { label: 'R&D', color: '#F59E0B' }, OTHER: { label: 'UNASSIGNED', color: '#64748B' },
+};
+const CDB_TINT = { a: '#6366F1', b: '#3B82F6', icon: '#818CF8' };
+const PDB_SEL = { a: '#22D3EE', b: '#14B8A6' };
+const isCdbMode = (m) => /^(cdb|yes|y|true|1)$/i.test(String(m == null ? '' : m).trim());
 
-function buildTree(servers, fleet, userPerms) {
+// ---- infra-tree:start — pure helpers (no React). Unit-tested by slicing this block out of the file. ----
+function buildServerNodes(servers, fleet) {
   const fd = (fleet && fleet.databases) || [], fs = (fleet && fleet.servers) || [];
   const dbById = Object.fromEntries(fd.map((d) => [d.id, d])), srvById = Object.fromEntries(fs.map((x) => [x.id, x]));
   const have = !!fleet;
-  const serverNodes = servers.map((s) => {
-    const dbNodes = (s.databases || []).map((db) => {
+  return (servers || []).map((s) => {
+    const dbs = (s.databases || []).map((db) => {
       const h = have ? dbHealth(dbById[db.id]) : 'unknown';
-      // PDB nodes come from the SAME discovery list as the PDBs tab / counts / header (fleet.pdb_list = CUR_PDB_STATUS);
-      // the registry list is only the fallback before the first discovery. A PDB state (closed/restricted) shows on its node.
+      // PDBs come from the SAME discovery list as the PDBs tab / counts / header (fleet.pdb_list = CUR_PDB_STATUS);
+      // the registry list is only the fallback before the first discovery.
       const fl = dbById[db.id] && dbById[db.id].pdb_list;
       const src = fl ? fl.filter((x) => x.registered_id != null).map((x) => ({ id: x.registered_id, name: x.name, open_mode: x.open_mode, restricted: x.restricted })) : (db.pdbs || []).map((x) => ({ id: x.id, name: x.name }));
-      const pdbNodes = src.map((pdb) => {
-        const isOpen = pdb.open_mode == null ? true : String(pdb.open_mode).toUpperCase().startsWith('READ');
-        const st = h === 'crit' ? 'crit' : h === 'unknown' ? 'unknown' : (!isOpen || pdb.restricted === 'YES') ? 'warn' : 'ok';
-        return { id: `pdb-${pdb.id}`, label: pdb.name, kind: 'pdb', status: st };
+      const pdbs = src.map((pdb) => {
+        const open = pdb.open_mode == null ? true : String(pdb.open_mode).toUpperCase().startsWith('READ');
+        const st = h === 'crit' ? 'crit' : h === 'unknown' ? 'unknown' : (!open || pdb.restricted === 'YES') ? 'warn' : 'ok';
+        return { id: `pdb-${pdb.id}`, label: pdb.name, kind: 'pdb', status: st, note: !open ? String(pdb.open_mode || '').toLowerCase() : pdb.restricted === 'YES' ? 'restricted' : '' };
       });
-      return { id: `db-${db.id}`, label: db.name, kind: 'database', status: h, children: pdbNodes };
+      const isCdb = db.dbType !== 'ATP' && (isCdbMode(db.cdbMode) || pdbs.length > 0);
+      return { id: `db-${db.id}`, label: db.name, kind: 'database', status: h, isCdb, atp: db.dbType === 'ATP', role: db.role || '', children: pdbs };
     });
-    const sh = have ? serverHealth(srvById[s.id]) : 'unknown';
-    const kids = s.connectionMethod === 'hub_direct' ? [...dbNodes, { id: `bucket-${s.id}`, label: 'Bucket', kind: 'bucket' }] : [...dbNodes, { id: `cron-${s.id}`, label: 'Cron jobs', kind: 'cron' }];
-    const lbl = s.agentStatus === 'PENDING' ? `${s.hostname} · waiting` : (s.setupDone === false ? `${s.agentHostname || s.hostname} · new` : s.hostname);
     const cloud = s.connectionMethod === 'hub_direct';
-    return { id: `srv-${s.id}`, label: cloud ? s.hostname : lbl, kind: 'server', status: cloud ? worstOf(dbNodes.map((d) => d.status)) : (sh === 'ok' && dbNodes.some((d) => d.status === 'crit') ? 'warn' : sh), children: kids };
+    const sh = have ? serverHealth(srvById[s.id]) : 'unknown';
+    const utils = cloud ? [{ id: `bucket-${s.id}`, label: 'Bucket', kind: 'bucket' }] : [{ id: `cron-${s.id}`, label: 'Cron jobs', kind: 'cron' }];
+    const lbl = s.agentStatus === 'PENDING' ? `${s.hostname} · waiting` : (s.setupDone === false ? `${s.agentHostname || s.hostname} · new` : s.hostname);
+    const status = cloud ? worstOf(dbs.map((d) => d.status)) : (sh === 'ok' && dbs.some((d) => d.status === 'crit') ? 'warn' : sh);
+    const issues = dbs.reduce((n, d) => n + (d.status === 'crit' || d.status === 'warn' ? 1 : 0) + d.children.filter((p) => p.status === 'crit' || p.status === 'warn').length, 0);
+    return { id: `srv-${s.id}`, label: cloud ? s.hostname : lbl, kind: 'server', cloud, env: String(s.environment || '').toUpperCase(), status, issues, dbs, utils };
   });
-  const crit = fleet ? ((fleet.counts || {}).alerts || {}).crit || 0 : 0, warn = fleet ? ((fleet.counts || {}).alerts || {}).warn || 0 : 0;
-  const grp = have ? worstOf(serverNodes.flatMap((n) => [n.status, ...n.children.map((k) => k.status).filter(Boolean)])) : 'unknown';
-  return [
-    { id: 'overview', label: 'Overview', kind: 'overview' },
-    { id: 'servers', label: 'Servers', kind: 'group', status: grp, navTarget: 'servers-list', children: serverNodes },
-    { id: 'capacity', label: 'Capacity', kind: 'capacity' },
-    { id: 'alerts', label: 'Alerts', kind: 'alerts', badge: crit + warn, badgeTone: crit ? 'crit' : 'warn' },
-    ...(userPerms.includes('view.audit') ? [{ id: 'audit', label: 'Audit log', kind: 'audit' }] : []),
-    { id: 'admin', label: 'Admin', kind: 'group', children: [
-      { id: 'admin-users', label: 'Users & roles', kind: 'admin-users' },
-      { id: 'admin-registry', label: 'Registry (add servers/DBs)', kind: 'admin-registry' },
-      { id: 'admin-collectors', label: 'Collectors', kind: 'admin-collectors' },
-      { id: 'admin-settings', label: 'System settings', kind: 'admin-settings' },
-    ] },
-  ];
+}
+function buildInfra(servers, fleet) {
+  const nodes = buildServerNodes(servers, fleet);
+  const by = new Map();
+  for (const n of nodes) { const e = ENV_ORDER.includes(n.env) ? n.env : 'OTHER'; if (!by.has(e)) by.set(e, []); by.get(e).push(n); }
+  const keys = [...ENV_ORDER, ...(by.has('OTHER') ? ['OTHER'] : [])];
+  return keys.map((e) => {
+    const list = by.get(e) || [];
+    const status = list.length ? worstOf(list.map((s) => s.status)) : 'none';
+    return { id: `env-${e}`, env: e, label: ENV_META[e].label, color: ENV_META[e].color, status, servers: list, issues: list.filter((s) => s.status === 'crit' || s.status === 'warn').length };
+  });
+}
+// id -> list of ancestor container ids (env, server, CDB) — used to open the path to whatever is selected
+function infraAncestors(envs) {
+  const m = new Map();
+  for (const e of envs) for (const s of e.servers) {
+    m.set(s.id, [e.id]);
+    for (const u of s.utils) m.set(u.id, [e.id, s.id]);
+    for (const d of s.dbs) { m.set(d.id, [e.id, s.id]); for (const p of d.children) m.set(p.id, [e.id, s.id, d.id]); }
+  }
+  return m;
+}
+// search keeps the hierarchy: a matching container keeps ALL its contents; otherwise only matching descendants (and their parents) stay
+function filterInfra(envs, q) {
+  const qq = String(q || '').trim().toLowerCase(); if (!qq) return envs;
+  const hit = (x) => String(x || '').toLowerCase().includes(qq);
+  const out = [];
+  for (const e of envs) {
+    if (hit(e.label) || hit(e.env)) { if (e.servers.length) out.push(e); continue; }
+    const servers = [];
+    for (const s of e.servers) {
+      if (hit(s.label)) { servers.push(s); continue; }
+      const dbs = s.dbs.map((d) => (hit(d.label) ? d : { ...d, children: d.children.filter((p) => hit(p.label)) })).filter((d) => hit(d.label) || d.children.length);
+      const utils = s.utils.filter((u) => hit(u.label));
+      if (dbs.length || utils.length) servers.push({ ...s, dbs, utils });
+    }
+    if (servers.length) out.push({ ...e, servers, base: e });   // base: the badge keeps counting the whole environment
+  }
+  return out;
+}
+// ---- infra-tree:end ----
+
+const SIDEBAR_MIN = 232, SIDEBAR_MAX = 480, SIDEBAR_DEFAULT = 288;
+const clampSidebarW = (w) => { const n = Number(w); return Number.isFinite(n) ? Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(n))) : SIDEBAR_DEFAULT; };
+function loadCollapsed() { try { const v = JSON.parse(localStorage.getItem('dbops_tree_closed') || 'null'); if (Array.isArray(v)) return new Set(v.map(String)); } catch (_e) {} return new Set(['admin']); }
+
+function Chev({ open, c, onClick, label }) {
+  return (<span role="button" tabIndex={-1} aria-label={label} onClick={(e) => { e.stopPropagation(); onClick(); }} className="inline-flex shrink-0 rounded" style={{ color: c.textTertiary, cursor: 'pointer' }}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>);
+}
+function EnvBadge({ c, env: shown }) {
+  const env = shown.base || shown;
+  if (!env.servers.length) return <span className="text-[10px] mono" style={{ color: c.textTertiary }}>0</span>;
+  const tone = env.status === 'crit' ? c.crit : env.status === 'warn' ? c.warn : env.status === 'ok' ? c.ok : c.textTertiary;
+  const bad = env.status === 'crit' || env.status === 'warn';
+  const text = env.status === 'ok' ? 'Healthy' : bad ? 'Issues' : 'No data';
+  const num = bad ? env.issues : env.servers.length;
+  const tip = `${env.servers.length} server${env.servers.length === 1 ? '' : 's'}` + (bad ? ` · ${env.issues} need${env.issues === 1 ? 's' : ''} attention` : ` · ${text.toLowerCase()}`);
+  return (
+    <span className="inline-flex items-center gap-1 text-[10px] pl-1.5 pr-0.5 py-0.5 rounded-full whitespace-nowrap" title={tip} style={{ backgroundColor: hexToRgba(tone, 0.14), border: `1px solid ${hexToRgba(tone, 0.4)}`, color: tone }}>
+      <span className="inline-block rounded-full" style={{ width: 5, height: 5, backgroundColor: tone }} />{text}
+      <span className="mono rounded-full px-1.5" style={{ backgroundColor: hexToRgba(tone, 0.22) }}>{num}</span>
+    </span>
+  );
+}
+function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone, right, title, indent = 0 }) {
+  return (
+    <button onClick={onClick} title={title || label} className="focusable w-full flex items-center gap-2 rounded-md text-left transition-colors duration-150 row-hover" style={{ padding: '6px 10px', paddingLeft: 10 + indent, backgroundColor: active ? c.raised : 'transparent', color: active ? c.textPrimary : c.textSecondary }}>
+      {Icon && <Icon size={14} strokeWidth={1.75} style={{ color: active ? c.textPrimary : c.textTertiary }} />}
+      <span className="text-sm flex-1 truncate">{label}</span>
+      {badge > 0 && <span className="text-[10px] mono px-1.5 rounded-full" style={{ backgroundColor: hexToRgba(badgeTone === 'crit' ? c.crit : c.warn, 0.18), color: badgeTone === 'crit' ? c.crit : c.warn }}>{badge}</span>}
+      {right}
+    </button>
+  );
+}
+function PdbItem({ c, p, selectedId, onSelect }) {
+  const sel = selectedId === p.id;
+  return (
+    <button onClick={() => onSelect({ id: p.id, kind: 'pdb' })} title={p.label + (p.note ? ' · ' + p.note : '')} className="focusable w-full flex items-center gap-2 rounded-md text-left transition-colors duration-150" style={{ padding: '4px 8px 4px 10px', background: sel ? `linear-gradient(90deg, ${hexToRgba(PDB_SEL.a, 0.30)}, ${hexToRgba(PDB_SEL.b, 0.12)})` : 'transparent', border: `1px solid ${sel ? PDB_SEL.a : 'transparent'}`, color: sel ? c.textPrimary : c.textSecondary }}>
+      <StatusDot status={p.status} c={c} size={6} />
+      <span className="text-[13px] flex-1 truncate">{p.label}</span>
+      {p.note && !sel && <span className="text-[10px]" style={{ color: c.warn }}>{p.note}</span>}
+      {sel && <ChevronRight size={13} style={{ color: PDB_SEL.a }} />}
+    </button>
+  );
+}
+function CdbContainer({ c, d, isOpen, toggle, selectedId, onSelect }) {
+  const sel = selectedId === d.id; const has = d.children.length > 0;
+  return (
+    <div className="rounded-lg overflow-hidden" style={{ background: `linear-gradient(135deg, ${hexToRgba(CDB_TINT.a, 0.20)}, ${hexToRgba(CDB_TINT.b, 0.07)})`, border: `1px solid ${sel ? CDB_TINT.icon : hexToRgba(CDB_TINT.a, 0.38)}` }}>
+      <button onClick={() => { onSelect({ id: d.id, kind: 'database' }); if (!isOpen && has) toggle(d.id); }} title={d.label + ' · CDB' + (d.role ? ' · ' + d.role : '')} className="focusable w-full flex items-center gap-1.5 text-left" style={{ padding: '6px 8px', backgroundColor: sel ? hexToRgba(CDB_TINT.a, 0.18) : 'transparent' }}>
+        {has ? <Chev c={c} open={isOpen} onClick={() => toggle(d.id)} label={isOpen ? 'Collapse CDB' : 'Expand CDB'} /> : <span style={{ width: 13 }} />}
+        <Database size={14} strokeWidth={1.75} style={{ color: CDB_TINT.icon }} />
+        <span className="text-sm font-medium flex-1 truncate" style={{ color: c.textPrimary }}>{d.label}</span>
+        {has && !isOpen && <span className="text-[10px] mono" style={{ color: c.textTertiary }}>{d.children.length} PDB{d.children.length === 1 ? '' : 's'}</span>}
+        <StatusDot status={d.status} c={c} size={6} />
+      </button>
+      {has && isOpen && (
+        <div className="mx-1.5 mb-1.5 rounded-md py-1 px-1 flex flex-col gap-0.5" style={{ backgroundColor: hexToRgba(c.void, 0.5) }}>
+          {d.children.map((p) => <PdbItem key={p.id} c={c} p={p} selectedId={selectedId} onSelect={onSelect} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+function ServerContainer({ c, s, isOpen, toggle, selectedId, onSelect }) {
+  const open = isOpen(s.id); const sel = selectedId === s.id; const Icon = s.cloud ? Cloud : Server;
+  return (
+    <div className="rounded-lg" style={{ backgroundColor: hexToRgba(c.surface, 0.7), border: `1px solid ${sel ? c.signal : c.hairline}` }}>
+      <button onClick={() => { onSelect({ id: s.id, kind: 'server' }); if (!open) toggle(s.id); }} title={s.label + (s.cloud ? ' · cloud (hub-direct)' : '')} className="focusable w-full flex items-center gap-1.5 text-left rounded-lg" style={{ padding: '6px 8px', backgroundColor: sel ? c.raised : 'transparent' }}>
+        <Chev c={c} open={open} onClick={() => toggle(s.id)} label={open ? 'Collapse server' : 'Expand server'} />
+        <Icon size={14} strokeWidth={1.75} style={{ color: sel ? c.textPrimary : c.textTertiary }} />
+        <span className="text-sm flex-1 truncate" style={{ color: sel ? c.textPrimary : c.textSecondary }}>{s.label}</span>
+        {s.issues > 0 && <span className="text-[10px] mono px-1.5 rounded-full" title={`${s.issues} database${s.issues === 1 ? '' : 's'} / PDB${s.issues === 1 ? '' : 's'} need attention`} style={{ backgroundColor: hexToRgba(s.status === 'crit' ? c.crit : c.warn, 0.18), color: s.status === 'crit' ? c.crit : c.warn }}>{s.issues}</span>}
+        <StatusDot status={s.status} c={c} size={6} />
+      </button>
+      {open && (s.dbs.length > 0 || s.utils.length > 0) && (
+        <div className="ml-3 mr-1.5 mb-1.5 pl-2 flex flex-col gap-1" style={{ borderLeft: `1px solid ${c.hairline}` }}>
+          {s.dbs.map((d) => (d.isCdb
+            ? <CdbContainer key={d.id} c={c} d={d} isOpen={isOpen(d.id)} toggle={toggle} selectedId={selectedId} onSelect={onSelect} />
+            : (<button key={d.id} onClick={() => onSelect({ id: d.id, kind: 'database' })} title={d.label + (d.atp ? ' · ATP' : ' · non-CDB')} className="focusable w-full flex items-center gap-1.5 rounded-md text-left transition-colors duration-150 row-hover" style={{ padding: '5px 8px 5px 21px', backgroundColor: selectedId === d.id ? c.raised : 'transparent', border: `1px solid ${selectedId === d.id ? c.signal : 'transparent'}` }}>
+                <Database size={14} strokeWidth={1.75} style={{ color: d.atp ? CDB_TINT.b : c.textTertiary }} />
+                <span className="text-sm flex-1 truncate" style={{ color: selectedId === d.id ? c.textPrimary : c.textSecondary }}>{d.label}</span>
+                {d.atp && <span className="text-[9px] mono px-1 rounded" style={{ color: CDB_TINT.b, border: `1px solid ${hexToRgba(CDB_TINT.b, 0.4)}` }}>ATP</span>}
+                <StatusDot status={d.status} c={c} size={6} />
+              </button>)))}
+          {s.utils.map((u) => { const UI = kindIcon[u.kind] || Folder; const on = selectedId === u.id; return (
+            <button key={u.id} onClick={() => onSelect({ id: u.id, kind: u.kind })} className="focusable w-full flex items-center gap-1.5 rounded-md text-left row-hover" style={{ padding: '4px 8px 4px 21px', backgroundColor: on ? c.raised : 'transparent', color: on ? c.textPrimary : c.textTertiary }}>
+              <UI size={13} strokeWidth={1.75} /><span className="text-xs flex-1 truncate">{u.label}</span>
+            </button>); })}
+        </div>
+      )}
+    </div>
+  );
+}
+function EnvContainer({ c, e, isOpen, toggle, selectedId, onSelect, searching }) {
+  const empty = e.servers.length === 0; const open = !empty && isOpen(e.id);
+  return (
+    <div className="rounded-xl" style={{ border: `1px solid ${hexToRgba(e.color, empty ? 0.2 : 0.45)}`, background: `linear-gradient(180deg, ${hexToRgba(e.color, empty ? 0.05 : 0.13)}, ${hexToRgba(e.color, 0.03)})`, opacity: empty ? 0.7 : 1 }}>
+      <button onClick={() => !empty && toggle(e.id)} disabled={empty} aria-expanded={open} className="focusable w-full flex items-center gap-2 text-left rounded-xl" style={{ padding: '8px 10px', cursor: empty ? 'default' : 'pointer' }} title={empty ? `${e.label} — no servers` : e.label}>
+        <Database size={15} strokeWidth={2} style={{ color: e.color }} />
+        <span className="text-[11px] font-semibold tracking-wider flex-1 truncate" style={{ color: c.textPrimary }}>{e.label}</span>
+        <EnvBadge c={c} env={e} />
+        {!empty && (open ? <ChevronDown size={14} style={{ color: c.textTertiary }} /> : <ChevronRight size={14} style={{ color: c.textTertiary }} />)}
+      </button>
+      {open && (
+        <div className="px-1.5 pb-1.5 flex flex-col gap-1">
+          {e.servers.map((s) => <ServerContainer key={s.id} c={c} s={s} isOpen={searching ? () => true : isOpen} toggle={toggle} selectedId={selectedId} onSelect={onSelect} />)}
+        </div>
+      )}
+    </div>
+  );
+}
+function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSelect, alertCrit, alertWarn, showAudit }) {
+  const shown = filterInfra(envs, query);
+  const searching = !!String(query || '').trim();
+  const isOpen = (id) => searching || !collapsed.has(id);
+  const adminOpen = !collapsed.has('admin');
+  const adminItems = [['admin-users', 'Users & roles', kindIcon['admin-users']], ['admin-registry', 'Registry (add servers/DBs)', Plus], ['admin-collectors', 'Collectors', kindIcon['admin-collectors']], ['admin-settings', 'System settings', kindIcon['admin-settings']]];
+  return (
+    <div className="flex-1 min-h-0 flex flex-col">
+      <div className="flex flex-col gap-0.5 px-1 mb-2">
+        <NavRow c={c} icon={LayoutDashboard} label="Overview" active={selectedId === 'overview'} onClick={() => onSelect({ id: 'overview', kind: 'overview' })} />
+        <NavRow c={c} icon={Server} label="All servers" active={selectedId === 'servers-list'} onClick={() => onSelect({ id: 'servers-list', kind: 'nav' })} />
+      </div>
+      <nav aria-label="Infrastructure" className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 px-1 pb-2">
+        {shown.map((e) => <EnvContainer key={e.id} c={c} e={e} isOpen={isOpen} toggle={toggle} selectedId={selectedId} onSelect={onSelect} searching={searching} />)}
+        {searching && shown.length === 0 && <p className="text-xs px-3 py-4 text-center" style={{ color: c.textTertiary }}>Nothing matches “{query}”.</p>}
+      </nav>
+      <div className="mt-1 pt-2 px-1 flex flex-col gap-0.5" style={{ borderTop: `1px solid ${c.hairline}` }}>
+        <NavRow c={c} icon={TrendingUp} label="Capacity" active={selectedId === 'capacity'} onClick={() => onSelect({ id: 'capacity', kind: 'capacity' })} />
+        <NavRow c={c} icon={Bell} label="Alerts" active={selectedId === 'alerts'} onClick={() => onSelect({ id: 'alerts', kind: 'alerts' })} badge={alertCrit + alertWarn} badgeTone={alertCrit ? 'crit' : 'warn'} />
+        {showAudit && <NavRow c={c} icon={FileText} label="Audit log" active={selectedId === 'audit'} onClick={() => onSelect({ id: 'audit', kind: 'audit' })} />}
+        <NavRow c={c} icon={Settings} label="Admin" active={false} onClick={() => toggle('admin')} right={adminOpen ? <ChevronDown size={13} style={{ color: c.textTertiary }} /> : <ChevronRight size={13} style={{ color: c.textTertiary }} />} />
+        {adminOpen && adminItems.map(([id, label, I]) => <NavRow key={id} c={c} icon={I} label={label} indent={14} active={selectedId === id} onClick={() => onSelect({ id, kind: id })} />)}
+      </div>
+    </div>
+  );
 }
 
 function EmptyState({ c, title, subtitle, action }) {
@@ -6146,7 +6299,7 @@ function AuditDetail({ c, label, value }) {
   );
 }
 
-const PREF_DEFAULTS = { fontSize: 'md', reduceMotion: false, refresh: '30', sidebar: 'open' };
+const PREF_DEFAULTS = { fontSize: 'md', reduceMotion: false, refresh: '30', sidebar: 'open', sidebarW: 288 };
 const FONT_PX = { sm: 14, md: 16, lg: 18 };
 function loadPrefs() { try { return { ...PREF_DEFAULTS, ...JSON.parse(localStorage.getItem('dbops_prefs') || '{}') }; } catch (_e) { return { ...PREF_DEFAULTS }; } }
 
@@ -6247,7 +6400,16 @@ export default function OpsConsoleV3({ user, onLogout }) {
   }, [fleetSig, regSig]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [selectedId, setSelectedId] = useState('overview');
   const [dbTab, setDbTab] = useState('health');
-  const [expanded, setExpanded] = useState(new Set(['servers', 'admin']));
+  // Batch 32: sidebar expansion = the set of COLLAPSED container ids, remembered across navigation and reloads
+  const [collapsed, setCollapsed] = useState(loadCollapsed);
+  useEffect(() => { try { localStorage.setItem('dbops_tree_closed', JSON.stringify([...collapsed])); } catch (_e) {} }, [collapsed]);
+  // selecting anything (tree, breadcrumb, overview link, search) opens the containers above it
+  useEffect(() => {
+    const anc = infraAncestors(buildInfra(servers, null)).get(selectedId);
+    if (anc && anc.some((x) => collapsed.has(x))) setCollapsed((cur) => { const n = new Set(cur); anc.forEach((x) => n.delete(x)); return n; });
+  }, [selectedId, servers]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [sideW, setSideW] = useState(() => clampSidebarW(loadPrefs().sidebarW));
+  const [resizing, setResizing] = useState(false);
   const [prefs, setPrefsState] = useState(loadPrefs);
   const setPrefs = (patch) => setPrefsState((p) => { const n = { ...p, ...patch }; try { localStorage.setItem('dbops_prefs', JSON.stringify(n)); } catch (_e) {} return n; });
   const [sidebarOpen, setSidebarOpen] = useState(() => loadPrefs().sidebar !== 'collapsed');
@@ -6271,12 +6433,19 @@ export default function OpsConsoleV3({ user, onLogout }) {
   useEffect(() => { if (refreshInterval === 'off') return; const t = setInterval(() => { reload(); setTick((n) => n + 1); doRefresh(); }, Number(refreshInterval) * 1000); return () => clearInterval(t); }, [refreshInterval]);
 
   function doRefresh() { setElapsed(0); setSpinning(true); clearTimeout(spinTimeout.current); spinTimeout.current = setTimeout(() => setSpinning(false), 600); }
-  function toggleExpand(id) { setExpanded((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+  function toggleExpand(id) { setCollapsed((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+  function startResize(e) {
+    e.preventDefault(); const x0 = e.clientX, w0 = sideW; let last = w0; setResizing(true);
+    const move = (ev) => { last = clampSidebarW(w0 + ev.clientX - x0); setSideW(last); };
+    const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); setResizing(false); setPrefs({ sidebarW: last }); };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+  }
   function handleSelect(node) { if (node.parentPdbId) { setSelectedId(node.parentPdbId); setDbTab(node.kind); return; } if (node.parentDbId) { setSelectedId(node.parentDbId); setDbTab(node.kind); return; } if (node.kind === 'database') setDbTab('health'); if (node.kind === 'pdb') setDbTab('health'); setSelectedId(node.id); }
   function navigateTo(id, tab) { if (id && id.startsWith('db-')) setDbTab(tab || 'health'); setSelectedId(id); }
   function handleBreadcrumbNav(seg) { if (seg.clickable === false) return; setSelectedId(seg.id); }
 
-  const treeData = buildTree(servers, fleet.data, (user && user.perms) || []);
+  const infra = buildInfra(servers, fleet.data);
+  const alertCounts = (fleet.data && fleet.data.counts && fleet.data.counts.alerts) || {};
   const path = getPath(selectedId, dbTab, servers);
   const selectedServer = servers.find((s) => `srv-${s.id}` === selectedId);
   const selectedDb = servers.flatMap((s) => (s.databases || []).map((d) => ({ ...d, hostname: s.hostname, serverId: s.id, environment: d.environment || s.environment }))).find((d) => `db-${d.id}` === selectedId);
@@ -6302,13 +6471,13 @@ export default function OpsConsoleV3({ user, onLogout }) {
   else content = <Overview c={c} fleet={fleet} onNavigate={navigateTo} />;
 
   const userPerms = (user && user.perms) || [];
-  const railItems = [{ id: 'overview', icon: LayoutDashboard }, { id: 'servers-list', icon: Server }, { id: 'capacity', icon: TrendingUp }, { id: 'alerts', icon: Bell }, { id: 'audit', icon: ShieldCheck, show: userPerms.includes('view.audit') }, { id: 'admin-users', icon: Users }].filter((r) => r.show !== false);
+  const railItems = [{ id: 'overview', icon: LayoutDashboard, label: 'Overview' }, { id: 'servers-list', icon: Server, label: 'All servers' }, { id: 'capacity', icon: TrendingUp, label: 'Capacity' }, { id: 'alerts', icon: Bell, label: 'Alerts' }, { id: 'audit', icon: ShieldCheck, label: 'Audit log', show: userPerms.includes('view.audit') }, { id: 'admin-users', icon: Users, label: 'Users & roles' }].filter((r) => r.show !== false);
   const sidebarBody = (overlay) => (
     <div className="h-full flex flex-col py-5 px-2">
       <div className="px-3 mb-4 flex items-center justify-between"><div className="flex items-center gap-2"><div className="h-7 w-7 rounded flex items-center justify-center" style={{ backgroundColor: c.signal }}><span className="text-xs font-semibold text-white">DB</span></div><span className="text-sm font-medium tracking-tight">DBOps</span></div>
         <button onClick={() => { if (overlay) { setSidebarOpen(true); setHoverOpen(false); } else setSidebarOpen(false); }} className="focusable p-1 rounded-md transition-colors duration-150" style={{ color: c.textTertiary }} title={overlay ? 'Pin open' : 'Collapse'}>{overlay ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}</button></div>
-      <div className="px-2 mb-3"><div className="flex items-center gap-2 px-3 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><Search size={13} className="shrink-0" style={{ color: c.textTertiary }} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter…" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} />{search && <button onClick={() => setSearch('')} className="focusable shrink-0" style={{ color: c.textTertiary }}><X size={13} /></button>}</div></div>
-      <nav className="flex-1 overflow-y-auto flex flex-col gap-0.5 px-1">{treeData.map((node) => (<TreeNode key={node.id} node={node} depth={0} expanded={expanded} toggleExpand={toggleExpand} selectedId={selectedId} onSelect={handleSelect} c={c} query={search} />))}</nav>
+      <div className="px-2 mb-3"><div className="flex items-center gap-2 px-3 py-1.5 rounded-md transition-colors duration-150" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}` }}><Search size={13} className="shrink-0" style={{ color: c.textTertiary }} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search infrastructure…" aria-label="Search infrastructure" className="bg-transparent text-sm flex-1 min-w-0 outline-none" style={{ color: c.textPrimary }} />{search && <button onClick={() => setSearch('')} className="focusable shrink-0" style={{ color: c.textTertiary }}><X size={13} /></button>}</div></div>
+      <InfraNav c={c} envs={infra} query={search} collapsed={collapsed} toggle={toggleExpand} selectedId={selectedId} onSelect={handleSelect} alertCrit={alertCounts.crit || 0} alertWarn={alertCounts.warn || 0} showAudit={((user && user.perms) || []).includes('view.audit')} />
     </div>
   );
   const refreshOptions = [['off', 'Off'], ['5', '5s'], ['10', '10s'], ['30', '30s'], ['60', '1m'], ['300', '5m']];
@@ -6318,17 +6487,18 @@ export default function OpsConsoleV3({ user, onLogout }) {
     <PipCtx.Provider value={{ activeFor: pipDb, start: startPip, stop: () => setPip(null) }}>
     <div className={"w-full h-screen flex overflow-hidden transition-colors duration-150" + (prefs.reduceMotion ? " reduce-motion" : "")} style={{ backgroundColor: c.void, color: c.textPrimary, fontFamily: "'Inter', sans-serif", '--c-void': c.void, '--c-surface': c.surface, '--c-raised': c.raised, '--c-hairline': c.hairline, '--c-text-primary': c.textPrimary, '--c-text-secondary': c.textSecondary, '--c-text-tertiary': c.textTertiary, '--c-signal': c.signal }}>
       <style>{GLOBAL_STYLE}</style>
-      <aside className="shrink-0 h-full relative" style={{ width: sidebarOpen ? 264 : 64, borderRight: `1px solid ${c.hairline}`, transition: 'width 200ms ease', zIndex: 30 }}
+      <aside className="shrink-0 h-full relative" style={{ width: sidebarOpen ? sideW : 64, borderRight: `1px solid ${c.hairline}`, transition: resizing ? 'none' : 'width 200ms ease', zIndex: 30, userSelect: resizing ? 'none' : undefined }}
         onMouseEnter={() => { if (sidebarOpen) return; clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setHoverOpen(true), 120); }}
         onMouseLeave={() => { clearTimeout(hoverTimer.current); hoverTimer.current = setTimeout(() => setHoverOpen(false), 250); }}>
+        {sidebarOpen && <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize · double-click to reset" onMouseDown={startResize} onDoubleClick={() => { setSideW(SIDEBAR_DEFAULT); setPrefs({ sidebarW: SIDEBAR_DEFAULT }); }} className="absolute top-0 h-full" style={{ right: -3, width: 6, cursor: 'col-resize', zIndex: 35, backgroundColor: resizing ? hexToRgba(c.signal, 0.5) : 'transparent' }} />}
         {sidebarOpen ? sidebarBody(false) : (
           <>
             <div className="h-full flex flex-col items-center py-5">
               <div className="h-7 w-7 rounded flex items-center justify-center mb-3" style={{ backgroundColor: c.signal }}><span className="text-xs font-semibold text-white">DB</span></div>
               <button onClick={() => { setSidebarOpen(true); setHoverOpen(false); }} className="focusable p-1.5 rounded-md mb-4 transition-colors duration-150" style={{ color: c.textTertiary }} title="Pin open"><ChevronRight size={15} /></button>
-              <div className="flex flex-col gap-1">{railItems.filter((it) => it.show !== false).map((it) => (<button key={it.id} onClick={() => navigateTo(it.id)} className="focusable p-2 rounded-md transition-colors duration-150" style={{ backgroundColor: selectedId === it.id ? c.raised : 'transparent', color: selectedId === it.id ? c.textPrimary : c.textTertiary }} title={it.id}><it.icon size={17} /></button>))}</div>
+              <div className="flex flex-col gap-1">{railItems.filter((it) => it.show !== false).map((it) => (<button key={it.id} onClick={() => navigateTo(it.id)} className="focusable p-2 rounded-md transition-colors duration-150" style={{ backgroundColor: selectedId === it.id ? c.raised : 'transparent', color: selectedId === it.id ? c.textPrimary : c.textTertiary }} title={it.label} aria-label={it.label}><it.icon size={17} /></button>))}</div>
             </div>
-            {hoverOpen && (<div className="absolute left-0 top-0 h-full overflow-hidden" style={{ width: 264, backgroundColor: c.void, borderRight: `1px solid ${c.hairline}`, boxShadow: '10px 0 28px rgba(0,0,0,0.35)', animation: 'sidebar-in 160ms ease-out', zIndex: 40 }}>{sidebarBody(true)}</div>)}
+            {hoverOpen && (<div className="absolute left-0 top-0 h-full overflow-hidden" style={{ width: sideW, backgroundColor: c.void, borderRight: `1px solid ${c.hairline}`, boxShadow: '10px 0 28px rgba(0,0,0,0.35)', animation: 'sidebar-in 160ms ease-out', zIndex: 40 }}>{sidebarBody(true)}</div>)}
           </>
         )}
       </aside>
