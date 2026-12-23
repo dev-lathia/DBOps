@@ -43,7 +43,7 @@ import subprocess
 import threading
 import urllib.parse
 
-__version__ = "1.19.0"   # 28: read_relations principal (user/role) mode; maps on every relational tab
+__version__ = "1.20.0"   # 39: Phase A correctness (sessions ON CPU, fragmentation estimate, UNDO split, recycle bin, DG lag age)
 
 _LAST_CATALOG_SIG = None
 

@@ -12,11 +12,11 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, LineCh
 // Quiet Signal design tokens (references/DBOps-UI-UX-DESIGN.md §3). Every colour in the app comes from here.
 // signal = Signal Lime (you / selection / primary action / brand) — never status. ok/warn/crit/info = status only.
 const palettes = {
-  dark: { void: '#0B0D10', surface: '#121519', raised: '#1A1E24', hairline: '#252A31', textPrimary: '#ECEFF2', textSecondary: '#9BA3AE', textTertiary: '#646D78',
+  dark: { void: '#0B0D10', surface: '#121519', raised: '#1A1E24', hairline: '#252A31', textPrimary: '#ECEFF2', textSecondary: '#9BA3AE', textTertiary: '#7C8590',
     ok: '#2DD4BF', warn: '#F5B53D', crit: '#FF5C6C', info: '#6AA8FF', signal: '#B8F24A', onSignal: '#0B0D10', onOk: '#04211C',
     shadow: 'none', shadowPop: '0 24px 48px -12px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.03)', shadowHover: '0 10px 24px -12px rgba(0,0,0,0.6)', mode: 'dark' },
-  light: { void: '#F4F5F2', surface: '#FFFFFF', raised: '#EDEFEA', hairline: '#DFE2DB', textPrimary: '#15181B', textSecondary: '#535C66', textTertiary: '#8A929B',
-    ok: '#0E9384', warn: '#B7700A', crit: '#D93445', info: '#2F6FDB', signal: '#4C8A0E', onSignal: '#FFFFFF', onOk: '#FFFFFF',
+  light: { void: '#F4F5F2', surface: '#FFFFFF', raised: '#EDEFEA', hairline: '#DFE2DB', textPrimary: '#15181B', textSecondary: '#535C66', textTertiary: '#6B737D',
+    ok: '#0E9384', warn: '#B7700A', crit: '#D93445', info: '#2F6FDB', signal: '#437A0C', onSignal: '#FFFFFF', onOk: '#FFFFFF',
     shadow: '0 1px 2px rgba(20,24,20,0.06), 0 1px 1px rgba(20,24,20,0.04)', shadowPop: '0 24px 48px -12px rgba(20,24,20,0.22), 0 0 0 1px rgba(20,24,20,0.04)', shadowHover: '0 10px 24px -12px rgba(20,24,20,0.25)', mode: 'light' },
 };
 // identity hues (environments) — never status, never a filled container (design doc §3.2)
@@ -164,9 +164,9 @@ function useRegistry() {
 // without ballooning file size — in production each entity gets its own.
 // ================================================================
 const FRAG_QUERY_NOTES = {
-  tablespaceFrag: "DBA_FREE_SPACE grouped by tablespace_name — chunk count and largest contiguous chunk vs total free space.",
-  tableFrag: "DBA_SEGMENTS blocks vs a NUM_ROWS * AVG_ROW_LEN estimate from DBA_TABLES — gap is reclaimable via SHRINK SPACE / MOVE.",
-  indexFrag: "DBA_INDEXES + ANALYZE INDEX ... VALIDATE STRUCTURE (INDEX_STATS.DEL_LF_ROWS / LF_ROWS, BLEVEL) — high deleted-row % or BLEVEL>3 signals a rebuild candidate.",
+  tablespaceFrag: "DBA_FREE_SPACE grouped by tablespace: chunk count, and the largest contiguous chunk vs total free space. Only a risk where the tablespace cannot autoextend; UNDO free space is managed by Oracle and is not a problem.",
+  tableFrag: "DBA_TABLES optimizer statistics: blocks below the high-water mark vs the blocks the rows need, CEIL(num_rows × avg_row_len ÷ ((block_size − 100) × (1 − PCTFREE))), with each tablespace's real block size. Application schemas only (ORACLE_MAINTAINED = N), tables ≥ 128 blocks, ordered by reclaimable MB. An estimate: as good as the statistics (see Stats). Reclaim with ALTER TABLE … SHRINK SPACE or MOVE.",
+  indexFrag: "DBA_INDEXES: unusable indexes first, then indexes with BLEVEL ≥ 2 (three or more levels). A deep index is a candidate to check, not proof of bloat; confirm with ANALYZE INDEX … VALIDATE STRUCTURE in a quiet window before rebuilding.",
 };
 
 // Demo registry used automatically when no backend is reachable (or the real registry is
@@ -371,7 +371,13 @@ function ExportMenu({ c, cardRef, title }) {
   );
 }
 
-function SectionCard({ c, title, action, children, className = '' }) {
+// `source`: where the card's numbers come from (view / collector, and the formula). Shown as an (i) next to the title,
+// so every figure can be traced. Plain text; hover or keyboard focus shows it.
+function SourceInfo({ c, text }) {
+  if (!text) return null;
+  return (<span tabIndex={0} role="note" aria-label={'Source: ' + text} title={text} className="focusable inline-flex items-center align-middle ml-1.5 rounded cursor-help" style={{ color: c.textTertiary }}><Info size={12} /></span>);
+}
+function SectionCard({ c, title, action, children, className = '', source }) {
   const ref = useRef(null); const [hasTable, setHasTable] = useState(false);
   useEffect(() => {
     const el = ref.current; if (!el) return undefined;
@@ -379,11 +385,11 @@ function SectionCard({ c, title, action, children, className = '' }) {
     check(); const mo = new MutationObserver(check); mo.observe(el, { childList: true, subtree: true });
     return () => mo.disconnect();
   }, []);
-  const hasHeader = !!(title || action);
+  const hasHeader = !!(title || action || source);
   const exp = hasTable ? <ExportMenu c={c} cardRef={ref} title={typeof title === 'string' ? title : ''} /> : null;
   return (
     <div ref={ref} className={`relative has-export rounded-xl ${className}`} style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadow }}>
-      {hasHeader && (<div className="flex items-center justify-between gap-3 px-5 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}><h2 className="text-[13px] font-semibold tracking-tight">{title}</h2><div className="flex items-center gap-2">{exp}{action}</div></div>)}
+      {hasHeader && (<div className="flex items-center justify-between gap-3 px-5 py-3" style={{ borderBottom: `1px solid ${c.hairline}` }}><h2 className="text-[13px] font-semibold tracking-tight">{title}<SourceInfo c={c} text={source} /></h2><div className="flex items-center gap-2">{exp}{action}</div></div>)}
       {!hasHeader && exp && <div className="absolute z-10" style={{ right: 8, top: 6 }}>{exp}</div>}
       {children}
     </div>
@@ -1806,7 +1812,7 @@ function AvailabilityTiles({ c, sm }) {
     <div className="rounded-xl px-5 py-4" style={{ backgroundColor: c.surface, border: `1px solid ${tone ? hexToRgba(tone, 0.4) : c.hairline}`, boxShadow: c.shadow }}>
       <span className="eyebrow" style={{ color: c.textTertiary }}>{label}</span>
       <p className="text-[32px] leading-tight mono font-medium mt-1" style={{ color: tone || c.textPrimary }}>{v == null ? '—' : (v >= 99.995 ? '100' : v.toFixed(v >= 99 ? 3 : 2)) + '%'}</p>
-      <p className="text-xs" style={{ color: c.textTertiary }}>{fmtMin(down)} of logged downtime</p>
+      <p className="text-xs" style={{ color: c.textTertiary }} title="Computed only from the downtime events DBOps has logged (restarts, outages it saw). Downtime before monitoring started, or while the agent was down, is not counted.">{fmtMin(down)} of logged downtime · from logged events</p>
     </div>); };
   return <div className="grid grid-cols-1 md:grid-cols-2 gap-4">{tile('Availability · 30 days', a30, sm.downtime_min_30d)}{tile('Availability · 12 months', a365, sm.downtime_min_365d)}</div>;
 }
@@ -2605,22 +2611,22 @@ function FragTabLive({ c, data, loading, error, onMap }) {
       {sec === 'ts' && (<SectionCard c={c} title="Tablespace free-space fragmentation">
         <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>{FRAG_QUERY_NOTES.tablespaceFrag}</p>
         {ts.length === 0 ? <LiveEmpty c={c} title="No free-space data" subtitle="DBA_FREE_SPACE returned no rows." /> : (
-          <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Tablespace', 'Free chunks', 'Total free (MB)', 'Largest chunk (MB)', 'Frag %'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
-            <tbody>{ts.map((t) => (<tr key={t.ts_name} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5 mono">{t.ts_name}</td><td className="px-5 py-2.5 mono text-right">{t.free_chunks}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{(t.total_free_mb||0).toLocaleString()}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{(t.largest_mb||0).toLocaleString()}</td><td className="px-5 py-2.5"><div className="flex items-center gap-2"><span className="mono text-xs w-8">{t.frag_pct||0}%</span><Bar1 pct={t.frag_pct||0} c={c} /></div></td></tr>))}</tbody></table></div>
+          <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Tablespace', 'Can grow', 'Free chunks', 'Total free (MB)', 'Largest chunk (MB)', 'Frag %'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
+            <tbody>{ts.map((t) => (<tr key={t.ts_name} style={{ borderTop: `1px solid ${c.hairline}`, opacity: t.at_risk === false ? 0.72 : 1 }}><td className="px-5 py-2.5 mono">{t.ts_name}{t.contents && t.contents !== 'PERMANENT' && <span className="ml-2 text-[10px]" style={{ color: c.textTertiary }}>{t.contents}</span>}</td><td className="px-5 py-2.5 text-xs" style={{ color: t.can_autoextend == null ? c.textTertiary : t.can_autoextend ? c.textSecondary : c.warn }} title={t.can_autoextend ? 'At least one datafile can autoextend, so a large object can still get space.' : 'No datafile can autoextend: scattered free space can make a large allocation fail.'}>{t.can_autoextend == null ? '—' : t.can_autoextend ? 'autoextend' : 'fixed size'}</td><td className="px-5 py-2.5 mono text-right">{t.free_chunks}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{(t.total_free_mb||0).toLocaleString()}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{(t.largest_mb||0).toLocaleString()}</td><td className="px-5 py-2.5"><div className="flex items-center gap-2"><span className="mono text-xs w-8" style={{ color: t.at_risk && (t.frag_pct || 0) > 50 ? c.warn : undefined }}>{t.frag_pct||0}%</span><div className="flex-1" style={{ minWidth: 90 }}><Bar1 pct={t.frag_pct||0} c={c} color={t.at_risk === false ? hexToRgba(c.textTertiary, 0.6) : undefined} /></div></div></td></tr>))}</tbody></table></div>
         )}
       </SectionCard>)}
       {sec === 'tbl' && (<SectionCard c={c} title="Table fragmentation candidates">
         <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>{FRAG_QUERY_NOTES.tableFrag}</p>
         {tbl.length === 0 ? <LiveEmpty c={c} title="No table data" subtitle="No sized tables found." /> : (
-          <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Owner', 'Table', 'Alloc (MB)', 'Est used (MB)', 'Reclaimable %'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
-            <tbody>{tbl.map((t) => (<tr key={t.owner + t.table_name} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5">{t.owner}</td><td className="px-5 py-2.5 mono">{t.table_name}{onMap && <MapButton c={c} onClick={() => onMap(t.owner, t.table_name)} disabled={!(REL_IDENT.test(t.owner || '') && REL_IDENT.test(t.table_name || ''))} />}</td><td className="px-5 py-2.5 mono text-right">{t.blocks_alloc_mb}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{t.est_used_mb}</td><td className="px-5 py-2.5 mono" style={{ color: (t.reclaim_pct||0) > 30 ? c.warn : c.textSecondary }}>{t.reclaim_pct||0}%</td></tr>))}</tbody></table></div>
+          <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Owner', 'Table', 'Below HWM (MB)', 'Rows need (MB)', 'Reclaimable', 'Stats'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
+            <tbody>{tbl.map((t) => (<tr key={t.owner + t.table_name} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5">{t.owner}</td><td className="px-5 py-2.5 mono">{t.table_name}{onMap && <MapButton c={c} onClick={() => onMap(t.owner, t.table_name)} disabled={!(REL_IDENT.test(t.owner || '') && REL_IDENT.test(t.table_name || ''))} />}</td><td className="px-5 py-2.5 mono text-right">{fmtNum(t.blocks_alloc_mb, 1)}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{fmtNum(t.est_used_mb, 1)}</td><td className="px-5 py-2.5 mono" style={{ color: (t.reclaim_pct||0) > 30 ? c.warn : c.textSecondary }}>{t.reclaim_mb != null ? fmtNum(t.reclaim_mb, 1) + ' MB · ' : ''}{t.reclaim_pct||0}%</td><td className="px-5 py-2.5 text-xs whitespace-nowrap" style={{ color: c.textTertiary }}>{t.stale_stats ? <span className="mono px-1.5 py-0.5 rounded" title="Statistics are stale: the estimate may be wrong. Gather stats before acting." style={{ backgroundColor: hexToRgba(c.warn, 0.12), color: c.warn }}>stale</span> : null}{t.last_analyzed ? <span className="mono ml-1.5">{t.last_analyzed}</span> : (t.stale_stats == null ? '—' : <span className="ml-1.5">never analysed</span>)}</td></tr>))}</tbody></table></div>
         )}
       </SectionCard>)}
       {sec === 'idx' && (<SectionCard c={c} title="Index fragmentation">
         <p className="px-5 pt-3 text-[11px]" style={{ color: c.textTertiary }}>{FRAG_QUERY_NOTES.indexFrag}</p>
-        {idx.length === 0 ? <LiveEmpty c={c} title="No index data" subtitle="No multi-level user indexes found (blevel ≥ 2)." /> : (
-          <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Owner', 'Index', 'BLEVEL', 'Leaf blocks', 'Rows', 'Status'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
-            <tbody>{idx.map((ix) => (<tr key={ix.owner + ix.index_name} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5">{ix.owner}</td><td className="px-5 py-2.5 mono">{ix.index_name}{onMap && <MapButton c={c} onClick={() => onMap(ix.owner, ix.index_name)} disabled={!(REL_IDENT.test(ix.owner || '') && REL_IDENT.test(ix.index_name || ''))} />}</td><td className="px-5 py-2.5 mono text-right">{ix.blevel}</td><td className="px-5 py-2.5 mono text-right">{ix.leaf_blocks}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{ix.num_rows}</td><td className="px-5 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" style={{ backgroundColor: hexToRgba(ix.status === 'USABLE' ? c.ok : c.crit, 0.12), color: ix.status === 'USABLE' ? c.ok : c.crit }}>{ix.status}</span></td></tr>))}</tbody></table></div>
+        {idx.length === 0 ? <LiveEmpty c={c} title="No index data" subtitle="No unusable or deep (BLEVEL ≥ 2) application indexes." /> : (
+          <div className="tbl-scroll"><table className="w-full text-sm"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>{['Owner', 'Index', 'BLEVEL', 'Leaf blocks', 'Leaf MB', 'Rows', 'Analysed', 'Status'].map((h) => <th key={h} className="text-left font-normal px-5 py-2 text-xs">{h}</th>)}</tr></thead>
+            <tbody>{idx.map((ix) => (<tr key={ix.owner + ix.index_name} style={{ borderTop: `1px solid ${c.hairline}` }}><td className="px-5 py-2.5">{ix.owner}</td><td className="px-5 py-2.5 mono">{ix.index_name}{onMap && <MapButton c={c} onClick={() => onMap(ix.owner, ix.index_name)} disabled={!(REL_IDENT.test(ix.owner || '') && REL_IDENT.test(ix.index_name || ''))} />}</td><td className="px-5 py-2.5 mono text-right">{ix.blevel}</td><td className="px-5 py-2.5 mono text-right">{ix.leaf_blocks}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{ix.leaf_mb == null ? '—' : fmtNum(ix.leaf_mb, 1)}</td><td className="px-5 py-2.5 mono text-right" style={{ color: c.textSecondary }}>{ix.num_rows}</td><td className="px-5 py-2.5 mono text-xs whitespace-nowrap" style={{ color: c.textTertiary }}>{ix.last_analyzed || '—'}</td><td className="px-5 py-2.5"><span className="text-xs mono px-2 py-0.5 rounded" title={ix.status === 'N/A' ? 'Partitioned index: status is per partition' : ''} style={{ backgroundColor: hexToRgba(ix.status === 'UNUSABLE' ? c.crit : ix.status === 'N/A' ? c.textTertiary : c.ok, 0.12), color: ix.status === 'UNUSABLE' ? c.crit : ix.status === 'N/A' ? c.textSecondary : c.ok }}>{ix.status}</span></td></tr>))}</tbody></table></div>
         )}
       </SectionCard>)}
     </div>
@@ -2750,6 +2756,7 @@ function DgStandbyCard({ c, p, sb }) {
                 <div className="flex items-center justify-between text-xs mono mb-1"><span style={{ color: c.textTertiary }}>Gap</span><span style={{ color: dgTone(c, cfg_gap_tone(sb.apply_gap)) }}>{sb.apply_gap ?? '—'}</span></div>
                 <div className="flex items-center justify-between text-xs mono mb-1.5"><span style={{ color: c.textTertiary }}>Lag</span><span style={{ color: dgTone(c, (sb.apply_lag_s == null ? 'unknown' : sb.apply_lag_s >= 900 ? 'crit' : sb.apply_lag_s >= 300 ? 'warn' : 'ok')) }}>{dgLagText(sb.apply_lag_s)}</span></div>
                 <DgGapBar c={c} gap={sb.apply_gap} warn={3} crit={5} />
+                <DgLagAge c={c} sb={sb} />
                 {(sb.mrp && sb.mrp.sequence > 0 || sb.rfs_count != null) && (
                   <div className="flex gap-3 mt-1.5 mono">
                     {sb.mrp && sb.mrp.sequence > 0 && <span className="text-[10px]" style={{ color: c.textTertiary }}>MRP seq {sb.mrp.sequence} · blk {sb.mrp.block}</span>}
@@ -4627,7 +4634,7 @@ function SessionActionModal({ c, s, tree, canKill, env, dbId, dbName, onClose, o
       <div className="p-5 flex flex-col gap-3">
         <div>
           {row('Session', `${s.sid},${s.serial}`)}{row('User', (s.username || '—') + (s.machine ? ' @ ' + s.machine : ''))}{row('Program', s.program || '—')}
-          {row('Running', secs != null ? fmtDur(secs) : '—')}{row('Waiting on', s.event || '—')}
+          {row('Running', secs != null ? fmtDur(secs) : '—')}{row(s.on_cpu ? 'Doing' : 'Waiting on', s.on_cpu ? 'ON CPU' + (s.last_wait_event ? ' (last wait: ' + s.last_wait_event + ')' : '') : (actOf(s) || '—') + (s.wait_class ? ' · ' + s.wait_class : '') + (s.wait_sec != null ? ' · ' + fmtDur(s.wait_sec) : ''))}
           {row('Blocked by', blockedBy ? 'SID ' + blockedBy : 'nobody')}
           {row('Blocking', blocks.length ? `${blocks.length} session${blocks.length === 1 ? '' : 's'} (SID ${blocks.slice(0, 8).join(', ')}${blocks.length > 8 ? ' …' : ''})` : 'nobody')}
         </div>
@@ -4699,7 +4706,7 @@ const fmtDur = (sec) => { if (sec == null) return '—'; const s = Math.round(Nu
 // ===========================================================================
 const seqFill = (c, t) => hexToRgba(c.signal, 0.14 + 0.71 * Math.max(0, Math.min(1, Number(t) || 0)));
 const seqInk = (c, t) => ((Number(t) || 0) > 0.5 ? c.onSignal : c.textSecondary);
-const CAT_HUES = (c) => (c.mode === 'light' ? ['#7C3AED', '#0369A1', '#BE185D', '#7C6A48', '#475569', '#4C8A0E'] : ['#B794F6', '#7CC4FA', '#F28FC6', '#CDB892', '#94A3B8', '#B8F24A']);
+const CAT_HUES = (c) => (c.mode === 'light' ? ['#7C3AED', '#0369A1', '#BE185D', '#7C6A48', '#475569', '#437A0C'] : ['#B794F6', '#7CC4FA', '#F28FC6', '#CDB892', '#94A3B8', '#B8F24A']);
 const riskTone = (c, pct) => (pct >= 95 ? c.crit : pct >= 85 ? c.warn : null);   // = the alert engine's TS_WARN / TS_CRIT (85 / 95)
 function Donut({ c, parts, size = 140, thick = 14, label, children }) {
   const r = (size - thick) / 2, C = 2 * Math.PI * r; const tot = parts.reduce((a, p) => a + (Number(p.v) || 0), 0) || 1; let off = 0;
@@ -4749,8 +4756,22 @@ function TsGauge({ c, t }) {
     </div>
   );
 }
+// UNDO split (agent >= 1.20.0): ACTIVE (in-flight transactions) + UNEXPIRED (kept for UNDO_RETENTION) = used; EXPIRED = reusable.
+function UndoSplit({ c, u }) {
+  if (!u) return null;
+  const a = Number(u.active_gb) || 0, un = Number(u.unexpired_gb) || 0, ex = Number(u.expired_gb) || 0, tot = a + un + ex;
+  const hues = CAT_HUES(c);
+  const parts = [['Active', a, hues[1], 'in-flight transactions'], ['Unexpired', un, hues[3], 'kept for read consistency / flashback (UNDO_RETENTION)'], ['Expired', ex, c.hairline, 'reusable at once']];
+  return (
+    <div className="mb-3">
+      <div className="flex items-center justify-between text-[11px] mb-1.5"><span className="eyebrow" style={{ color: c.textTertiary }}>Undo extents (DBA_UNDO_EXTENTS)</span>
+        <span className="mono" style={{ color: c.textTertiary }}>{u.retention_s != null && <>retention {fmtDur(u.retention_s)}</>}{u.tuned_retention_s != null && <> · tuned {fmtDur(u.tuned_retention_s)}</>}</span></div>
+      {tot > 0 && <div className="flex gap-[2px] h-2 rounded-full overflow-hidden">{parts.map(([l, v, col]) => v > 0 && <span key={l} title={`${l}: ${fmtNum(v, 2)} GB`} style={{ flexGrow: v, flexBasis: 0, backgroundColor: col }} />)}</div>}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1.5">{parts.map(([l, v, col, d]) => <span key={l} className="inline-flex items-center gap-1.5 text-[11px]" style={{ color: c.textSecondary }} title={d}><span className="inline-block rounded-sm" style={{ width: 7, height: 7, backgroundColor: col }} />{l}<span className="mono" style={{ color: c.textTertiary }}>{fmtNum(v, 2)} GB</span></span>)}</div>
+    </div>);
+}
 function TsFiles({ c, t }) {
-  return (t.datafiles || []).length ? (
+  return (<><UndoSplit c={c} u={t.undo} />{(t.datafiles || []).length ? (
     <table className="w-full text-xs"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>
       {['File #', 'Path', 'Size GB', 'Max GB', 'Free GB', 'Autoextend', 'Next (MB)', 'Status'].map((h, i) => <th key={h} className={'font-normal py-1 ' + (i >= 2 && i <= 4 || i === 6 ? 'text-right' : 'text-left')}>{h}</th>)}
     </tr></thead><tbody>{t.datafiles.map((f) => (
@@ -4764,7 +4785,7 @@ function TsFiles({ c, t }) {
         <td className="py-1.5 text-right mono" style={{ color: c.textSecondary }}>{fmtNum(f.next_mb, 0)}</td>
         <td className="py-1.5"><span className="mono">{f.status}</span></td>
       </tr>))}</tbody></table>
-  ) : <p className="text-xs" style={{ color: c.textTertiary }}>No datafile detail returned.</p>;
+  ) : <p className="text-xs" style={{ color: c.textTertiary }}>No datafile detail returned.</p>}</>);
 }
 function TsGaugeList({ c, rows, cap, open, toggle, onMap }) {
   const riskOf = (t) => (t.pct_used_of_max != null ? t.pct_used_of_max : t.pct_used) || 0;
@@ -4779,7 +4800,7 @@ function TsGaugeList({ c, rows, cap, open, toggle, onMap }) {
             className="focusable row-hover cursor-pointer grid items-center gap-4 px-5 py-3" style={{ gridTemplateColumns: '16px minmax(190px, 1.3fr) minmax(160px, 2fr) 72px minmax(120px, 0.9fr) minmax(110px, auto)' }}>
             <ChevronRight size={13} className={'chev' + (isOpen ? ' open' : '')} style={{ color: c.textTertiary }} />
             <div className="min-w-0"><div className="flex items-center gap-1.5 min-w-0"><span className="mono text-[13px] truncate">{t.ts_name}</span>{onMap && <MapButton c={c} onClick={() => onMap(t)} disabled={!REL_IDENT.test(t.ts_name || '')} />}</div>
-              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: c.textTertiary }}><span>{t.kind || t.contents}</span>{t.autoextensible_status && <span>· autoextend {String(t.autoextensible_status).toLowerCase()}</span>}{t.non_extensible_files > 0 && <span style={{ color: c.warn }}>· {t.non_extensible_files} fixed file{t.non_extensible_files === 1 ? '' : 's'}</span>}</div></div>
+              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] whitespace-nowrap overflow-hidden" style={{ color: c.textTertiary }}><span>{t.kind || t.contents}</span>{t.autoextensible_status && <span>· autoextend {String(t.autoextensible_status).toLowerCase()}</span>}{t.non_extensible_files > 0 && <span style={{ color: c.warn }}>· {t.non_extensible_files} fixed file{t.non_extensible_files === 1 ? '' : 's'}</span>}{t.undo && Number(t.undo.expired_gb) > 0 && <span title="Expired undo is reused by Oracle at once, so it is not counted as used.">· {fmtNum(t.undo.expired_gb, 1)} GB expired (reusable)</span>}{Number(t.recyclebin_gb) > 0 && <span title={`${t.recyclebin_objects || 0} dropped object(s) in the recycle bin. Counted as used; freed by PURGE or when space runs short.`}>· {fmtNum(t.recyclebin_gb, 2)} GB in recycle bin</span>}</div></div>
             <TsGauge c={c} t={t} />
             <span className="mono text-[17px] font-medium text-right" style={{ color: tone || c.textPrimary }}>{risk >= 80 && risk < 100 ? Number(risk).toFixed(1) : fmtNum(risk, 0)}%</span>
             <span className="mono text-xs text-right" style={{ color: c.textSecondary }}>{fmtNum(t.used_gb, 1)} <span style={{ color: c.textTertiary }}>/ {fmtNum(Math.max(Number(t.max_extendable_gb) || 0, Number(t.allocated_gb) || 0), 1)} GB</span></span>
@@ -4791,11 +4812,27 @@ function TsGaugeList({ c, rows, cap, open, toggle, onMap }) {
   );
 }
 
-// ---- Sessions: a live activity header — counters that tick, active/inactive split, and what active sessions are waiting on ----
+// What a session is doing NOW. Agents >= 1.20.0 send `activity` ('ON CPU' unless STATE = WAITING);
+// older agents only send `event`, which is the LAST wait and can be stale, so it is shown as-is.
+const actOf = (x) => (x ? (x.activity != null ? x.activity : x.event) : null);
+function ActivityCell({ c, x }) {
+  const a = actOf(x);
+  if (!a) return <span style={{ color: c.textTertiary }}>—</span>;
+  if (x.on_cpu) return (<span className="inline-flex items-center gap-1.5" title={x.last_wait_event ? 'On CPU. Last wait: ' + x.last_wait_event : 'On CPU'}><span className="inline-block rounded-full" style={{ width: 6, height: 6, backgroundColor: CAT_HUES(c)[0] }} /><span style={{ color: c.textPrimary }}>ON CPU</span>{x.wait_sec != null && <span className="mono" style={{ color: c.textTertiary }}>{fmtDur(x.wait_sec)}</span>}</span>);
+  return (<span title={x.wait_class ? 'Wait class: ' + x.wait_class : ''}>{a}{x.wait_class && <span style={{ color: c.textTertiary }}> · {x.wait_class}</span>}{x.wait_sec != null && <span className="mono" style={{ color: c.textTertiary }}> · {fmtDur(x.wait_sec)}</span>}</span>);
+}
+
+// ---- Sessions: a live activity header — counters that tick, active/inactive split, and what active sessions are doing ----
+// Source: summary.activity (agent >= 1.20.0) counts EVERY active user session by ON CPU / wait class, with Idle-class
+// waits left out of the bar. Older agents: grouped from the listed sessions' event (may count CPU work as a wait).
 function SessionActivity({ c, sm, active, blocked }) {
-  const ev = {}; for (const a of active || []) { const k = a.event || 'ON CPU'; ev[k] = (ev[k] || 0) + 1; }
-  const top = Object.entries(ev).sort((a, b) => b[1] - a[1]); const hues = CAT_HUES(c);
+  const hues = CAT_HUES(c);
+  let top, idle = 0, exact = Array.isArray(sm.activity);
+  if (exact) { top = sm.activity.filter((m) => m.class !== 'Idle').map((m) => [m.class, Number(m.sessions) || 0]); idle = Number(sm.idle_wait) || 0; }
+  else { const ev = {}; for (const a of active || []) { const k = actOf(a) || 'ON CPU'; ev[k] = (ev[k] || 0) + 1; } top = Object.entries(ev); }
+  top.sort((a, b) => (a[0] === 'ON CPU' ? -1 : b[0] === 'ON CPU' ? 1 : b[1] - a[1]));
   const parts = top.slice(0, 5).map(([k, n], i) => ({ k, n, color: hues[i] })); const rest = top.slice(5).reduce((x, [, n]) => x + n, 0); if (rest) parts.push({ k: 'other', n: rest, color: c.hairline });
+  const busy = top.reduce((x, [, n]) => x + n, 0);
   const tot = Number(sm.total) || 0, act = Number(sm.active) || 0;
   const counters = [['User sessions', sm.total, null], ['Active', sm.active, 'live'], ['Inactive', sm.inactive, null], ['Background', sm.background, null], ['Blocked', blocked, blocked > 0 ? 'crit' : null]];
   return (
@@ -4811,7 +4848,7 @@ function SessionActivity({ c, sm, active, blocked }) {
           <div className="flex h-2 rounded-full overflow-hidden" style={{ backgroundColor: c.raised }}><span style={{ width: (tot ? (act / tot) * 100 : 0) + '%', backgroundColor: c.signal, transition: 'width 600ms cubic-bezier(.2,.8,.2,1)' }} /></div>
         </div>
         <div>
-          <div className="flex items-center justify-between text-[11px] mb-1.5"><span className="eyebrow" style={{ color: c.textTertiary }}>Active sessions are waiting on</span><span className="mono" style={{ color: c.textSecondary }}>{(active || []).length}</span></div>
+          <div className="flex items-center justify-between text-[11px] mb-1.5"><span className="eyebrow" style={{ color: c.textTertiary }} title={exact ? 'All ACTIVE user sessions: ON CPU, or the wait class they are waiting in now (V$SESSION.STATE / WAIT_CLASS). Idle-class waits are not counted.' : 'Older agent: grouped by the last wait event of the listed sessions.'}>{exact ? 'Active sessions: on CPU or waiting on' : 'Active sessions are waiting on'}</span><span className="mono" style={{ color: c.textSecondary }}>{exact ? busy : (active || []).length}{idle > 0 && <span style={{ color: c.textTertiary }}> · +{idle} idle wait</span>}</span></div>
           {parts.length ? (<>
             <div className="flex gap-[2px] h-2 rounded-full overflow-hidden">{parts.map((p) => <span key={p.k} title={`${p.k} · ${p.n}`} style={{ flexGrow: p.n, flexBasis: 0, backgroundColor: p.color }} />)}</div>
             <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2">{parts.map((p) => <span key={p.k} className="inline-flex items-center gap-1.5 text-[11px] min-w-0" style={{ color: c.textSecondary }}><span className="inline-block rounded-sm shrink-0" style={{ width: 7, height: 7, backgroundColor: p.color }} /><span className="truncate" style={{ maxWidth: 180 }} title={p.k}>{p.k}</span><span className="mono" style={{ color: c.textTertiary }}>{p.n}</span></span>)}</div>
@@ -4823,6 +4860,17 @@ function SessionActivity({ c, sm, active, blocked }) {
 }
 
 // ---- Redo: groups as slots in writing order (CURRENT = lime, ACTIVE = sand, INACTIVE = quiet; unarchived INACTIVE = rose) ----
+// Data Guard: V$DATAGUARD_STATS lags are only as fresh as TIME_COMPUTED / DATUM_TIME (agent >= 1.20.0 sends their age).
+// Over 2 minutes old, the lag shown may be out of date, so say so (an amber note, not an alarm).
+function DgLagAge({ c, sb }) {
+  const la = Number(sb.lag_age_s), da = Number(sb.datum_age_s);
+  const msgs = [];
+  if (sb.lag_age_s != null && la > 120) msgs.push(`Lag values were computed ${fmtDur(la)} ago, so they may be out of date.`);
+  if (sb.datum_age_s != null && da > 120) msgs.push(`The standby last received data from the primary ${fmtDur(da)} ago.`);
+  if (!msgs.length) return null;
+  return <p className="text-[11px] mt-1.5 leading-snug" style={{ color: c.warn }} title="Source: V$DATAGUARD_STATS.TIME_COMPUTED and DATUM_TIME on the standby">{msgs.join(' ')}</p>;
+}
+
 function RedoSlots({ c, groups }) {
   const byThread = {}; (groups || []).forEach((g) => { (byThread[g.thread] = byThread[g.thread] || []).push(g); });
   const sand = CAT_HUES(c)[3];
@@ -4893,7 +4941,8 @@ function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRefresh, 
         <KpiTile c={c} label="Fullest" value={fullest ? fmtNum(riskOf(fullest), 0) + '%' : '—'} sub={fullest ? fullest.ts_name : ''} tone={fullest && riskOf(fullest) >= 95 ? 'crit' : fullest && riskOf(fullest) >= 85 ? 'warn' : undefined} />
         <KpiTile c={c} label="Soonest full" value={soonest ? fmtDate(String(soonest.predicted_full_date).slice(0, 10)) : '—'} sub={soonest ? soonest.tablespace_name : noCapacity ? 'trend is tracked at CDB level' : 'needs a few days of history'} />
       </div>
-      <SectionCard c={c} title={`Tablespaces (${rows.length}${rows.length !== all.length ? ' of ' + all.length : ''}) · ${fmtNum(totals.used)} / ${fmtNum(totals.alloc)} GB used`}
+      <SectionCard c={c} source="Read live by the agent (read_tablespaces): DBA_DATA_FILES + DBA_FREE_SPACE. Used = allocated − free; % = used ÷ what it can grow to (autoextend files: GREATEST(MAXBYTES, BYTES)). UNDO: used = ACTIVE + UNEXPIRED extents (DBA_UNDO_EXTENTS); expired undo is reusable. Temp: DBA_TEMP_FREE_SPACE. Growth and 'full' dates: the collector's daily history."
+        title={`Tablespaces (${rows.length}${rows.length !== all.length ? ' of ' + all.length : ''}) · ${fmtNum(totals.used)} / ${fmtNum(totals.alloc)} GB used`}
         action={<TabSearch c={c} value={q} onChange={setQ} placeholder="Filter tablespaces…" right={<div className="flex items-center gap-2">{viewToggle}<button onClick={onRefresh} className="focusable flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md" style={{ backgroundColor: c.raised, color: c.textPrimary }}><RefreshCw size={12} />Refresh</button></div>} />}>
         {view === 'gauge' ? <TsGaugeList c={c} rows={rows} cap={cap} open={open} toggle={toggle} onMap={onMap} /> : (<div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -4931,6 +4980,7 @@ function TablespacesTab({ c, dbId, noCapacity, data, loading, error, onRefresh, 
                 </tr>)];
               if (isOpen) out.push((
                 <tr key={t.ts_name + '-d'} style={{ backgroundColor: c.raised }}><td colSpan={15} className="px-6 py-3">
+                  <UndoSplit c={c} u={t.undo} />
                   {(t.datafiles || []).length ? (
                     <table className="w-full text-xs"><thead><tr className="eyebrow" style={{ color: c.textTertiary }}>
                       {['File #', 'Path', 'Size GB', 'Max GB', 'Free GB', 'Autoextend', 'Next (MB)', 'Status'].map((h, i) => <th key={h} className={'font-normal py-1 ' + (i >= 2 && i <= 4 || i === 6 ? 'text-right' : 'text-left')}>{h}</th>)}
@@ -4970,7 +5020,7 @@ function BlockNode({ c, n, depth }) {
         <td className="py-2 mono" style={{ paddingLeft: 16 + depth * 24, paddingRight: 20 }}><span className="inline-flex items-center gap-2">{depth > 0 && <span aria-hidden="true" style={{ width: 12, height: 16, marginTop: -12, borderLeft: `2px solid ${hexToRgba(c.crit, 0.45)}`, borderBottom: `2px solid ${hexToRgba(c.crit, 0.45)}`, borderBottomLeftRadius: 5 }} />}<span className="inline-block rounded-full" style={{ width: 7, height: 7, backgroundColor: depth === 0 ? c.crit : c.warn, boxShadow: depth === 0 ? `0 0 0 3px ${hexToRgba(c.crit, 0.18)}` : 'none' }} /><span style={{ color: depth === 0 ? c.crit : c.textPrimary }}>{n.sid},{n.serial}</span></span></td>
         <td className="px-5 py-2">{n.username || '—'}</td>
         <td className="px-5 py-2" style={{ color: c.textSecondary }}>{n.program || '—'}</td>
-        <td className="px-5 py-2 text-xs" style={{ color: c.textSecondary }}>{depth === 0 ? (n.status === 'ACTIVE' ? 'ROOT BLOCKER' : 'ROOT BLOCKER (idle in txn)') : (n.event || '—')}</td>
+        <td className="px-5 py-2 text-xs" style={{ color: c.textSecondary }}>{depth === 0 ? (n.status === 'ACTIVE' ? 'ROOT BLOCKER' : 'ROOT BLOCKER (idle in txn)') : (actOf(n) || '—')}</td>
         <td className="px-5 py-2 mono text-xs" style={{ color: c.textSecondary }}>{fmtDur(n.seconds_in_wait)}</td>
         <td className="px-5 py-2"><SqlCell sql={n.sql_text} c={c} /></td>
       </tr>
@@ -4988,7 +5038,7 @@ function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbName, env
   if (error && !data) return <LiveErr c={c} msg={error} />;
   if (!data) return <LiveEmpty c={c} title="No session data" subtitle="Nothing returned by the agent yet." />;
   const sm = data.summary || {}; const ql = q.toLowerCase();
-  const hit = (x) => !ql || [x.sid, x.username, x.machine, x.program, x.sql_id, x.event, x.sql_text].some((v) => String(v == null ? '' : v).toLowerCase().includes(ql));
+  const hit = (x) => !ql || [x.sid, x.username, x.machine, x.program, x.sql_id, x.event, x.activity, x.wait_class, x.sql_text].some((v) => String(v == null ? '' : v).toLowerCase().includes(ql));
   const act = (data.active || []).filter(hit), lr = (data.longRunning || []).filter(hit);
   const tree = data.blockingTree || []; const blocked = Math.max(countTree(tree) - tree.length, 0);
   const th = 'text-left font-normal px-5 py-2 text-xs';
@@ -5020,28 +5070,28 @@ function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbName, env
         </SectionCard>
       ) : (<div className="flex items-center gap-2.5 px-4 py-3 rounded-xl text-xs" style={{ backgroundColor: hexToRgba(c.ok, 0.07), border: `1px solid ${hexToRgba(c.ok, 0.25)}`, color: c.textSecondary }}><CheckCircle2 size={15} style={{ color: c.ok }} />No blocking sessions right now — nobody is waiting on another session's lock.</div>)}
 
-      <SectionCard c={c} title={`Active sessions (${act.length})`}>
+      <SectionCard c={c} source="Read live by the agent (read_sessions): V$SESSION, USER sessions with STATUS = ACTIVE, longest-running first, max 100. Now = ON CPU unless STATE = WAITING (then the wait event and class); the time is the current wait, or time on CPU since the last wait. SQL text: V$SQL." title={`Active sessions (${act.length})`}>
         {act.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>{q ? 'No active session matches.' : 'No active user sessions.'}</p> : (
           <DataTable c={c} rows={act} rowKey={(x) => x.sid + '-' + x.serial} cols={[
             { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'username', label: 'User' }, { key: 'machine', label: 'Machine' }, { key: 'program', label: 'Program' },
-            { key: 'elapsed_sec', label: 'Running', type: 'num' }, { key: 'event', label: 'Wait event' }, { key: 'blocking_session', label: 'Blocked by', type: 'num' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
+            { key: 'elapsed_sec', label: 'Running', type: 'num' }, { key: 'activity', label: 'Now' }, { key: 'blocking_session', label: 'Blocked by', type: 'num' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
             renderRow={(x) => (<tr key={x.sid + '-' + x.serial} style={{ borderTop: `1px solid ${c.hairline}` }}>
               <td className="px-5 py-2.5 mono">{x.sid},{x.serial}</td><td className="px-5 py-2.5">{x.username}</td>
               <td className="px-5 py-2.5 mono" style={{ color: c.textSecondary }}>{x.machine}</td><td className="px-5 py-2.5" style={{ color: c.textSecondary }}>{x.program}</td>
-              <td className="px-5 py-2.5 mono text-xs">{fmtDur(x.elapsed_sec)}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}>{x.event || '—'}</td>
+              <td className="px-5 py-2.5 mono text-xs">{fmtDur(x.elapsed_sec)}</td><td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}><ActivityCell c={c} x={x} /></td>
               <td className="px-5 py-2.5 mono" style={{ color: x.blocking_session ? c.crit : c.textTertiary }}>{x.blocking_session || '—'}</td>
               <td className="px-5 py-2.5"><SqlCell sql={x.sql_text} c={c} /></td>{sessBtn(x)}</tr>)} />)}
       </SectionCard>
 
-      <SectionCard c={c} title={`Long-running statements — over 1 min (${lr.length})`}>
+      <SectionCard c={c} source="V$SESSION: ACTIVE user sessions whose current call has run ≥ 60 s (LAST_CALL_ET), max 30." title={`Long-running statements — over 1 min (${lr.length})`}>
         {lr.length === 0 ? <p className="p-5 text-sm" style={{ color: c.textTertiary }}>None.</p> : (
           <DataTable c={c} rows={lr} rowKey={(x) => x.sid + '-' + x.serial} cols={[
             { key: 'sid', label: 'SID,Serial', type: 'num' }, { key: 'sql_id', label: 'SQL ID' }, { key: 'username', label: 'User' }, { key: 'elapsed_sec', label: 'Elapsed', type: 'num' },
-            { key: 'event', label: 'Wait event' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
+            { key: 'activity', label: 'Now' }, { key: 'sql_text', label: 'SQL' }, { key: '_act', label: '' }]}
             renderRow={(x) => (<tr key={x.sid + '-' + x.serial} style={{ borderTop: `1px solid ${c.hairline}` }}>
               <td className="px-5 py-2.5 mono">{x.sid},{x.serial}</td><td className="px-5 py-2.5 mono">{x.sql_id}</td><td className="px-5 py-2.5">{x.username}</td>
               <td className="px-5 py-2.5 mono" style={{ color: x.elapsed_sec > 180 ? c.warn : c.textSecondary }}>{fmtDur(x.elapsed_sec)}</td>
-              <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}>{x.event || '—'}</td>
+              <td className="px-5 py-2.5 text-xs" style={{ color: c.textSecondary }}><ActivityCell c={c} x={x} /></td>
               <td className="px-5 py-2.5"><SqlCell sql={x.sql_text} c={c} /></td>{sessBtn(x)}</tr>)} />)}
       </SectionCard>
 
@@ -5070,7 +5120,7 @@ function SessionsTabLive({ c, data, loading, error, onRefresh, dbId, dbName, env
 // MAP view (expandable tree): database structure, or the blocking chains
 // ===========================================================================
 function buildBlockingMap(tree) {
-  function conv(n) { return { id: 'blk-' + n.sid, label: 'SID ' + n.sid + ' · ' + (n.username || '—'), sublabel: (n.event && !(n.blocked || []).length ? n.event : (n.program || '')), status: 'crit', act: true, sess: n, children: (n.blocked || []).map(conv) }; }
+  function conv(n) { return { id: 'blk-' + n.sid, label: 'SID ' + n.sid + ' · ' + (n.username || '—'), sublabel: (actOf(n) && !(n.blocked || []).length ? actOf(n) : (n.program || '')), status: 'crit', act: true, sess: n, children: (n.blocked || []).map(conv) }; }
   return { id: 'blk-root', label: 'Blocking chains', sublabel: tree.length + ' root blocker' + (tree.length === 1 ? '' : 's'), children: tree.map(conv) };
 }
 function allParentIds(n, out = []) { if (n.children && n.children.length) { out.push(n.id); n.children.forEach((k) => allParentIds(k, out)); } return out; }

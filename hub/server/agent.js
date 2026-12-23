@@ -2056,6 +2056,7 @@ async function readDgGroup(id, user, opts) {
         const st = sd.standby || {};
         sb.received_seq = st.received_seq; sb.applied_seq = st.applied_seq; sb.apply_gap = st.apply_gap;
         sb.transport_lag_s = st.transport_lag_s; sb.apply_lag_s = st.apply_lag_s;
+        sb.lag_age_s = st.lag_age_s; sb.datum_age_s = st.datum_age_s;   // agent >= 1.20.0: freshness of the lag values
         sb.mrp_state = st.mrp_state; sb.mrp = st.mrp; sb.rfs_count = st.rfs_count;
         sb.dest_status = dest.status; sb.waiting = !(st.received_seq);
         sb.transport_state = dest.status === 'VALID' ? 'ACTIVE' : (dest.status || 'UNKNOWN');

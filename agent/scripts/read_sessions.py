@@ -5,6 +5,14 @@
   undo / temp / PGA per session. Every optional section is fail-soft: if the monitoring account
   cannot read a view, that section is [] and a note lands in "warnings" (the UI shows it).
 Fixed SELECTs only; SQL text is truncated to 3000 chars per statement to bound the payload.
+
+Activity (1.20.0): V$SESSION.EVENT keeps the LAST wait event even after the session went back on
+CPU, so EVENT alone mislabels CPU work as waiting. STATE decides: only STATE = 'WAITING' means the
+session is waiting *now*; anything else ('WAITED KNOWN TIME', 'WAITED SHORT TIME', ...) means ON CPU.
+Each session row therefore carries: state, wait_class, activity ('ON CPU' or the event), wait_sec
+(current wait, or time on CPU since the last wait, from the *_MICRO columns; SECONDS_IN_WAIT is
+deprecated) and last_wait_event. summary.activity counts ACTIVE user sessions by class, with Idle
+kept apart so it never shows up as "waiting on".
 """
 import sys
 from _dbread import rows, run
@@ -45,6 +53,26 @@ def build_tree(nodes):
     return tree
 
 
+# Shared select list for "what is this session doing" (used by the active, long-running and
+# blocking queries). Column order must match ACT_COLS.
+ACT_SQL = """s.state, s.wait_class, s.event,
+             ROUND(CASE WHEN s.state = 'WAITING' THEN s.wait_time_micro
+                        ELSE s.time_since_last_wait_micro END / 1e6, 1)"""
+ACT_COLS = ["state", "wait_class", "event", "wait_sec"]
+
+
+def activity(r):
+    """Derive the display activity from STATE. Mutates and returns the row."""
+    waiting = r.get("state") == "WAITING"
+    r["last_wait_event"] = r.get("event")
+    r["on_cpu"] = not waiting
+    r["activity"] = r.get("event") if waiting else "ON CPU"
+    if not waiting:
+        r["wait_class"] = None               # the class belongs to the previous wait, not to now
+    r["seconds_in_wait"] = r.get("wait_sec")  # kept for older UIs; now "seconds in the current state"
+    return r
+
+
 def v_sql_ok(cur):
     """Probe whether the monitoring account can read V$SQL (PDB-local 26ai accounts often cannot)."""
     try:
@@ -73,52 +101,61 @@ def go(cur):
     # Active user sessions. SQL text only when V$SQL is readable.
     if HAS_SQL:
         act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.machine, s.program, s.sql_id,
-                                  s.blocking_session, s.event, s.seconds_in_wait,
+                                  s.blocking_session, s.final_blocking_session, %s,
                                   ROUND(s.last_call_et), SUBSTR(q.sql_text, 1, %d)
                            FROM V$SESSION s LEFT JOIN V$SQL q
                              ON q.sql_id = s.sql_id AND q.child_number = s.sql_child_number
                            WHERE s.type = 'USER' AND s.username IS NOT NULL AND s.status = 'ACTIVE'
-                           ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""" % SQLCHARS,
+                           ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""" % (ACT_SQL, SQLCHARS),
                    ["sid", "serial", "username", "machine", "program", "sql_id", "blocking_session",
-                    "event", "seconds_in_wait", "elapsed_sec", "sql_text"])
+                    "final_blocking_session"] + ACT_COLS + ["elapsed_sec", "sql_text"])
     else:
         act = rows(cur, """SELECT s.sid, s.serial#, s.username, s.machine, s.program, s.sql_id,
-                                  s.blocking_session, s.event, s.seconds_in_wait,
+                                  s.blocking_session, s.final_blocking_session, %s,
                                   ROUND(s.last_call_et), NULL AS sql_text
                            FROM V$SESSION s
                            WHERE s.type = 'USER' AND s.username IS NOT NULL AND s.status = 'ACTIVE'
-                           ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""",
+                           ORDER BY s.last_call_et DESC FETCH FIRST 100 ROWS ONLY""" % ACT_SQL,
                    ["sid", "serial", "username", "machine", "program", "sql_id", "blocking_session",
-                    "event", "seconds_in_wait", "elapsed_sec", "sql_text"])
+                    "final_blocking_session"] + ACT_COLS + ["elapsed_sec", "sql_text"])
+    act = [activity(r) for r in act]
+
+    # Activity mix over ALL active user sessions (not only the 100 listed): ON CPU or the wait class.
+    mix = soft(cur, w, "activity mix", """
+        SELECT CASE WHEN state = 'WAITING' THEN wait_class ELSE 'ON CPU' END, COUNT(*)
+        FROM V$SESSION WHERE type = 'USER' AND username IS NOT NULL AND status = 'ACTIVE'
+        GROUP BY CASE WHEN state = 'WAITING' THEN wait_class ELSE 'ON CPU' END
+        ORDER BY 2 DESC""", ["class", "sessions"])
 
     longrun = soft(cur, w, "long-running statements", (
-        """SELECT s.sid, s.serial#, s.sql_id, s.username, ROUND(s.last_call_et), s.event, SUBSTR(q.sql_text, 1, %d)
+        """SELECT s.sid, s.serial#, s.sql_id, s.username, ROUND(s.last_call_et), %s, SUBSTR(q.sql_text, 1, %d)
            FROM V$SESSION s LEFT JOIN V$SQL q
              ON q.sql_id = s.sql_id AND q.child_number = s.sql_child_number
            WHERE s.type = 'USER' AND s.status = 'ACTIVE' AND s.sql_id IS NOT NULL AND s.last_call_et >= 60
-           ORDER BY s.last_call_et DESC FETCH FIRST 30 ROWS ONLY""" % SQLCHARS) if HAS_SQL else (
-        """SELECT s.sid, s.serial#, s.sql_id, s.username, ROUND(s.last_call_et), s.event, NULL AS sql_text
+           ORDER BY s.last_call_et DESC FETCH FIRST 30 ROWS ONLY""" % (ACT_SQL, SQLCHARS)) if HAS_SQL else (
+        """SELECT s.sid, s.serial#, s.sql_id, s.username, ROUND(s.last_call_et), %s, NULL AS sql_text
            FROM V$SESSION s
            WHERE s.type = 'USER' AND s.status = 'ACTIVE' AND s.sql_id IS NOT NULL AND s.last_call_et >= 60
-           ORDER BY s.last_call_et DESC FETCH FIRST 30 ROWS ONLY"""),
-        ["sid", "serial", "sql_id", "username", "elapsed_sec", "event", "sql_text"])
+           ORDER BY s.last_call_et DESC FETCH FIRST 30 ROWS ONLY""" % ACT_SQL),
+        ["sid", "serial", "sql_id", "username", "elapsed_sec"] + ACT_COLS + ["sql_text"])
+    longrun = [activity(r) for r in longrun]
 
     # blocking tree: every session that is blocked or is a blocker
     bl = soft(cur, w, "blocking sessions", (
-        """SELECT s.sid, s.serial#, s.username, s.program, s.event, s.seconds_in_wait, s.sql_id,
-                  s.blocking_session, s.status, SUBSTR(q.sql_text, 1, 300)
+        """SELECT s.sid, s.serial#, s.username, s.program, %s, s.sql_id,
+                  s.blocking_session, s.final_blocking_session, s.status, SUBSTR(q.sql_text, 1, 300)
            FROM V$SESSION s LEFT JOIN V$SQL q
              ON q.sql_id = NVL(s.sql_id, s.prev_sql_id) AND q.child_number = 0
            WHERE s.blocking_session IS NOT NULL
-              OR s.sid IN (SELECT blocking_session FROM V$SESSION WHERE blocking_session IS NOT NULL)""") if HAS_SQL else (
-        """SELECT s.sid, s.serial#, s.username, s.program, s.event, s.seconds_in_wait, s.sql_id,
-                  s.blocking_session, s.status, NULL AS sql_text
+              OR s.sid IN (SELECT blocking_session FROM V$SESSION WHERE blocking_session IS NOT NULL)""" % ACT_SQL) if HAS_SQL else (
+        """SELECT s.sid, s.serial#, s.username, s.program, %s, s.sql_id,
+                  s.blocking_session, s.final_blocking_session, s.status, NULL AS sql_text
            FROM V$SESSION s
            WHERE s.blocking_session IS NOT NULL
-              OR s.sid IN (SELECT blocking_session FROM V$SESSION WHERE blocking_session IS NOT NULL)"""),
-        ["sid", "serial", "username", "program", "event", "seconds_in_wait", "sql_id",
-         "blocking_session", "status", "sql_text"])
-    nodes = {int(r["sid"]): r for r in bl}
+              OR s.sid IN (SELECT blocking_session FROM V$SESSION WHERE blocking_session IS NOT NULL)""" % ACT_SQL),
+        ["sid", "serial", "username", "program"] + ACT_COLS + ["sql_id",
+         "blocking_session", "final_blocking_session", "status", "sql_text"])
+    nodes = {int(r["sid"]): activity(r) for r in bl}
     tree = build_tree(nodes) if nodes else []
 
     undo = soft(cur, w, "undo by session", """
@@ -141,7 +178,13 @@ def go(cur):
         WHERE s.type = 'USER' ORDER BY p.pga_alloc_mem DESC FETCH FIRST 20 ROWS ONLY""",
         ["sid", "serial", "username", "os_pid", "pga_used_mb", "pga_alloc_mb"])
 
-    return {"summary": {"total": total, "active": active, "inactive": max(total - active, 0), "background": bg},
+    oncpu = sum(int(m["sessions"] or 0) for m in mix if m["class"] == "ON CPU")
+    idle = sum(int(m["sessions"] or 0) for m in mix if m["class"] == "Idle")
+    allm = sum(int(m["sessions"] or 0) for m in mix)
+    return {"summary": {"total": total, "active": active, "inactive": max(total - active, 0), "background": bg,
+                        "on_cpu": oncpu, "waiting": max(allm - oncpu - idle, 0), "idle_wait": idle,
+                        "activity": [{"class": m["class"] or "Other", "sessions": int(m["sessions"] or 0)}
+                                     for m in mix]},
             "active": act, "longRunning": longrun, "blockingTree": tree,
             "undo": undo, "temp": temp, "pga": pga, "warnings": w}
 

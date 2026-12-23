@@ -8,6 +8,16 @@ query) with per-datafile detail, plus temp tablespaces. One JSON document:
 Note on max/free-extendable: DBA_DATA_FILES.MAXBYTES is 0 for files that are NOT autoextensible,
 so a naive SUM(maxbytes) under-counts and free_extendable can go negative. Here a file's
 effective max is GREATEST(bytes, maxbytes) when autoextensible, and just BYTES otherwise.
+
+1.20.0:
+  * UNDO: "allocated minus free" counts EXPIRED undo extents as used, but Oracle reuses them at
+    once. For UNDO tablespaces used_gb is now ACTIVE + UNEXPIRED (DBA_UNDO_EXTENTS), with the split
+    in "undo": {active_gb, unexpired_gb, expired_gb, retention_s, tuned_retention_s}; the old figure
+    stays as allocated_used_gb. Only UNDO rows change: the collector and alerts cover PERMANENT
+    tablespaces only, so the tab and the alerts still agree.
+  * Recycle bin: recyclebin_gb per tablespace (DBA_RECYCLEBIN.SPACE x block size). Information
+    only: that space counts as used (as Oracle reports it) and is freed by PURGE or under pressure.
+  * Datafile "Next (MB)" uses the tablespace's block size (was db_block_size).
 """
 import sys
 from _dbread import rows, run
@@ -47,10 +57,11 @@ def go(cur):
                    ROUND(df.bytes / %(gb)s, 2),
                    ROUND(CASE WHEN df.autoextensible = 'YES' THEN GREATEST(df.maxbytes, df.bytes) ELSE df.bytes END / %(gb)s, 2),
                    df.autoextensible,
-                   ROUND(df.increment_by * (SELECT TO_NUMBER(value) FROM v$parameter WHERE name = 'db_block_size') / 1024 / 1024),
+                   ROUND(df.increment_by * tsb.block_size / 1024 / 1024),
                    df.online_status,
                    ROUND(NVL(ff.free_bytes, 0) / %(gb)s, 2)
             FROM dba_data_files df
+            JOIN dba_tablespaces tsb ON tsb.tablespace_name = df.tablespace_name
             LEFT JOIN (SELECT file_id, SUM(bytes) AS free_bytes FROM dba_free_space GROUP BY file_id) ff
                    ON ff.file_id = df.file_id
             ORDER BY df.tablespace_name, df.file_id""" % {"gb": GB},
@@ -70,10 +81,50 @@ def go(cur):
                 {"file_id": r["file_id"], "path": r["path"], "size_gb": r["size_gb"], "max_gb": r["max_gb"],
                  "autoextensible": r["autoextensible"] == "YES", "next_mb": None, "status": r["status"], "free_gb": None})
 
+    # UNDO split by extent status (fail-soft)
+    undo = {}
+    try:
+        for r in rows(cur, """SELECT tablespace_name,
+                                     ROUND(SUM(CASE WHEN status = 'ACTIVE' THEN bytes ELSE 0 END) / %(gb)s, 2),
+                                     ROUND(SUM(CASE WHEN status = 'UNEXPIRED' THEN bytes ELSE 0 END) / %(gb)s, 2),
+                                     ROUND(SUM(CASE WHEN status = 'EXPIRED' THEN bytes ELSE 0 END) / %(gb)s, 2)
+                              FROM dba_undo_extents GROUP BY tablespace_name""" % {"gb": GB},
+                          ["ts", "active_gb", "unexpired_gb", "expired_gb"]):
+            undo[r["ts"]] = r
+        ret = rows(cur, "SELECT TO_NUMBER(value) FROM v$parameter WHERE name = 'undo_retention'", ["v"])
+        tuned = rows(cur, """SELECT MAX(tuned_undoretention) FROM v$undostat
+                             WHERE end_time >= SYSDATE - 1/24""", ["v"])
+        for u in undo.values():
+            u["retention_s"] = ret[0]["v"] if ret else None
+            u["tuned_retention_s"] = tuned[0]["v"] if tuned else None
+    except Exception as e:
+        warnings.append("undo breakdown unavailable: %s" % str(e).splitlines()[0])
+
+    # recycle bin space per tablespace (fail-soft; SPACE is in blocks of that tablespace)
+    rbin = {}
+    try:
+        for r in rows(cur, """SELECT r.ts_name, ROUND(SUM(r.space * t.block_size) / %(gb)s, 3), COUNT(*)
+                              FROM dba_recyclebin r JOIN dba_tablespaces t ON t.tablespace_name = r.ts_name
+                              GROUP BY r.ts_name""" % {"gb": GB}, ["ts", "gb", "objects"]):
+            rbin[r["ts"]] = r
+    except Exception as e:
+        warnings.append("recycle bin size unavailable: %s" % str(e).splitlines()[0])
+
     out = []
     for t in ts:
         alloc = t["allocated_gb"] or 0
         used = t["used_gb"] or 0
+        u = undo.get(t["ts_name"]) if t["contents"] == "UNDO" else None
+        if u:
+            t["allocated_used_gb"] = t["used_gb"]
+            used = round((u["active_gb"] or 0) + (u["unexpired_gb"] or 0), 2)
+            t["used_gb"] = used
+            t["free_allocated_gb"] = round(max(alloc - used, 0), 2)
+            t["undo"] = {k: u[k] for k in ("active_gb", "unexpired_gb", "expired_gb", "retention_s", "tuned_retention_s")}
+        rb = rbin.get(t["ts_name"])
+        if rb:
+            t["recyclebin_gb"] = rb["gb"]
+            t["recyclebin_objects"] = rb["objects"]
         mx = t["max_extendable_gb"] or alloc
         t["free_extendable_gb"] = round(max(mx - used, 0), 2)
         t["pct_used"] = round(used / alloc * 100, 2) if alloc else None          # of what is allocated now

@@ -1,0 +1,275 @@
+# DBOps — Architecture & Correctness Roadmap
+
+> The plan for turning DBOps from a working R&D tool into a production-grade platform, **progressively**. Every item lands as a normal batch zip (with `APPLY.md`).
+> It is based on an audit of the code in the live clone of 21-11-2026 (hub `server/*`, agent `dbops_agent.py` + `scripts/*`, migrations 021–042) plus Batches 31b–38.
+> Version 1.0, 25-11-2026. The companion documents are `DBOps-UI-UX-DESIGN.md` (how it looks) and `DBOps-FEATURESHEET.md` (what it does).
+
+**Guiding rule: DBOps is an operations console, not a visual website.** Every chart, tile and colour must be traceable to a named source (a view, a collector or a table), show when it was read, and agree with every other place the same fact appears. A visual that can't do that doesn't ship.
+
+---
+
+## 1. Audit — is the data correct?
+
+### 1.1 Verified correct ✅
+| Area | What was checked |
+|---|---|
+| Tablespace % | Both the collector (`dbops_agent.py`) and the tab (`read_tablespaces.py`) use **used ÷ max-it-can-grow-to**, with the `MAXBYTES = 0` (non-autoextend) trap handled by `GREATEST(maxbytes, bytes)`. Alerts and gauges therefore agree. |
+| Data Guard lag | Transport and apply lag come from `V$DATAGUARD_STATS`, with sequences cross-checked. |
+| Objects | Segment sizes roll partitions up to their table/index; payload caps (500 segments + 1500 others) are stated in the UI. |
+| Batch 34–38 visuals | KPI bars, gauges, rings, heat strips and timelines are all computed from real fields, with thresholds equal to the alert engine's (tablespace 85/95, Data Guard 5 m/15 m, backups 36 h/72 h). |
+
+### 1.2 Bugs and accuracy gaps found 🔧
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| **B1** | Sessions (`read_sessions.py`) | `STATE` is not read. When `STATE <> 'WAITING'` the session is **on CPU** and `EVENT` is only its *last* wait. Sessions burning CPU are shown as "waiting on db file sequential read", which also skews Batch 36's "waiting on" bar. `SECONDS_IN_WAIT` is deprecated, and there's no `WAIT_CLASS` (idle waits aren't filtered). | Select `state, wait_class, wait_time_micro, final_blocking_session`. Show "ON CPU" when not waiting, drop the Idle class, and use `FINAL_BLOCKING_SESSION` for the true root blocker. |
+| **B2** | Fragmentation (`read_fragmentation.py`) | Block size is **hard-coded to 8192**, which is wrong for 16K/32K tablespaces. PCTFREE and block overhead are ignored, so reclaim is overstated. System schemas are excluded by a fixed list of 5 owners. It is ordered by size rather than reclaimable space, so badly fragmented mid-size tables are missed. Stale optimizer stats make the estimate wrong, and nothing says so. Free-space "frag %" is meaningless for autoextend tablespaces. | Join `DBA_TABLESPACES.BLOCK_SIZE`; use `num_rows*avg_row_len / (block_size*(1-pct_free/100) - overhead)`; filter with `ORACLE_MAINTAINED='N'`; order by reclaimable MB; show `LAST_ANALYZED` and `DBA_TAB_STATISTICS.STALE_STATS` beside each row. Optional exact check: `DBMS_SPACE.SPACE_USAGE` for a single table on demand. |
+| **B3** | Tablespaces: UNDO | Used = allocated − free counts **expired** undo extents as used, so a healthy UNDO looks almost full. | Use `DBA_UNDO_EXTENTS` grouped by status: ACTIVE and UNEXPIRED are in use, EXPIRED is reusable. Show it as a 3-part gauge. |
+| **B4** | Tablespaces | Recycle-bin segments count as used space. | Add "reclaimable by purging the recycle bin" from `DBA_RECYCLEBIN.SPACE × block_size`, per tablespace. |
+| **B5** | Single source of truth | The tablespace SQL is written **twice** (collector and tab script), so a fix in one can drift from the other. | One shared SQL file used by both (see §4.3). |
+| **B6** | DBOps DB growth | `MET_SERVER_RAW`, `MET_DB_RAW`, `MET_TABLESPACE_RAW`, `MET_STATUS_TRANSITIONS`, `AUDIT_EVENTS` and `ACT_RUN_LOG` have **no delete anywhere in the hub**. At a 20 s cadence that's ~4,300 rows/day per server and per DB, plus one per tablespace per cycle. Only `MET_ARCH_RAW` (90 d), `MET_RMAN_JOBS` (365 d) and notifications (30 d) are trimmed. *Verify on DEV whether an early migration (001–020) created a DB-side purge job.* | Retention policy plus hourly and daily roll-ups (§5.4). |
+| **B7** | Alerts | False "critical" with the text "Database state OPEN READ WRITE" (known: F-1 P1). | F-1. |
+| **B8** | Data Guard | `V$DATAGUARD_STATS` values have a `TIME_COMPUTED`. If that is old, the lag shown is stale but is still shown as current. | Flag it when `TIME_COMPUTED` is older than ~2 min ("lag value is N min old"). |
+| **B9** | Downtime availability (Batch 37) | It is computed from *logged* downtime only. If the startup/shutdown trigger didn't log an outage, availability is overstated. | Label it "from logged events", and cross-check with heartbeat gaps (`MET_STATUS_TRANSITIONS`) to flag unlogged outages. |
+| **B10** | Accessibility | Small grey text fails contrast (3.2–3.7 : 1 against the 4.5 minimum), and lime used as text on white is 4.2 : 1. | Token change (UI Batch 39). |
+
+### 1.3 Important data not shown yet (cheap, read-only, no extra licence)
+| Data | Source | Why it matters |
+|---|---|---|
+| **Stale / missing optimizer statistics** | `DBA_TAB_STATISTICS.STALE_STATS`, `LAST_ANALYZED` | The #1 cause of sudden plan changes. |
+| **Block corruption** | `V$DATABASE_BLOCK_CORRUPTION`, `V$BACKUP_CORRUPTION` | Silent data loss: it should be a critical alert. |
+| **Long operations with progress/ETA** | `V$SESSION_LONGOPS` | "RMAN 63 %, ~12 min left", "index rebuild 40 %". |
+| **Load over time (Average Active Sessions)** | **Our own** sampling of `V$SESSION` each collector cycle, stored in `MET_SESSION_SAMPLE` | A licence-free "load chart" (ON CPU vs waiting by class), no ASH needed. |
+| **Patch level / RU** | `DBA_REGISTRY_SQLPATCH` | Fleet patch drift (C8). |
+| **Failed logins / locked-out accounts** | Unified audit `UNIFIED_AUDIT_TRAIL` (when enabled) | Security signal for the Users tab. |
+| **Invalid-object trend** | Our own daily count | Is it getting worse after a deploy? |
+| **Top SQL by elapsed/CPU** | `V$SQLSTATS` (no pack needed) | The single most-asked DBA question. |
+
+> **Licence caution.** `V$ACTIVE_SESSION_HISTORY`, `DBA_HIST_*` (AWR) and SQL Monitor need the **Diagnostics/Tuning Pack**, and table partitioning needs the **Partitioning option** (Enterprise Edition). Nothing in this plan depends on them. Where they would help, a licence-free alternative is listed. Decision needed (§7).
+
+### 1.2a Status after Batch 39 (Phase A)
+| # | Status |
+|---|---|
+| B1 | **Fixed.** `activity` = ON CPU unless `STATE = 'WAITING'`; `wait_class`, `wait_sec` (from the `*_MICRO` columns), `last_wait_event`, `final_blocking_session` on every session row; `summary.activity` counts **all** active sessions by class with Idle kept out of the bar. |
+| B2 | **Fixed.** Real block size, PCTFREE + 100-byte block overhead, `ORACLE_MAINTAINED='N'` (name-list fallback), ordered by reclaimable MB, `LAST_ANALYZED` + `STALE_STATS` (fail-soft), tables ≥ 128 blocks. Indexes: unusable first, then BLEVEL ≥ 2, with leaf MB. Free-space frag marks whether the tablespace can autoextend. `DBMS_SPACE` exact check: still open. |
+| B3 | **Fixed** (tab only). UNDO used = ACTIVE + UNEXPIRED; split shown with UNDO_RETENTION and tuned retention. |
+| B4 | **Fixed** as information (not subtracted, so the tab and alerts agree). |
+| B8 | **Fixed.** `lag_age_s` / `datum_age_s` on the standby; amber note when > 2 min. |
+| B9 | **Labelled.** Heartbeat-gap cross-check: still open (phase H/I). |
+| B10 | **Fixed.** Tertiary text dark #7C8590, light #6B737D; light lime #437A0C (5.2 : 1 on white). |
+| ⓘ | `SectionCard source=…` added; used on Tablespaces, Active sessions, Long-running. Remaining cards get it as each tab is touched. |
+| Also | Index status chip showed every **VALID** index in red (it checked for `USABLE`); fixed. The fragmentation % bar never rendered (no width); fixed and greyed for tablespaces that can autoextend. |
+
+### 1.4 Formulas still to audit (next pass)
+Logical-backup KPIs (compression ratio, throughput, RPO/SLA), archivelog rate/peak, PGA cache hit, server CPU/memory derivation (`deriveStatus`), `dbHealth` / `serverHealth` roll-ups, and the capacity MV's growth regression (its definition is in migrations 001–020, which aren't in the clone, so a fresh live clone is needed).
+
+---
+
+## 2. Data-first UI rules (added to the design contract)
+1. **Every chart has a table.** Like Tablespaces' Gauges/Table toggle: the numbers behind any visual are one click away, sortable and exportable.
+2. **Source on every card.** A small ⓘ shows *where this comes from* (view / collector / DBOps table), *when it was read*, and the formula in one line (e.g. "used ÷ max-extendable").
+3. **One definition per fact.** If two places show the same number, they share one helper or one SQL. A mismatch is a bug.
+4. **Stale is visible.** Any value older than about 3 collector intervals is greyed and says "N min old".
+5. **Drill-through.** Every aggregate (KPI, chart segment, chip) is clickable and lands on the filtered rows behind it.
+
+---
+
+## 3. Features F-4 to F-8 (from the feature sheet), in the new structure
+| Feature | Plan |
+|---|---|
+| **F-4 Generate DDL** | A new read action `read_ddl` (`DBMS_METADATA.GET_DDL` with `SQLTERM`/`PRETTY` transforms; needs `SELECT_CATALOG_ROLE` for other schemas). Opens in a **side panel** from Objects, Privileges and the Map: syntax-highlighted, copy, download `.sql`, plus a dropdown for dependent DDL (indexes, grants, constraints). Read-only, audited. |
+| **F-5 Table data + row counts** | `num_rows` + `last_analyzed` (+ stale flag) in Objects; "exact count" on demand (`COUNT(*)`, timeout + cost warning on big tables). **Data browser**: `SELECT … FETCH FIRST n ROWS` with paging, cap 100 (max 1000), column types shown. *Decision:* mask sensitive-looking columns (PASSWORD, CARD, PAN, SSN…) by default? |
+| **F-6 Profiles** | Its own tab: every profile, RESOURCE vs PASSWORD limits side by side, DEFAULT-inherited values marked, users per profile, and **risky settings flagged** (`PASSWORD_LIFE_TIME UNLIMITED`, `FAILED_LOGIN_ATTEMPTS UNLIMITED`, no verify function). |
+| **F-7 Map: indexes & more** | Node types TABLE, INDEX, VIEW, SEQUENCE, CONSTRAINT and TRIGGER, built into the canvas below. |
+| **F-8 Map canvas** | Replace the SVG `MindMap` with a **real canvas** (see §3.1). |
+
+### 3.1 The canvas ("Miro / NotebookLM mind-map feel")
+- **Engine:** **React Flow (`@xyflow/react`, MIT)** for the pannable/zoomable canvas, plus **ELK (`elkjs`)** or **dagre** for automatic layout (tree, radial, layered). Both are industry standard and need npm installs (decision §7).
+- **Interactions:**
+  - drag to pan, wheel or pinch to zoom around the cursor, and a fit-to-screen button;
+  - a **minimap** in the corner;
+  - click a node to expand or collapse it with **animated re-layout**, NotebookLM-style;
+  - **focus mode**: dim everything not connected to the selected node;
+  - search-to-node, which centres and highlights it;
+  - keyboard: arrows move between nodes, Enter expands;
+  - nodes can be dragged to rearrange, with "reset layout";
+  - export PNG/SVG.
+- **Nodes:** each node is a small card (type icon, name, size/status chip) with a side panel for details, DDL (F-4) and actions. Edges are labelled with the relation (FK, index-of, grant, depends-on).
+- **Reuse:** the same canvas powers the Relations map, the Objects map (F-7), the Privileges grant map, the Redo/Archivelog flow maps and later the **estate topology** (C11: environment → server → CDB → PDB, plus Data Guard links).
+
+---
+
+## 4. Code architecture reform
+**Today:**
+- `web/src/OpsDashboard.jsx` is **~6,900 lines** (5,985 before Batches 31b–38), and every page, component and helper lives in one file.
+- The hub `server/agent.js` is **3,073 lines / 115 functions**, and `index.js` routes with **59 `if (pathname === …)` branches**.
+- The agent `dbops_agent.py` is 1,342 lines, with collectors, transport and scheduling mixed together; `scripts/*` is reasonably modular.
+
+**Method: strangler, not a rewrite.** Each batch moves one slice with **zero behaviour change**. A slice must build with identical output and pass the tests, and the next batch starts from it. There's no big-bang rewrite.
+
+### 4.1 Web (React + Vite)
+```
+web/src/
+  main.jsx · App.jsx
+  app/            router (React Router: real URLs per page/DB/tab → deep links), providers (theme, toast, pip, export ctx)
+  design/         tokens.js · global.css · components/ (Card, KpiTile, DataTable, Chip, ToneChip, Modal, SidePanel,
+                  Donut, HeatStrip, SegBar, CountUp, EmptyState…) — the Quiet Signal kit
+  features/       overview/ · sidebar/ · database/{hero, tabs/{health,tablespaces,sessions,…}} · servers/ · alerts/
+                  capacity/ · audit/ · admin/ · atp/ · bucket/ · canvas/ · login/ · palette/
+  lib/            api.js · format.js (fmt*) · health.js (dbHealth…) · parsers (bucket, infra) · constants
+  hooks/          useFleet · useDbDetail · useLive (keeps the 28C stale-while-revalidate cache exactly as decided)
+  test/           Vitest unit tests (the existing 28 tests move here)
+```
+- **Tooling:** ESLint + Prettier, Vitest; TypeScript introduced gradually (`allowJs`, new files in TS first).
+- **Routes:** real URLs (`/db/10/tablespaces`) so a page can be bookmarked or shared, and Back/Forward work.
+- **Performance:** each route lazy-loaded, and long tables virtualized.
+
+### 4.2 Hub (Node)
+```
+server/
+  index.js        boot only (http server, config, graceful shutdown)
+  config.js       env + defaults in one place
+  http/           router.js (table-driven), middleware (auth, perms, env-scope, rate-limit), errors.js, validate.js
+  routes/         auth · registry · live · actions · atp · admin · audit · notifications · install
+  services/       agentBus (jobs to/from agents) · collectors · alerts · atp · audit · mailer
+  db/             pool.js · repositories/ (reg, cur, met, act, sec, cfg…) — every SQL statement lives here
+  jobs/           sweeps · retention/rollups · credential rotation scheduler
+  lib/            logging (structured JSON), time, ids
+  test/           node:test for routes + repositories
+```
+- **Validation:** input validated with a schema (ajv/zod).
+- **Logging:** structured logs (pino or a small wrapper).
+- **Process:** run under **systemd**, not `nohup` (auto-restart, journald logs).
+
+### 4.3 Agent (Python)
+```
+agent/
+  dbops_agent/            package
+    __main__.py · config.py · transport.py (hub API) · scheduler.py · logging.py
+    collectors/ os.py · db.py · tablespace.py · archive.py · rman.py · sessions.py …
+    actions/    registry.py (the action catalog) + one module per action
+    oracle/     connect.py (bequeath / SEPS wallet / ATP) · sqlrun.py
+  sql/                    named .sql files — ONE definition per fact, used by BOTH collectors and read actions (fixes B5)
+  scripts/                thin CLI shims kept for the existing action catalog (backward compatible)
+  tests/                  pytest with a fake cursor (already used ad-hoc in 31a)
+```
+- **Packaging:** a version file and a checksum-verified update.
+- **Process:** a systemd unit, rotating logs, and Python 3 type hints with ruff.
+
+---
+
+## 5. DBOps database architecture
+### 5.1 Today
+- **Accounts:** owner `DBOPS_ADMIN` (CREATE SESSION is granted temporarily for each migration, then revoked); runtime `DBOPS_APP`.
+- **Table groups by prefix:**
+  - `REG_` registry
+  - `CUR_` current state
+  - `MET_` history
+  - `ACT_` actions
+  - `SEC_` users and security
+  - `AGT_` agent enrolment
+  - `CFG_` configuration
+- **Outliers** that break the convention: `AUDIT_EVENTS`, `NOTIFICATIONS`, `NOTIFICATION_STATE`, and the `MET_TABLESPACE_DAILY_MV` materialised view.
+- **Migrations:** numbered SQL files run by hand with sqlplus. There's no version table and no checksum, and 001–020 are not in the clone.
+
+### 5.2 Target layout
+| Domain | Prefix | Contents |
+|---|---|---|
+| Registry | `REG_` | servers, databases, PDBs, log tables |
+| Current state | `CUR_` | one row per entity: latest reading |
+| Metrics | `MET_` (raw) · `MET_…_1H` · `MET_…_1D` | time series with roll-ups |
+| Alerts | `ALT_` *(new, F-1)* | events, acks, suppressions, thresholds |
+| Actions | `ACT_` | catalog, run log |
+| Security | `SEC_` | app users, roles, scopes, tokens |
+| Agents | `AGT_` | enrolment, agent credentials, versions |
+| Config | `CFG_` | collectors, retention, thresholds, credential policy, maintenance windows, ATP buckets |
+| Audit | `AUD_` | `AUDIT_EVENTS` → `AUD_EVENTS` (append-only) |
+| Notifications | `NTF_` | `NOTIFICATIONS` → `NTF_NOTIFICATIONS`, `NTF_STATE` |
+| Meta | `DBOPS_` | `DBOPS_SCHEMA_VERSION` (migration id, checksum, applied_at, applied_by) |
+
+- **Renames without breaking anything:** create the new name, leave a compatibility **view/synonym** under the old name for one release, switch the code, then drop the old name.
+- **`COMMENT ON TABLE/COLUMN`** for every table, so the schema documents itself.
+
+### 5.3 Accounts and access
+- **Owner:** `DBOPS_ADMIN` becomes a **schema-only account** (`NO AUTHENTICATION`, 18c+). Migrations run through a proxy user, so there are no more temporary CREATE SESSION grants.
+- **Runtime:** `DBOPS_APP` gets privileges **through a role** (`DBOPS_APP_ROLE`), never directly. Append-only tables (`AUD_*`, `ACT_RUN_LOG`) get INSERT/SELECT only, with no UPDATE or DELETE.
+- **Read-only:** `DBOPS_REPORT` (optional), for reports and BI.
+- **Migration runner:** a small script that applies pending migrations in order, records them in `DBOPS_SCHEMA_VERSION` and refuses edited (checksum-changed) files. `APPLY.md` then calls the runner instead of raw sqlplus.
+
+### 5.4 Time series: retention and roll-ups (fixes B6)
+- **`CFG_RETENTION`** per table: raw 14 days, 1-hour roll-up 90 days, 1-day roll-up 2 years (tunable).
+- **Roll-up job** (hub `jobs/` or `DBMS_SCHEDULER`): raw → `MET_*_1H` (avg/min/max/p95) → `MET_*_1D`, then delete raw past retention **in small batches**.
+- **Indexes:** `(entity_id, metric_time)` on every `MET_` table.
+- **With the Partitioning option** (licence decision): interval-partition `MET_*_RAW` by day and drop old partitions instead of deleting rows.
+- **Charts** read the right resolution automatically: raw for ≤ 24 h, hourly for ≤ 90 d, daily beyond.
+
+### 5.5 Monitoring users on target databases (naming + rotation)
+**Naming encodes where the user lives and what it may do:**
+
+| Where it's created | Read (monitoring) | Write (approved actions) | Profile |
+|---|---|---|---|
+| CDB root, common (`CONTAINER=ALL`) | `C##DBOPS_MON` | `C##DBOPS_OPS` | `C##DBOPS_SVC` |
+| PDB-local (only when common users aren't allowed) | `DBOPS_PDB_MON` | `DBOPS_PDB_OPS` | `DBOPS_PDB_SVC` |
+| Non-CDB | `DBOPS_DB_MON` | `DBOPS_DB_OPS` | `DBOPS_DB_SVC` |
+| ATP (created by ADMIN) | `DBOPS_ATP_MON` | — | `DBOPS_ATP_SVC` |
+
+(Today: `C##DBOPS_RO`/`_WR` or `DBOPS_RO`/`_WR`. The migration creates the new users, re-grants, switches the agent, then drops the old ones, one database at a time.)
+
+**Profile (today's `PASSWORD_LIFE_TIME UNLIMITED` and `FAILED_LOGIN_ATTEMPTS UNLIMITED` are a security finding):**
+`PASSWORD_LIFE_TIME 180`, `PASSWORD_GRACE_TIME 14`, `FAILED_LOGIN_ATTEMPTS 10`, `PASSWORD_LOCK_TIME 1/24`, `PASSWORD_REUSE_MAX 5`, plus a password verify function.
+
+**Rotation every 6 months:**
+- **New action `rotate_db_credential`** (agent, audited, no secret ever leaves the server), in five steps:
+  1. generate a strong password;
+  2. `ALTER USER … IDENTIFIED BY …`;
+  3. test-connect with the new password;
+  4. switch the stored credential atomically;
+  5. keep the old one until the test passes, rolling back on failure.
+- **Hub tracking:** `REG_DB_CREDENTIAL_META` holds the user, container, created_at, last_rotated_at, next_due and last_result. **It never stores the password.**
+- **`CFG_CREDENTIAL_POLICY`:** rotate at **150 days** (well before the 180-day expiry), and warn 14 days before.
+- **Scheduler:** auto-rotates for RND/DEV/TEST. **PROD needs an approval click** (decision §7).
+- **Alerts:** "rotation overdue" and "rotation failed".
+- **Data Guard:** rotate on the **primary only**; the standby receives the change through redo. The UI shows "standby follows primary".
+
+**Credentials at rest:** today, plain JSON on each server (mode 0600). Move to an **Oracle Secure External Password Store (SEPS) wallet** per server (`mkstore`, auto-login, oracle-owned). The agent connects as `/@alias`, so **no password exists in any file the agent reads**, and rotation updates the wallet entry.
+
+### 5.6 What a production DBOps also needs (progressively)
+| Item | Table / mechanism |
+|---|---|
+| Alert lifecycle (F-1): transitions, acks, recovered, MTTR | `ALT_EVENTS`, `ALT_ACKS`, `ALT_SUPPRESSIONS` |
+| Editable thresholds per metric / environment / database (C1, P5) | `CFG_THRESHOLDS` (alert engine reads it, no hard-coded constants) |
+| Maintenance windows suppress alerts (C7) | `CFG_MAINT_WINDOWS` |
+| Collector settings per database (interval, enabled, which reads) | extend `CFG_COLLECTOR_SCHEDULE` with a `scope` (global / env / db) |
+| Agent fleet versions + health | `AGT_VERSIONS`, heartbeat history (roll-up) |
+| DBOps watches itself | Register DBOPS_PDB / prod DBOps DB as a monitored DB; RMAN/Data Pump backup of the DBOps DB with its own RPO alert |
+| Hub high availability (later) | stateless hub behind a reverse proxy; sessions moved from memory to `SEC_SESSIONS` |
+| Notifications out (C2) | `NTF_CHANNELS` (email/webhook), per-user subscriptions |
+
+---
+
+## 6. Phased roadmap (progressive: each phase is one or more batches)
+| Phase | Scope | Why this order |
+|---|---|---|
+| **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
+| **B: Data hygiene** | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
+| **C: Security** | New profile, user naming, `rotate_db_credential` + policy + tracking, SEPS wallet | Removes plaintext and non-expiring passwords. |
+| **D: Code reform** | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
+| **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
+| **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |
+| **H: Alerts** | F-1 lifecycle + Alerts inbox + `CFG_THRESHOLDS` + maintenance windows | Needs `ALT_` tables (phase B foundation). |
+| **I: New insight** | stale stats, block corruption, long-ops ETA, AAS sampling + load chart, top SQL, patch level, failed logins | Highest DBA value once the base is clean. |
+
+Phases A and B can start immediately. D is the largest and is split into many small zero-behaviour-change batches.
+
+---
+
+## 7. Decisions
+**Decided (25-11-2026):**
+1. **npm packages: yes.** React Flow + elkjs/dagre (canvas), React Router (deep links), and ESLint/Prettier/Vitest may be added. The R&D server runs `npm install`.
+2. **Licences: stay licence-free.** No Partitioning option, no Diagnostics/Tuning Pack features on on-premises databases. Retention uses batched deletes plus roll-ups, and load charts use our own session sampling. Everything a licence *would* add is logged separately for a proposal in `DBOps-LICENSED-FEATURES-PROPOSAL.md`.
+3. **Credentials:** an **SEPS wallet** per server; RND/DEV/TEST rotate automatically, **PROD rotates only after an approval click**. Expiry is 180 days, rotation at 150.
+4. **First phase: A (Correctness).**
+
+**Still open:**
+- **User naming** in §5.5: approve, or adjust.
+- **F-5 data browser:** row cap (100 / 1000), and mask sensitive-looking columns by default?

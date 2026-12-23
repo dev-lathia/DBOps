@@ -13,12 +13,17 @@ Everything above comes from FIXED views, so it works in every instance state —
 The history is the DBA's DR_ALERT_HISTORY (written on the primary by the dgmgrl cron script, owner differs per database, passed in by the
 hub). That script inserts a row only when a lag exceeds 15 s, so the history is a record of lag EPISODES, not a continuous trend.
 It is a user table, so on a MOUNTED standby it is reported as not_open rather than read.
+1.20.0: V$DATAGUARD_STATS values are only as fresh as TIME_COMPUTED / DATUM_TIME. The standby block now carries
+lag_age_s (seconds since the lag was computed) and datum_age_s (seconds since the standby last received data
+from the primary, from the transport-lag row), so the UI can say "this lag value is N min old" instead of
+showing a stale small lag as healthy. Parsed in SQL with DEFAULT NULL ON CONVERSION ERROR (never fails the read).
 No DG commands here (transport/switchover/failover are a later tier). Output: ONE json document; no raw datetime.
 """
 import os
 import re
 import sys
 
+AGE = "ROUND((SYSDATE - TO_DATE(%s DEFAULT NULL ON CONVERSION ERROR, 'MM/DD/YYYY HH24:MI:SS')) * 86400)"
 from _syssql import arg, entry, ident_arg, mask, need_instance, num, parse, row, sql_run
 
 LAG_WARN_S, LAG_CRIT_S = 5 * 60, 15 * 60          # v5: TRANSPORT_/APPLY_LAG_WARNING=5, _CRITICAL=15 (minutes)
@@ -100,7 +105,8 @@ SELECT %(seq)s FROM dual;
         "dest": row("D", "s.dest_id", "d.destination", "d.db_unique_name", "s.status", "s.database_mode", "s.recovery_mode", "s.protection_mode",
                     "s.archived_seq#", "s.applied_seq#", "s.gap_status", "SUBSTR(s.error,1,300)"),
         "thr": row("T", "thread#", "sequence#"),
-        "st": row("L", "name", "value", "unit", "time_computed", "datum_time"),
+        "st": row("L", "name", "value", "unit", "time_computed", "datum_time",
+                  "%s" % (AGE % "time_computed"), "%s" % (AGE % "datum_time")),
         "mrp": row("M", "process", "status", "thread#", "sequence#", "block#"),
         "seq": row("Q",
                    "(SELECT NVL(MAX(sequence#),0) FROM v$archived_log WHERE dest_id=1 AND resetlogs_change# = %s AND standby_dest='NO')" % rid,
@@ -121,7 +127,8 @@ SELECT %(seq)s FROM dual;
         tone = worst("crit" if status not in ("VALID",) or err else "ok", gap_tone(gap), "warn" if (r[9] or "").upper() not in ("", "NO GAP") else "ok")
         dests.append({"dest_id": num(r[0]), "destination": r[1] or None, "db_unique_name": r[2] or None, "status": status, "database_mode": r[4], "recovery_mode": r[5],
                       "protection_mode": r[6], "archived_seq": arch, "applied_seq": app, "gap": gap, "gap_status": r[9], "error": err, "tone": tone})
-    stats = [{"name": r[0], "value": r[1], "unit": r[2], "computed": r[3], "datum_time": r[4], "seconds": parse_lag_s(r[1]) if "lag" in (r[0] or "") else None}
+    stats = [{"name": r[0], "value": r[1], "unit": r[2], "computed": r[3], "datum_time": r[4], "seconds": parse_lag_s(r[1]) if "lag" in (r[0] or "") else None,
+              "computed_age_s": num(r[5]) if len(r) > 5 else None, "datum_age_s": num(r[6]) if len(r) > 6 else None}
              for r in rows.get("L", []) if len(r) >= 5]
     by = {s["name"]: s for s in stats}
     mrp = [{"process": r[0], "status": r[1], "thread": num(r[2]), "sequence": num(r[3]), "block": num(r[4])} for r in rows.get("M", []) if len(r) >= 5]
@@ -145,10 +152,14 @@ SELECT %(seq)s FROM dual;
         mrp0 = [m for m in mrp if (m["process"] or "").upper().startswith("MRP")]
         rfs = [m for m in mrp if (m["process"] or "").upper().startswith("RFS")]
         mrp_state = "stopped" if not mrp0 else "applying" if (mrp0[0].get("sequence") or 0) > 0 else "waiting"
+        ages = [x for x in ((by.get(k) or {}).get("computed_age_s") for k in ("transport lag", "apply lag")) if x is not None]
         tones = {"transport_lag": lag_tone(t_s), "apply_lag": lag_tone(a_s), "apply_gap": gap_tone(agap), "mrp": "crit" if mrp_state == "stopped" else "ok"}
         standby = {"received_seq": rx, "applied_seq": app, "apply_gap": agap, "transport_lag": (by.get("transport lag") or {}).get("value"), "transport_lag_s": t_s,
                    "apply_lag": (by.get("apply lag") or {}).get("value"), "apply_lag_s": a_s, "mrp_state": mrp_state, "mrp": mrp0[0] if mrp0 else None,
-                   "rfs_count": len(rfs), "tones": tones}
+                   "rfs_count": len(rfs), "tones": tones,
+                   # freshness of the two lag numbers (None when Oracle gave no parsable time)
+                   "lag_age_s": max(ages) if ages else None,
+                   "datum_age_s": (by.get("transport lag") or {}).get("datum_age_s")}
         res["overall"] = worst(*tones.values())
     else:
         res["overall"] = worst(*[d["tone"] for d in dests]) if dests else "unknown"
