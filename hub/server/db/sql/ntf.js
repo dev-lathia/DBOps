@@ -24,3 +24,20 @@ export const MARK_NOTIFICATIONS_READ_MERGE_STATE = `MERGE INTO dbops_admin.notif
 
 // services/notifications.js purgeNotifications
 export const PURGE_NOTIFICATIONS_DELETE_NOTIFICATIONS = `DELETE FROM dbops_admin.notifications WHERE created_at < SYSTIMESTAMP - 30`;
+
+// ---- Built at run time (D3c2, Batch 51). Each builder makes exactly the text (and binds) its call site made before.
+
+// services/notifications.js notifVisibility — which notifications a user may see: environment-scoped; events with no
+// environment are for users who hold manage.users. envs / perms = the user's environments and permissions. Returns { sql, binds }.
+export function notificationVisibility(envs, perms) {
+  if (!envs || !envs.length) return { sql: '1 = 0', binds: {} };
+  const mgr = (perms || []).includes('manage.users');
+  if (envs.includes('ALL')) return { sql: mgr ? '1 = 1' : 'environment IS NOT NULL', binds: {} };
+  const binds = {}; const names = envs.map((e, i) => { binds['ve' + i] = e; return ':ve' + i; });
+  return { sql: '(environment IN (' + names.join(',') + ')' + (mgr ? ' OR environment IS NULL' : '') + ')', binds };
+}
+
+// services/notifications.js listNotifications — the newest visible ones (bySeverity: bind :sv), and how many are unread.
+export const selectNotifications = (vis, bySeverity) => `SELECT id, created_at, severity, category, title, message, environment, server_id, database_id
+       FROM dbops_admin.notifications WHERE ${vis.sql}${bySeverity ? ' AND severity = :sv' : ''} ORDER BY id DESC FETCH FIRST :n ROWS ONLY`;
+export const countUnreadNotifications = (vis) => `SELECT COUNT(*) FROM dbops_admin.notifications WHERE ${vis.sql} AND id > :seen`;

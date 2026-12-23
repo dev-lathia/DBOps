@@ -171,8 +171,18 @@ web/src/
       - *Recorded SQL:* old and new hubs with a recording driver stub sent identical SQL for each of 1,012 requests plus the background jobs (73 of 238 statements reached at run time).
       - *HTTP:* 1,012 identical answers.
       - *Negative checks:* both new tests fail on a deliberately broken copy.
+  - **D3c2 (Batch 51): no SQL outside the catalogue.**
+    - **What moved:** the 37 run-time statements.
+      - **12 became fixed statements:** their only variable part was a constant (offline sweep sub-query, RMAN "hours ago", set-up columns, capacity variants).
+      - **25 became 31 builders** (lowerCamel; fixed statements stay UPPER). They are copies of the code they replace: the WHERE / `IN (:p0…)` builders return `{ sql, binds }`, plus the range and CLIENT_IP fragments.
+    - **Catalogue now:** 250 fixed statements, 31 builders, 2 column lists.
+    - **Proof:**
+      - *Function-level differential* (`test_sql_builders.mjs` + `fn_runner.mjs`): old vs new code in 471 scenarios, with a recording driver and `child_process` stubbed. 1,140 statements, their binds and the results are all identical.
+      - *Coverage:* V8 coverage shows all 31 builders ran.
+      - *Negative checks:* both kinds of slip (one space in a builder, one wrong argument at a call site) are caught.
+      - *Earlier tests:* the recorded-SQL and HTTP tests still give identical results.
   - **Next:**
-    - D3c2: the 37 run-time statements as builder functions in the catalogue, then repository functions per area (`reg.listServers(conn)` …) with `node:test` tests against a fake connection;
+    - D3c3: repository functions per area (`reg.listServers(conn)` …), each owning statements, binds and row mapping, with `node:test` tests against a fake connection;
     - D4: agent package + shared `sql/`.
 
 ### 4.2 Hub (Node)
@@ -317,7 +327,7 @@ agent/
 | **A: Correctness** — *built in Batch 39 (agent 1.20.0)* | B1 sessions STATE, B2 fragmentation, B3 UNDO, B4 recycle bin, B8 Data Guard staleness, B9 labelling, B10 contrast; ⓘ source on cards | Wrong numbers erode trust. Small and safe. |
 | **B: Data hygiene** — *built in Batch 40 (migrations 043–044)* | Retention + roll-ups (B6), `DBOPS_SCHEMA_VERSION` + migration runner, `COMMENT ON` | Unbounded growth must be stopped early. |
 | **C: Security** — *C1 built in Batch 41 (agent 1.21.0, migration 045); C2 built in Batch 42 (agent 1.22.0, migration 046)* | **C1:** hardened credential files, approved user naming + 180-day profile, `migrate_db_accounts`, account tracking (`REG_DB_CREDENTIAL_META`), expiry alerts. **C2:** `rotate_db_credential` + scheduler + PROD approval, legacy accounts retired, credentials view | Removes non-expiring passwords and keeps them private. |
-| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
+| **D: Code reform** — *D1a built in Batch 43, D1b in 44, D1c in 45, D2 in 46, D3a in 47, D3b in 48, hub crash fix in 49, D3c1 in 50, D3c2 in 51* | D1 web split into `design/`, `lib/`, `features/` (mechanical); D2 React Router deep links; D3 hub router + repositories; D4 agent package + shared `sql/` (fixes B5) | New features then land in the clean structure instead of the monolith. |
 | **E: Canvas** | F-8 React Flow canvas → F-7 node types → C11 estate topology | Reuses one engine everywhere. |
 | **F: Object tools** | F-4 DDL side panel, F-5 data browser + row counts, F-6 Profiles tab | Built on the canvas + side panel. |
 | **G: Remaining pages** | Server grid + detail, Capacity runway, Audit timeline, Admin styling; backup calendar; one chart style (from the UI review) | Finishes the redesign. |

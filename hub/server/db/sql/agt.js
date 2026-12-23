@@ -51,3 +51,10 @@ export const SWEEP_ABANDONED_SETUPS_DELETE_ENROLLMENT_TOKENS = `DELETE FROM dbop
 
 // services/registry.js sweepAbandonedSetups
 export const SWEEP_ABANDONED_SETUPS_DELETE_CREDENTIALS = `DELETE FROM dbops_admin.agt_credentials WHERE server_id = :s`;
+
+// ---- Fixed text assembled from parts (D3c2, Batch 51).
+// services/agentBus.js sweepOffline — the servers whose ACTIVE agent has not sent a heartbeat for :secs seconds. Used as a
+// sub-query by SWEEP_OFFLINE_SELECT_SERVERS / _UPDATE_SERVERS (reg.js) and SWEEP_OFFLINE_UPDATE_SERVER_STATUS (cur.js).
+export const STALE_AGENT_SERVERS = `SELECT c.server_id FROM dbops_admin.agt_credentials c
+                   WHERE c.status = 'ACTIVE' AND c.last_heartbeat_at IS NOT NULL
+                     AND c.last_heartbeat_at < SYSTIMESTAMP - :secs/86400`;

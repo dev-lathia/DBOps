@@ -11,6 +11,7 @@ import { agentConfig, loadSchedule } from './collectorsConfig.js';
 import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
 import * as AGT_SQL from '../db/sql/agt.js';   // D3c: SQL catalogue
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
 
 // Shared credential-auth helper (Phase 1/2 pattern). Returns { conn, serverId } or
 // throws with .status (401/400). Caller owns the connection (release in finally).
@@ -283,11 +284,7 @@ export async function sweepExpiredPending() {
   try {
     // PENDING_TTL_S is a module constant (not user input), so it is inlined rather than
     // bound twice - keeps to the single-use-per-placeholder convention noted in the header.
-    const u = await conn.execute(
-      `UPDATE dbops_admin.act_run_log
-       SET status = 'TIMED_OUT', finished_at = SYSTIMESTAMP,
-           output = 'expired: no agent claimed this job within ${PENDING_TTL_S}s'
-       WHERE status = 'PENDING' AND started_at < SYSTIMESTAMP - ${PENDING_TTL_S}/86400`);
+    const u = await conn.execute(ACT_SQL.expirePendingJobs(PENDING_TTL_S));
     await conn.commit();
     return u.rowsAffected || 0;
   } finally { conn.release(); }
@@ -300,21 +297,17 @@ export async function sweepOffline() {
   const OFFLINE_SECS = Math.max(OFFLINE_AFTER_S, 3 * osIv + 30);     // a slower heartbeat must not read as 'offline'
   const conn = await (await getPool()).getConnection();
   try {
-    const stale = `SELECT c.server_id FROM dbops_admin.agt_credentials c
-                   WHERE c.status = 'ACTIVE' AND c.last_heartbeat_at IS NOT NULL
-                     AND c.last_heartbeat_at < SYSTIMESTAMP - :secs/86400`;
+    // D3c2: the three statements (and their shared "silent agent" sub-query) are fixed text in the catalogue
     const flipping = await conn.execute(
-      `SELECT id, hostname, environment FROM dbops_admin.reg_servers WHERE verification_status = 'VERIFIED' AND id IN (` + stale + `)`, { secs: OFFLINE_SECS });
+      REG_SQL.SWEEP_OFFLINE_SELECT_SERVERS, { secs: OFFLINE_SECS });
     for (const x of flipping.rows) await emitNotification(conn, { severity: 'crit', category: 'server', title: 'Server offline: ' + x[1],
       message: 'No agent heartbeat for over ' + OFFLINE_SECS + ' s — the server is down or the agent stopped.', env: x[2], serverId: Number(x[0]),
       dedupeKey: 'srv-down-' + x[0], dedupeSecs: 120 });
     const u = await conn.execute(
-      `UPDATE dbops_admin.reg_servers SET verification_status = 'OFFLINE'
-       WHERE verification_status = 'VERIFIED' AND id IN (` + stale + `)`, { secs: OFFLINE_SECS });
+      REG_SQL.SWEEP_OFFLINE_UPDATE_SERVERS, { secs: OFFLINE_SECS });
     // reflect it in current-state too, so the UI stops showing a stale 'OK'
     await conn.execute(
-      `UPDATE dbops_admin.cur_server_status SET status = 'OFFLINE'
-       WHERE status <> 'OFFLINE' AND server_id IN (` + stale + `)`, { secs: OFFLINE_SECS });
+      CUR_SQL.SWEEP_OFFLINE_UPDATE_SERVER_STATUS, { secs: OFFLINE_SECS });
     await conn.commit();
     return u.rowsAffected || 0;
   } finally { conn.release(); }
@@ -456,11 +449,7 @@ export async function triggerAction({ serverId, databaseId, actionName, paramete
     // Sequence-backed ID: use RETURNING id INTO a typed OUT bind.
     const ipp = await ipParts(conn);
     const ins = await conn.execute(
-      `INSERT INTO dbops_admin.act_run_log
-         (actor_user_id, target_type, target_id, action_id, action_version,
-          parameters_used, status, started_at${ipp.col})
-       VALUES (:actor, :tt, :tid, :aid, :ver, :params, 'PENDING', SYSTIMESTAMP${ipp.val})
-       RETURNING id INTO :rid`,
+      ACT_SQL.insertRunLogAction(ipp),
       { actor: (user.userId != null ? user.userId : user.id), tt: targetType, tid: targetId, aid: Number(action[0]),
         ver: Number(action[1]), params: paramsJson, ...ipp.binds,
         rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
@@ -531,6 +520,6 @@ export async function getJob(jobId, user) {
 // Batch 19: where an action was requested from. Only used once migration 026 has added ACT_RUN_LOG.CLIENT_IP.
 export async function ipParts(conn) {
   const ip = currentCtx().ip;
-  if (!ip || !(await runLogHasIp(conn))) return { col: '', val: '', binds: {} };
-  return { col: ', client_ip', val: ', :cip', binds: { cip: String(ip).slice(0, 64) } };
+  if (!ip || !(await runLogHasIp(conn))) return ACT_SQL.runLogIpParts(null);   // D3c2: the SQL fragments live in the catalogue
+  return ACT_SQL.runLogIpParts(ip);
 }

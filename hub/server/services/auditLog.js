@@ -1,5 +1,6 @@
 // services/auditLog.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 import { getPool } from '../db/pool.js';
+import * as ACT_SQL from '../db/sql/act.js';   // D3c: SQL catalogue
 
 // ===========================================================================
 // PHASE 5 (Part C): full audit-log read for the Auditor role
@@ -15,16 +16,8 @@ export async function listAuditLog(limit = 100, dbId) {
     // read it via .getString(1) — but for simplicity we let the driver coerce
     // small CLOBs; for larger ones we truncate to a sane cap).
     const params = { n: Number(limit) };
-    let where = '';
-    if (dbId) { params.db = Number(dbId); where = ' WHERE j.target_id = :db'; }
-    const r = await conn.execute(
-      `SELECT j.id, a.name, j.action_version, j.target_type, j.target_id, j.status,
-              j.actor_user_id, u.name, j.started_at, j.dispatched_at, j.finished_at,
-              j.ticket_ref, j.parameters_used, j.output, j.before_state, j.after_state
-       FROM dbops_admin.act_run_log j
-       LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-       LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id` + where + `
-       ORDER BY j.id DESC FETCH FIRST :n ROWS ONLY`, params);
+    if (dbId) { params.db = Number(dbId); }
+    const r = await conn.execute(ACT_SQL.selectRunLogRecent(!!dbId), params);   // D3c2
     const cap = 20000; // truncate any single CLOB field to keep responses bounded
     // oracledb (Node, thin mode) returns CLOBs as a `Lob` object; read the
     // text via `await lob.getData()` (returns a string). Handle plain strings /

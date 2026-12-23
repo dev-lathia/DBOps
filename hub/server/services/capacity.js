@@ -1,5 +1,7 @@
 // services/capacity.js — moved verbatim from agent.js (Batch 47, code reform D3a). Only `export` was added.
 import { getPool } from '../db/pool.js';
+import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
+import * as MET_SQL from '../db/sql/met.js';   // D3c: SQL catalogue
 
 // ===========================================================================
 // PHASE 5: capacity planning (Layer 2 rollups) reads
@@ -14,39 +16,17 @@ export async function listCapacityTablespaces(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
     // 1) current state per tablespace
-    const cur = dbId
-      ? `SELECT c.db_id, c.ts_name, c.ts_type, c.size_mb, c.used_mb, c.used_pct,
-                c.autoextensible, c.free_gb, c.status,
-                TO_CHAR(c.collected_at,'YYYY-MM-DD HH24:MI:SS')
-         FROM dbops_admin.cur_tablespace_status c
-         WHERE c.db_id = :id ORDER BY c.ts_name`
-      : `SELECT c.db_id, c.ts_name, c.ts_type, c.size_mb, c.used_mb, c.used_pct,
-                c.autoextensible, c.free_gb, c.status,
-                TO_CHAR(c.collected_at,'YYYY-MM-DD HH24:MI:SS')
-         FROM dbops_admin.cur_tablespace_status c ORDER BY c.db_id, c.ts_name`;
+    const cur = dbId   // D3c2: the statements are fixed text in the catalogue
+      ? CUR_SQL.CAPACITY_SELECT_TABLESPACE_STATUS_BY_DB
+      : CUR_SQL.CAPACITY_SELECT_TABLESPACE_STATUS_ALL;
     const cr = await conn.execute(cur, dbId ? [Number(dbId)] : []);
     // 2) growth/prediction per (db, tablespace). Batch 40 (migration 044): MET_TABLESPACE_CAPACITY_V, one row per tablespace,
     //    REGR_SLOPE of the daily used % (MET_TABLESPACE_1D) over the last 90 days. Before 044 is applied (view missing or not
     //    granted) the old MET_TABLESPACE_DAILY_MV query below is used, unchanged.
-    const growV = `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
-                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
-         FROM dbops_admin.met_tablespace_capacity_v m` + (dbId ? ` WHERE m.database_id = :id` : '');
+    const growV = MET_SQL.selectCapacityGrowthView(!!dbId);
     const grow = dbId
-      ? `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
-                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
-         FROM dbops_admin.met_tablespace_daily_mv m
-         WHERE m.database_id = :id
-           AND m.day_bucket = (SELECT MAX(m2.day_bucket)
-                                FROM dbops_admin.met_tablespace_daily_mv m2
-                               WHERE m2.database_id = m.database_id
-                                 AND m2.tablespace_name = m.tablespace_name)`
-      : `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
-                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
-         FROM dbops_admin.met_tablespace_daily_mv m
-         WHERE m.day_bucket = (SELECT MAX(m2.day_bucket)
-                                FROM dbops_admin.met_tablespace_daily_mv m2
-                               WHERE m2.database_id = m.database_id
-                                 AND m2.tablespace_name = m.tablespace_name)`;
+      ? MET_SQL.CAPACITY_SELECT_DAILY_MV_BY_DB
+      : MET_SQL.CAPACITY_SELECT_DAILY_MV_ALL;
     let gr;
     try { gr = await conn.execute(growV, dbId ? [Number(dbId)] : []); }
     catch (e) {

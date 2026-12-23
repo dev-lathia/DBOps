@@ -227,51 +227,17 @@ export async function list(opts = {}) {
   try {
     const out = [];
     if (wantEvents) {
-      const b = { before, n: limit + 1 };
-      let w = 'event_at < :before';
-      if (from) { w += ' AND event_at >= :fromTs'; b.fromTs = from; }
-      if (to) { w += ' AND event_at < :toTs'; b.toTs = to; }
-      if (f.actor) { w += ' AND LOWER(actor_name) = :actor'; b.actor = f.actor.toLowerCase(); }
-      if (f.outcome) { w += ' AND outcome = :outc'; b.outc = f.outcome; }
-      if (f.action) { w += ' AND action = :actn'; b.actn = f.action; }
-      if (f.ip) { w += ' AND client_ip = :cip'; b.cip = f.ip; }
-      if (f.targetType) { w += ' AND target_type = :ttype'; b.ttype = f.targetType; }
-      if (f.targetId != null) { w += ' AND target_id = :tid'; b.tid = f.targetId; }
-      const ec = cats.filter((c) => c !== 'ACTION');
-      if (ec.length) { w += ' AND category IN (' + ec.map((c, i) => { b['c' + i] = c; return ':c' + i; }).join(',') + ')'; }
-      if (q) { w += ` AND LOWER(action || ' ' || NVL(target_label, '') || ' ' || NVL(actor_name, '') || ' ' || NVL(detail, '')) LIKE :q ESCAPE '\\'`; b.q = q; }
+      const ev = AUDIT_SQL.selectEventsPage({ before, limit, from, to, f, cats, q });   // D3c2: WHERE + binds built in the catalogue
       try {
-        const r = await conn.execute(
-          `SELECT id, event_at, category, action, outcome, actor_user_id, actor_name, target_type, target_id, target_label, detail, client_ip, user_agent
-           FROM dbops_admin.audit_events WHERE ${w} ORDER BY event_at DESC, id DESC FETCH FIRST :n ROWS ONLY`, b);
+        const r = await conn.execute(ev.sql, ev.binds);
         for (const x of r.rows) out.push({ key: 'evt-' + x[0], kind: 'event', at: iso(x[1]), category: x[2], action: x[3], outcome: x[4], actorId: x[5] != null ? Number(x[5]) : null,
           actor: x[6], targetType: x[7], targetId: x[8] != null ? Number(x[8]) : null, target: x[9], summary: x[10], ip: x[11], userAgent: x[12], durationMs: null });
       } catch (e) { if (!/ORA-00942/.test(String(e.message))) throw e; }
     }
     if (wantJobs) {
       const hasIp = await runLogHasIp(conn);
-      const b = { before, n: limit + 1 };
-      let w = 'j.started_at < :before';
-      if (from) { w += ' AND j.started_at >= :fromTs'; b.fromTs = from; }
-      if (to) { w += ' AND j.started_at < :toTs'; b.toTs = to; }
-      if (f.actor) { w += ' AND LOWER(u.name) = :actor'; b.actor = f.actor.toLowerCase(); }
-      if (f.outcome) { const sts = Object.keys(JOB_OUTCOME).filter((k) => JOB_OUTCOME[k] === f.outcome); w += ' AND j.status IN (' + sts.map((x, i) => { b['js' + i] = x; return ':js' + i; }).join(',') + ')'; }
-      if (f.action) { w += ' AND a.name = :actn'; b.actn = f.action; }
-      if (f.targetType) { w += ' AND j.target_type = :ttype'; b.ttype = f.targetType; }
-      if (f.targetId != null) { w += ' AND j.target_id = :tid'; b.tid = f.targetId; }
-      if (f.ip) { if (hasIp) { w += ' AND j.client_ip = :cip'; b.cip = f.ip; } else w += ' AND 1 = 0'; }
-      if (!opts.includeReads) w += " AND a.lane = 'WRITE'";
-      if (q) { w += ` AND LOWER(NVL(a.name, '') || ' ' || NVL(u.name, '') || ' ' || NVL(s.hostname, '') || ' ' || NVL(d.db_name, '') || ' ' || NVL(DBMS_LOB.SUBSTR(j.parameters_used, 300, 1), '')) LIKE :q ESCAPE '\\'`; b.q = q; }
-      const r = await conn.execute(
-        `SELECT j.id, a.name, a.lane, j.action_version, j.target_type, j.target_id, j.status, j.actor_user_id, u.name, j.started_at, j.finished_at,
-                j.ticket_ref, DBMS_LOB.SUBSTR(j.parameters_used, 300, 1), ${hasIp ? 'j.client_ip' : 'CAST(NULL AS VARCHAR2(64))'},
-                CASE j.target_type WHEN 'SERVER' THEN s.hostname WHEN 'DATABASE' THEN d.db_name END
-         FROM dbops_admin.act_run_log j
-         LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id
-         LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id
-         LEFT JOIN dbops_admin.reg_servers s ON j.target_type = 'SERVER' AND s.id = j.target_id
-         LEFT JOIN dbops_admin.reg_databases d ON j.target_type = 'DATABASE' AND d.id = j.target_id
-         WHERE ${w} ORDER BY j.started_at DESC, j.id DESC FETCH FIRST :n ROWS ONLY`, b);
+      const jb = ACT_SQL.selectJobsPage({ before, limit, from, to, f, q, hasIp, includeReads: opts.includeReads, jobOutcome: JOB_OUTCOME });   // D3c2
+      const r = await conn.execute(jb.sql, jb.binds);
       for (const x of r.rows) {
         const dur = x[9] && x[10] ? Math.max(0, new Date(x[10]) - new Date(x[9])) : null;
         out.push({ key: 'job-' + x[0], kind: 'job', at: iso(x[9]), category: 'ACTION', action: x[1] || 'action #' + x[0], lane: x[2], version: x[3] != null ? Number(x[3]) : null,
@@ -300,13 +266,7 @@ export async function getEntry(key) {
       return { key, kind: 'event', id: Number(x[0]), at: iso(x[1]), category: x[2], action: x[3], outcome: x[4], actorId: x[5], actor: x[6], targetType: x[7], targetId: x[8], target: x[9], detail: x[10], ip: x[11], userAgent: x[12] };
     }
     const hasIp = await runLogHasIp(conn);
-    const r = await conn.execute(
-      `SELECT j.id, a.name, a.lane, j.action_version, j.target_type, j.target_id, j.status, j.actor_user_id, u.name, j.started_at, j.dispatched_at, j.finished_at, j.ticket_ref,
-              j.parameters_used, j.output, j.before_state, j.after_state, ${hasIp ? 'j.client_ip' : 'CAST(NULL AS VARCHAR2(64))'},
-              CASE j.target_type WHEN 'SERVER' THEN s.hostname WHEN 'DATABASE' THEN d.db_name END
-       FROM dbops_admin.act_run_log j LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id
-       LEFT JOIN dbops_admin.reg_servers s ON j.target_type = 'SERVER' AND s.id = j.target_id LEFT JOIN dbops_admin.reg_databases d ON j.target_type = 'DATABASE' AND d.id = j.target_id
-       WHERE j.id = :id`, { id: Number(m[2]) });
+    const r = await conn.execute(ACT_SQL.selectJobEntry(hasIp), { id: Number(m[2]) });   // D3c2
     if (!r.rows.length) throw Object.assign(new Error('not found'), { status: 404 });
     const x = r.rows[0];
     return { key, kind: 'job', id: Number(x[0]), category: 'ACTION', action: x[1], lane: x[2], version: x[3], targetType: x[4], targetId: x[5], target: x[18], status: x[6], outcome: JOB_OUTCOME[x[6]] || x[6],
@@ -345,7 +305,7 @@ export async function summary() {
 // Batch 23 — admin views: facets (filter dropdowns), people, sign-ins, CSV export.
 // All read-only over AUDIT_EVENTS / ACT_RUN_LOG; nothing new is written except the export's own audit record.
 // ---------------------------------------------------------------------------
-const rangeBind = (opts, col, b) => { let w = ''; if (opts.from) { w += ` AND ${col} >= :fromTs`; b.fromTs = new Date(opts.from); } if (opts.to) { w += ` AND ${col} < :toTs`; b.toTs = new Date(opts.to); } return w; };
+const rangeBind = AUDIT_SQL.rangeWhere;   // D3c2: the range fragment is built in the catalogue
 const isMissing = (e) => /ORA-00942/.test(String(e && e.message));
 
 // Distinct values for the filter dropdowns (people, actions, sources) within the chosen range.
@@ -355,11 +315,11 @@ export async function facets(opts = {}) {
     const actors = new Set(), actions = new Set(), ips = new Set();
     try {
       const b = {}; const r = rangeBind(opts, 'event_at', b);
-      const e = await conn.execute(`SELECT DISTINCT actor_name, action, client_ip FROM dbops_admin.audit_events WHERE 1 = 1${r} FETCH FIRST 2000 ROWS ONLY`, b);
+      const e = await conn.execute(AUDIT_SQL.selectEventFacets(r), b);
       for (const [a, act, ip] of e.rows) { if (a) actors.add(a); if (act) actions.add(act); if (ip) ips.add(ip); }
     } catch (e) { if (!isMissing(e)) throw e; }
     const b2 = {}; const r2 = rangeBind(opts, 'j.started_at', b2);
-    const j = await conn.execute(`SELECT DISTINCT u.name, a.name FROM dbops_admin.act_run_log j LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id WHERE a.lane = 'WRITE'${r2} FETCH FIRST 2000 ROWS ONLY`, b2);
+    const j = await conn.execute(ACT_SQL.selectJobFacets(r2), b2);
     for (const [u, a] of j.rows) { if (u) actors.add(u); if (a) actions.add(a); }
     const sort = (x) => [...x].sort((p, q) => String(p).localeCompare(String(q)));
     return { actors: sort(actors), actions: sort(actions), ips: sort(ips) };
@@ -375,7 +335,7 @@ export async function people(opts = {}) {
     const bump = (r, at, ip) => { if (at && (!r.lastAt || at > r.lastAt)) { r.lastAt = at; if (ip) r.lastIp = ip; } };
     try {
       const b = {}; const rr = rangeBind(opts, 'event_at', b);
-      const e = await conn.execute(`SELECT actor_name, category, action, outcome, COUNT(*), MAX(event_at) FROM dbops_admin.audit_events WHERE 1 = 1${rr} GROUP BY actor_name, category, action, outcome`, b);
+      const e = await conn.execute(AUDIT_SQL.selectEventPeople(rr), b);
       for (const [name, cat, act, out, n, at] of e.rows) {
         const r = get(name); const c = Number(n);
         if (cat === 'AUTH' && act === 'login') r.signIns += c; else if (cat === 'AUTH' && act === 'login_failed') r.signInsFailed += c;
@@ -384,11 +344,11 @@ export async function people(opts = {}) {
         bump(r, iso(at));
       }
       // last source IP per person (one cheap query over the newest rows of each person in range)
-      const l = await conn.execute(`SELECT actor_name, client_ip, MAX(event_at) FROM dbops_admin.audit_events WHERE actor_name IS NOT NULL${rr} GROUP BY actor_name, client_ip`, b);
+      const l = await conn.execute(AUDIT_SQL.selectEventPeopleIps(rr), b);
       for (const [name, ip, at] of l.rows) { const r = get(name); const t = iso(at); if (ip && (!r._ipAt || t > r._ipAt)) { r._ipAt = t; r.lastIp = ip; } }
     } catch (e) { if (!isMissing(e)) throw e; }
     const b2 = {}; const r2 = rangeBind(opts, 'j.started_at', b2);
-    const j = await conn.execute(`SELECT u.name, j.status, COUNT(*), MAX(j.started_at) FROM dbops_admin.act_run_log j JOIN dbops_admin.act_catalog a ON a.id = j.action_id LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id WHERE a.lane = 'WRITE'${r2} GROUP BY u.name, j.status`, b2);
+    const j = await conn.execute(ACT_SQL.selectJobPeople(r2), b2);
     for (const [name, st, n, at] of j.rows) { const r = get(name); const c = Number(n); r.actions += c; if (st === 'FAILED' || st === 'TIMED_OUT') r.failed += c; if (st === 'REJECTED') r.denied += c; bump(r, iso(at)); }
     const rows = [...map.values()].map((r) => { delete r._ipAt; return r; });
     rows.sort((a, b) => (a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0));
@@ -403,12 +363,9 @@ export async function signins(opts = {}) {
     const out = { byIp: [], byUser: [], ready: true };
     try {
       const b = {}; const rr = rangeBind(opts, 'event_at', b);
-      const ip = await conn.execute(`SELECT client_ip, SUM(CASE WHEN action = 'login' THEN 1 ELSE 0 END), SUM(CASE WHEN action = 'login_failed' THEN 1 ELSE 0 END), COUNT(DISTINCT CASE WHEN action = 'login_failed' THEN actor_name END), MAX(event_at)
-        FROM dbops_admin.audit_events WHERE category = 'AUTH' AND action IN ('login', 'login_failed')${rr} GROUP BY client_ip ORDER BY 3 DESC, 5 DESC FETCH FIRST 100 ROWS ONLY`, b);
+      const ip = await conn.execute(AUDIT_SQL.selectSigninsByIp(rr), b);
       out.byIp = ip.rows.map((x) => ({ ip: x[0], ok: Number(x[1]), failed: Number(x[2]), accounts: Number(x[3]), lastAt: iso(x[4]) }));
-      const us = await conn.execute(`SELECT actor_name, SUM(CASE WHEN action = 'login' THEN 1 ELSE 0 END), SUM(CASE WHEN action = 'login_failed' THEN 1 ELSE 0 END), COUNT(DISTINCT client_ip), MAX(event_at),
-          MAX(CASE WHEN action = 'login' THEN event_at END)
-        FROM dbops_admin.audit_events WHERE category = 'AUTH' AND action IN ('login', 'login_failed') AND actor_name IS NOT NULL${rr} GROUP BY actor_name ORDER BY 3 DESC, 5 DESC FETCH FIRST 200 ROWS ONLY`, b);
+      const us = await conn.execute(AUDIT_SQL.selectSigninsByUser(rr), b);
       out.byUser = us.rows.map((x) => ({ actor: x[0], ok: Number(x[1]), failed: Number(x[2]), ips: Number(x[3]), lastAt: iso(x[4]), lastOkAt: iso(x[5]) }));
     } catch (e) { if (isMissing(e)) out.ready = false; else throw e; }
     return out;

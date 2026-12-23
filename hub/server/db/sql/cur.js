@@ -4,6 +4,7 @@
 // Statements built at run time (variable WHERE clauses, IN lists, column lists) stay at their call sites for now (D3c2).
 // A new fixed statement for these tables goes HERE, not inline.
 // Tables: cur_arch_status, cur_db_status, cur_filesystem_status, cur_pdb_status, cur_rman_status, cur_server_status, cur_session_status, cur_tablespace_status, reg_databases, reg_pdbs, reg_servers
+import { STALE_AGENT_SERVERS } from './agt.js';   // D3c2: shared fragment
 
 // auth.js listCurServer
 export const LIST_CUR_SERVER_SELECT_SERVER_STATUS = `SELECT server_id, hostname, os, cpu_pct, mem_used_pct, mem_used_gb, mem_total_gb,
@@ -173,3 +174,62 @@ export const ARCH_HISTORY_SELECT_ARCH_STATUS = `SELECT fra_pct, fra_used_gb, fra
 // services/reads.js backupHistory
 export const BACKUP_HISTORY_SELECT_RMAN_STATUS = `SELECT jobs_90d, ROUND((SYSDATE - CAST(last_db_ok_at AS DATE)) * 24, 1), ROUND((SYSDATE - CAST(last_arch_ok_at AS DATE)) * 24, 1),
                 failed_7d, warned_7d, running_jobs, last_type, last_status, collected_at FROM dbops_admin.cur_rman_status WHERE db_id = :1`;
+
+// ---- Built at run time (D3c2, Batch 51), or fixed text assembled from parts. Each makes exactly the text (and binds) its
+// call site made before. Builders are lowerCamel; fixed statements are UPPER.
+
+// auth.js listCurDb — the CUR_DB_STATUS columns: base (always there) and ext (batch 12, migration 020). The same arrays
+// name the fields of the result object, so they are exported and used by the call site too.
+export const CUR_DB_BASE_COLS = ['db_id','db_name','instance_status','open_mode','log_mode','status','listener_status','uptime'];
+export const CUR_DB_EXT_COLS = ['db_role','db_version','is_cdb','db_unique_name','host_name','startup_time','db_size_gb','pdb_count','status_detail','down_since'];
+export const selectCurDb = (base, ext) => `SELECT ${base.join(', ')}, ${ext.slice(0, 9).join(', ')}, TO_CHAR(down_since,'YYYY-MM-DD"T"HH24:MI:SS'),
+                TO_CHAR(collected_at,'YYYY-MM-DD"T"HH24:MI:SS') FROM dbops_admin.cur_db_status WHERE db_id = :1`;
+export const selectCurDbBase = (base) => `SELECT ${base.join(', ')}, TO_CHAR(collected_at,'YYYY-MM-DD"T"HH24:MI:SS') FROM dbops_admin.cur_db_status WHERE db_id = :1`;
+
+// auth.js collectorsStatus — latest collected_at of one CUR_ table for one id (t and idcol are fixed names from the
+// call site; idval goes through Number()).
+export const selectLatestCollected = (t, idcol, idval) => `SELECT MAX(TO_CHAR(collected_at, 'HH24:MI:SS')), MAX(collected_at) FROM dbops_admin.` + t + ` WHERE ` + idcol + ` = ` + Number(idval) + ``;
+
+// services/collectorsConfig.js listCollectors — last report, count and "heard from within thr seconds" of one CUR_ table
+// (tbl: cur_server_status | cur_db_status; thr: a number computed from the interval).
+export const selectCollectorFreshness = (tbl, thr) => `SELECT MAX(collected_at), COUNT(*), NVL(SUM(CASE WHEN collected_at > SYSTIMESTAMP - NUMTODSINTERVAL(${thr}, 'SECOND') THEN 1 ELSE 0 END), 0) FROM dbops_admin.${tbl}`;
+
+// services/ingest.js ingestTelemetry — drop the file systems the server no longer reports. Returns { sql, binds }.
+export function deleteFilesystemsNotReported(sid, fsList) {
+  const keep = fsList.map((f, i) => ':m' + i);
+  const kb = { sid }; fsList.forEach((f, i) => { kb['m' + i] = f.mount; });
+  return { sql: `DELETE FROM dbops_admin.cur_filesystem_status WHERE server_id = :sid` + (keep.length ? ` AND mount_point NOT IN (` + keep.join(',') + `)` : ''), binds: kb };
+}
+
+// services/ingest.js ingestOneDb — drop the PDB rows the CDB no longer reports (seen is not empty). Returns { sql, binds }.
+export function deletePdbStatusNotReported(did, seen) {
+  const ph = seen.map((_, i) => ':p' + i).join(',');
+  const b = { d: did }; seen.forEach((x, i) => { b['p' + i] = x; });
+  return { sql: `DELETE FROM dbops_admin.cur_pdb_status WHERE db_id = :d AND pdb_name NOT IN (${ph})`, binds: b };
+}
+
+// services/ingest.js ingestOneDb — "p hours ago" as a timestamp, NULL when the bind is NULL (RMAN status and jobs).
+export const hoursAgo = (p) => `CASE WHEN :${p} IS NULL THEN NULL ELSE SYSTIMESTAMP - NUMTODSINTERVAL(:${p}, 'HOUR') END`;
+const ago = hoursAgo;
+export const INGEST_ONE_DB_MERGE_RMAN_STATUS = `MERGE INTO dbops_admin.cur_rman_status c USING (SELECT :d AS db_id FROM dual) src ON (c.db_id = src.db_id)
+         WHEN MATCHED THEN UPDATE SET c.jobs_90d = :jobs, c.last_db_ok_at = ${ago('dbh')}, c.last_full_ok_at = ${ago('fh')}, c.last_incr_ok_at = ${ago('ih')},
+           c.last_arch_ok_at = ${ago('ah')}, c.failed_7d = :f7, c.warned_7d = :w7, c.running_jobs = :run, c.last_type = :lt, c.last_status = :ls,
+           c.last_job_at = ${ago('lh')}, c.collected_at = SYSTIMESTAMP
+         WHEN NOT MATCHED THEN INSERT (db_id, jobs_90d, last_db_ok_at, last_full_ok_at, last_incr_ok_at, last_arch_ok_at, failed_7d, warned_7d, running_jobs,
+           last_type, last_status, last_job_at, collected_at)
+         VALUES (:d, :jobs, ${ago('dbh')}, ${ago('fh')}, ${ago('ih')}, ${ago('ah')}, :f7, :w7, :run, :lt, :ls, ${ago('lh')}, SYSTIMESTAMP)`;
+
+// services/agentBus.js sweepOffline — current state of servers whose agent went silent (bind :secs).
+export const SWEEP_OFFLINE_UPDATE_SERVER_STATUS = `UPDATE dbops_admin.cur_server_status SET status = 'OFFLINE'
+       WHERE status <> 'OFFLINE' AND server_id IN (` + STALE_AGENT_SERVERS + `)`;
+
+// services/capacity.js listCapacityTablespaces — current tablespace state, for one database (bind :id, positional) or all.
+export const CAPACITY_SELECT_TABLESPACE_STATUS_BY_DB = `SELECT c.db_id, c.ts_name, c.ts_type, c.size_mb, c.used_mb, c.used_pct,
+                c.autoextensible, c.free_gb, c.status,
+                TO_CHAR(c.collected_at,'YYYY-MM-DD HH24:MI:SS')
+         FROM dbops_admin.cur_tablespace_status c
+         WHERE c.db_id = :id ORDER BY c.ts_name`;
+export const CAPACITY_SELECT_TABLESPACE_STATUS_ALL = `SELECT c.db_id, c.ts_name, c.ts_type, c.size_mb, c.used_mb, c.used_pct,
+                c.autoextensible, c.free_gb, c.status,
+                TO_CHAR(c.collected_at,'YYYY-MM-DD HH24:MI:SS')
+         FROM dbops_admin.cur_tablespace_status c ORDER BY c.db_id, c.ts_name`;

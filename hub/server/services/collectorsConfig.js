@@ -5,6 +5,7 @@ import { httpErr } from '../lib/util.js';
 import { COLLECTOR_DEFS, DSN_RE, SCHED_CACHE_MS, SID_RE } from '../config/constants.js';
 import * as CFG_SQL from '../db/sql/cfg.js';   // D3c: SQL catalogue
 import * as REG_SQL from '../db/sql/reg.js';   // D3c: SQL catalogue
+import * as CUR_SQL from '../db/sql/cur.js';   // D3c: SQL catalogue
 
 export let schedCache = { at: 0, rows: null };
 export function invalidateAgentConfig() { schedCache = { at: 0, rows: null }; cfgCache.clear(); }
@@ -55,7 +56,7 @@ export async function listCollectors() {
       let last = null, total = 0, fresh = 0;
       try {
         const r = await conn.execute(
-          `SELECT MAX(collected_at), COUNT(*), NVL(SUM(CASE WHEN collected_at > SYSTIMESTAMP - NUMTODSINTERVAL(${thr}, 'SECOND') THEN 1 ELSE 0 END), 0) FROM dbops_admin.${tbl}`);
+          CUR_SQL.selectCollectorFreshness(tbl, thr));   // D3c2
         last = r.rows[0][0] ? new Date(r.rows[0][0]).toISOString() : null; total = Number(r.rows[0][1]); fresh = Number(r.rows[0][2]);
       } catch (_) {}
       out.push({ key, label: def.label, description: def.desc, interval_seconds: cur.interval, enabled: def.lockedOn ? true : cur.enabled,

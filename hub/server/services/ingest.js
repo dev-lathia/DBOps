@@ -99,10 +99,8 @@ export async function ingestTelemetry(p) {
             { sid, mp: f.mount, dev: f.device, ft: f.fstype, sz: f.size_gb, ug: f.used_gb, up: f.pct,
               dev2: f.device, ft2: f.fstype, sz2: f.size_gb, ug2: f.used_gb, up2: f.pct });
         }
-        const keep = fsList.map((f, i) => ':m' + i);
-        const kb = { sid }; fsList.forEach((f, i) => { kb['m' + i] = f.mount; });
-        await conn.execute(
-          `DELETE FROM dbops_admin.cur_filesystem_status WHERE server_id = :sid` + (keep.length ? ` AND mount_point NOT IN (` + keep.join(',') + `)` : ''), kb);
+        const gone = CUR_SQL.deleteFilesystemsNotReported(sid, fsList);   // D3c2: text + :m0.. binds built in the catalogue
+        await conn.execute(gone.sql, gone.binds);
       } catch (e) { if (!/ORA-00942/.test(String(e.message))) console.error('[agent] filesystem upsert:', e.message); }
     }
 
@@ -284,9 +282,8 @@ export async function ingestOneDb(conn, db) {
       //       by the DOWNISH branch below, so it never reaches here.
       {
         if (seen.length) {
-          const ph = seen.map((_, i) => ':p' + i).join(',');
-          const b = { d: did }; seen.forEach((x, i) => { b['p' + i] = x; });
-          await conn.execute(`DELETE FROM dbops_admin.cur_pdb_status WHERE db_id = :d AND pdb_name NOT IN (${ph})`, b);
+          const gone = CUR_SQL.deletePdbStatusNotReported(did, seen);   // D3c2
+          await conn.execute(gone.sql, gone.binds);
         } else {
           await conn.execute(CUR_SQL.INGEST_ONE_DB_DELETE_PDB_STATUS, { d: did });
           // also drop any rogue registry PDB rows for this db (a non-CDB must have zero)
@@ -360,16 +357,9 @@ export async function ingestOneDb(conn, db) {
     const last = bk.last || {};
     const v = { d: did, jobs: n(bk.jobs_90d), dbh: hrs(bk.db_ok_h), fh: hrs(bk.full_ok_h), ih: hrs(bk.incr_ok_h), ah: hrs(bk.arch_ok_h),
                 f7: n(bk.failed_7d), w7: n(bk.warned_7d), run: n(bk.running), lt: clip(last.type, 32), ls: clip(last.status, 40), lh: hrs(last.age_h) };
-    const ago = (p) => `CASE WHEN :${p} IS NULL THEN NULL ELSE SYSTIMESTAMP - NUMTODSINTERVAL(:${p}, 'HOUR') END`;
     try {
       await conn.execute(
-        `MERGE INTO dbops_admin.cur_rman_status c USING (SELECT :d AS db_id FROM dual) src ON (c.db_id = src.db_id)
-         WHEN MATCHED THEN UPDATE SET c.jobs_90d = :jobs, c.last_db_ok_at = ${ago('dbh')}, c.last_full_ok_at = ${ago('fh')}, c.last_incr_ok_at = ${ago('ih')},
-           c.last_arch_ok_at = ${ago('ah')}, c.failed_7d = :f7, c.warned_7d = :w7, c.running_jobs = :run, c.last_type = :lt, c.last_status = :ls,
-           c.last_job_at = ${ago('lh')}, c.collected_at = SYSTIMESTAMP
-         WHEN NOT MATCHED THEN INSERT (db_id, jobs_90d, last_db_ok_at, last_full_ok_at, last_incr_ok_at, last_arch_ok_at, failed_7d, warned_7d, running_jobs,
-           last_type, last_status, last_job_at, collected_at)
-         VALUES (:d, :jobs, ${ago('dbh')}, ${ago('fh')}, ${ago('ih')}, ${ago('ah')}, :f7, :w7, :run, :lt, :ls, ${ago('lh')}, SYSTIMESTAMP)`, v);
+        CUR_SQL.INGEST_ONE_DB_MERGE_RMAN_STATUS, v);   // D3c2: fixed text, its "hours ago" parts are built in the catalogue
       for (const j of (Array.isArray(bk.jobs) ? bk.jobs.slice(0, 50) : [])) {
         if (!j || typeof j !== 'object') continue;
         const key = Number(j.session_key); if (!Number.isInteger(key) || key <= 0) continue;
@@ -377,11 +367,7 @@ export async function ingestOneDb(conn, db) {
         if (prev === st && !/^RUNNING/.test(st)) continue;                     // unchanged and finished: nothing to write
         rmanSeen.set(mk, st); if (rmanSeen.size > 5000) rmanSeen.clear();
         await conn.execute(
-          `MERGE INTO dbops_admin.met_rman_jobs t USING (SELECT :d AS database_id, :k AS session_key FROM dual) s
-             ON (t.database_id = s.database_id AND t.session_key = s.session_key)
-           WHEN MATCHED THEN UPDATE SET t.input_type = :ty, t.status = :st, t.elapsed_s = :el, t.input_gb = :ig, t.output_gb = :og, t.device = :dv, t.updated_at = SYSTIMESTAMP
-           WHEN NOT MATCHED THEN INSERT (database_id, session_key, input_type, status, start_time, elapsed_s, input_gb, output_gb, device)
-             VALUES (:d, :k, :ty, :st, ${ago('sa')}, :el, :ig, :og, :dv)`,
+          MET_SQL.INGEST_ONE_DB_MERGE_RMAN_JOBS,
           { d: did, k: key, ty: clip(j.type, 32), st, sa: hrs(j.start_age_h), el: n(j.elapsed_s), ig: n(j.input_gb), og: n(j.output_gb), dv: clip(j.device, 32) });
       }
       if (Date.now() - (rmanTrimmed.get(did) || 0) > 3600e3) {          // keep the history bounded: 365 days, trimmed at most hourly per database
@@ -447,8 +433,8 @@ export async function saveDbAccounts(conn, did, list) {
   }
   // accounts no longer present in that database (dropped) leave the table
   if (seen.length) {
-    const b = { d: did }; seen.forEach((u, i) => { b['n' + i] = u; });
-    await conn.execute(`DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d AND username NOT IN (${seen.map((_, i) => ':n' + i).join(', ')})`, b);
+    const gone = REG_SQL.deleteDbAccountsNotReported(did, seen);   // D3c2
+    await conn.execute(gone.sql, gone.binds);
   } else {
     await conn.execute(REG_SQL.SAVE_DB_ACCOUNTS_DELETE_DB_CREDENTIAL_META, { d: did });
   }

@@ -272,14 +272,9 @@ export async function serverSetupState(serverId) {
   const sid = Number(serverId);
   const conn = await (await getPool()).getConnection();
   try {
-    const sql = (cols) => `SELECT s.hostname, s.environment, ${cols}, s.ip, s.os, s.install_path, s.persistence_tier, s.verification_status, s.owner, s.tags,
-         (SELECT status FROM dbops_admin.agt_credentials c WHERE c.server_id = s.id ORDER BY c.id DESC FETCH FIRST 1 ROWS ONLY),
-         (SELECT reported_version FROM dbops_admin.agt_credentials c WHERE c.server_id = s.id ORDER BY c.id DESC FETCH FIRST 1 ROWS ONLY),
-         (SELECT MAX(t.expires_at) FROM dbops_admin.agt_enrollment_tokens t WHERE t.server_id = s.id AND t.used_at IS NULL AND t.expires_at > SYSTIMESTAMP)
-         FROM dbops_admin.reg_servers s WHERE s.id = :sid`;
-    let r;
-    try { r = await conn.execute(sql('s.setup_done, s.agent_hostname'), { sid }); }
-    catch (e) { if (!/ORA-00904/.test(String(e.message))) throw e; r = await conn.execute(sql('1, NULL'), { sid }); }
+    let r;   // D3c2: both versions of the statement are fixed text in the catalogue
+    try { r = await conn.execute(REG_SQL.SERVER_SETUP_STATE_SELECT_SERVERS, { sid }); }
+    catch (e) { if (!/ORA-00904/.test(String(e.message))) throw e; r = await conn.execute(REG_SQL.SERVER_SETUP_STATE_SELECT_SERVERS_OLD, { sid }); }
     if (!r.rows.length) throw Object.assign(new Error('server not found'), { status: 404 });
     const [host, env, setupDone, agentHost, ip, os, ipath, tier, vs, owner, tags, cred, ver, tokExp] = r.rows[0];
     let state;

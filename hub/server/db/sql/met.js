@@ -4,6 +4,7 @@
 // Statements built at run time (variable WHERE clauses, IN lists, column lists) stay at their call sites for now (D3c2).
 // A new fixed statement for these tables goes HERE, not inline.
 // Tables: met_arch_raw, met_db_raw, met_rman_jobs, met_server_raw, met_status_transitions, met_tablespace_raw, reg_databases
+import { hoursAgo as ago } from './cur.js';   // D3c2: shared fragment
 
 // services/alerts.js listAlerts
 export const LIST_ALERTS_SELECT_STATUS_TRANSITIONS = `SELECT entity_type, entity_id, entity_name, from_status, to_status, detail, changed_at
@@ -46,3 +47,35 @@ export const ARCH_HISTORY_SELECT_ARCH_RAW = `SELECT metric_time, fra_pct, fra_us
 // services/reads.js backupHistory
 export const BACKUP_HISTORY_SELECT_RMAN_JOBS = `SELECT session_key, input_type, status, start_time, elapsed_s, input_gb, output_gb FROM dbops_admin.met_rman_jobs
           WHERE database_id = :d AND start_time >= SYSTIMESTAMP - NUMTODSINTERVAL(:n, 'DAY') ORDER BY start_time FETCH FIRST 500 ROWS ONLY`;
+
+// ---- Built at run time (D3c2, Batch 51), or fixed text assembled from parts. Each makes exactly the text its call site
+// made before. Builders are lowerCamel; fixed statements are UPPER.
+
+// services/ingest.js ingestOneDb — one RMAN job, stored once and updated while it runs.
+export const INGEST_ONE_DB_MERGE_RMAN_JOBS = `MERGE INTO dbops_admin.met_rman_jobs t USING (SELECT :d AS database_id, :k AS session_key FROM dual) s
+             ON (t.database_id = s.database_id AND t.session_key = s.session_key)
+           WHEN MATCHED THEN UPDATE SET t.input_type = :ty, t.status = :st, t.elapsed_s = :el, t.input_gb = :ig, t.output_gb = :og, t.device = :dv, t.updated_at = SYSTIMESTAMP
+           WHEN NOT MATCHED THEN INSERT (database_id, session_key, input_type, status, start_time, elapsed_s, input_gb, output_gb, device)
+             VALUES (:d, :k, :ty, :st, ${ago('sa')}, :el, :ig, :og, :dv)`;
+
+// services/capacity.js listCapacityTablespaces — growth / prediction per tablespace, for one database (byDb: bind :id) or all.
+// From MET_TABLESPACE_CAPACITY_V (migration 044) ...
+export const selectCapacityGrowthView = (byDb) => `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
+                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
+         FROM dbops_admin.met_tablespace_capacity_v m` + (byDb ? ` WHERE m.database_id = :id` : '');
+// ... and the older MET_TABLESPACE_DAILY_MV query, used when the view is not there.
+export const CAPACITY_SELECT_DAILY_MV_BY_DB = `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
+                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
+         FROM dbops_admin.met_tablespace_daily_mv m
+         WHERE m.database_id = :id
+           AND m.day_bucket = (SELECT MAX(m2.day_bucket)
+                                FROM dbops_admin.met_tablespace_daily_mv m2
+                               WHERE m2.database_id = m.database_id
+                                 AND m2.tablespace_name = m.tablespace_name)`;
+export const CAPACITY_SELECT_DAILY_MV_ALL = `SELECT m.database_id, m.tablespace_name, m.avg_used_pct, m.avg_free_gb,
+                m.avg_total_gb, m.hist_days, m.growth_pct_per_day, m.predicted_full_date
+         FROM dbops_admin.met_tablespace_daily_mv m
+         WHERE m.day_bucket = (SELECT MAX(m2.day_bucket)
+                                FROM dbops_admin.met_tablespace_daily_mv m2
+                               WHERE m2.database_id = m.database_id
+                                 AND m2.tablespace_name = m.tablespace_name)`;

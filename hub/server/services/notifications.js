@@ -35,11 +35,7 @@ export async function notifyEvent(ev) {
 // Who may see an event: environment-scoped like everything else. Events with no environment (admin/system
 // events such as "invite sent") are for users who hold manage.users.
 export function notifVisibility(user) {
-  if (!user || !user.envs || !user.envs.length) return { sql: '1 = 0', binds: {} };
-  const mgr = (user.perms || []).includes('manage.users');
-  if (user.envs.includes('ALL')) return { sql: mgr ? '1 = 1' : 'environment IS NOT NULL', binds: {} };
-  const binds = {}; const names = user.envs.map((e, i) => { binds['ve' + i] = e; return ':ve' + i; });
-  return { sql: '(environment IN (' + names.join(',') + ')' + (mgr ? ' OR environment IS NULL' : '') + ')', binds };
+  return NTF_SQL.notificationVisibility(user && user.envs, user && user.perms);   // D3c2: built in the catalogue
 }
 export async function listNotifications(user, opts = {}) {
   const uid = Number(user.userId != null ? user.userId : user.id);
@@ -50,13 +46,10 @@ export async function listNotifications(user, opts = {}) {
     let seen = 0;
     try { const st = await conn.execute(NTF_SQL.LIST_NOTIFICATIONS_SELECT_STATE, { u: uid }); seen = st.rows.length ? Number(st.rows[0][0]) : 0; }
     catch (e) { if (/ORA-00942/.test(String(e.message))) return { items: [], unread: 0, lastSeen: 0, ready: false }; throw e; }
-    const sevSql = opts.severity && NOTIF_SEV.includes(opts.severity) ? ' AND severity = :sv' : '';
-    const b = { ...vis.binds, n: lim }; if (sevSql) b.sv = opts.severity;
-    const r = await conn.execute(
-      `SELECT id, created_at, severity, category, title, message, environment, server_id, database_id
-       FROM dbops_admin.notifications WHERE ${vis.sql}${sevSql} ORDER BY id DESC FETCH FIRST :n ROWS ONLY`, b);
-    const uc = await conn.execute(
-      `SELECT COUNT(*) FROM dbops_admin.notifications WHERE ${vis.sql} AND id > :seen`, { ...vis.binds, seen });
+    const bySev = !!(opts.severity && NOTIF_SEV.includes(opts.severity));
+    const b = { ...vis.binds, n: lim }; if (bySev) b.sv = opts.severity;
+    const r = await conn.execute(NTF_SQL.selectNotifications(vis, bySev), b);   // D3c2
+    const uc = await conn.execute(NTF_SQL.countUnreadNotifications(vis), { ...vis.binds, seen });
     return {
       ready: true, lastSeen: seen, unread: Number(uc.rows[0][0]),
       items: r.rows.map((x) => ({ id: Number(x[0]), at: x[1] ? new Date(x[1]).toISOString() : null, severity: x[2], category: x[3],

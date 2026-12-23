@@ -537,18 +537,17 @@ async function listCurServer(serverId) {
 async function listCurDb(dbId) {
   const conn = await (await getPool()).getConnection();
   try {
-    const base = ['db_id','db_name','instance_status','open_mode','log_mode','status','listener_status','uptime'];
-    const ext = ['db_role','db_version','is_cdb','db_unique_name','host_name','startup_time','db_size_gb','pdb_count','status_detail','down_since'];
+    const base = CUR_SQL.CUR_DB_BASE_COLS;   // D3c2: the column lists live in the catalogue
+    const ext = CUR_SQL.CUR_DB_EXT_COLS;
     let row, cols;
     try {   // batch 12 columns (migration 020)
       cols = [...base, ...ext, 'collected_at'];
       row = (await conn.execute(
-        `SELECT ${base.join(', ')}, ${ext.slice(0, 9).join(', ')}, TO_CHAR(down_since,'YYYY-MM-DD"T"HH24:MI:SS'),
-                TO_CHAR(collected_at,'YYYY-MM-DD"T"HH24:MI:SS') FROM dbops_admin.cur_db_status WHERE db_id = :1`, [Number(dbId)])).rows[0];
+        CUR_SQL.selectCurDb(base, ext), [Number(dbId)])).rows[0];
     } catch (_) {
       cols = [...base, 'collected_at'];
       row = (await conn.execute(
-        `SELECT ${base.join(', ')}, TO_CHAR(collected_at,'YYYY-MM-DD"T"HH24:MI:SS') FROM dbops_admin.cur_db_status WHERE db_id = :1`, [Number(dbId)])).rows[0];
+        CUR_SQL.selectCurDbBase(base), [Number(dbId)])).rows[0];
     }
     if (!row) return null;
     const o = {}; cols.forEach((c, i) => { o[c] = row[i]; });
@@ -619,7 +618,7 @@ async function collectorsStatus() {
   const out = {};
   try {
     const q = (t, idcol, idval) => conn.execute(
-      `SELECT MAX(TO_CHAR(collected_at, 'HH24:MI:SS')), MAX(collected_at) FROM dbops_admin.` + t + ` WHERE ` + idcol + ` = ` + Number(idval) + ``);
+      CUR_SQL.selectLatestCollected(t, idcol, idval));   // D3c2
     // Server (OS) telemetry
     let r = await q('cur_server_status', 'server_id', 1);
     out.server = { last: r.rows[0][0] || null, at: r.rows[0][1] ? new Date(r.rows[0][1]).toISOString() : null };

@@ -167,3 +167,84 @@ export const RUN_READ_SELECT_RUN_LOG = `SELECT id FROM dbops_admin.act_run_log
 // services/registry.js removeServer
 export const REMOVE_SERVER_SELECT_RUN_LOG = `SELECT COUNT(*) FROM dbops_admin.act_run_log WHERE target_type = 'SERVER' AND target_id = :1 AND status IN ('PENDING','RUNNING')
           AND started_at > SYSTIMESTAMP - INTERVAL '10' MINUTE`;
+
+// ---- Built at run time (D3c2, Batch 51). Each builder makes exactly the text (and binds) its call site made before.
+// Builders are lowerCamel; fixed statements above are UPPER.
+
+// audit.js list — one page of ACT_RUN_LOG with the user's filters. jobOutcome = audit.js JOB_OUTCOME (status -> outcome).
+// Returns { sql, binds }.
+export function selectJobsPage({ before, limit, from, to, f, q, hasIp, includeReads, jobOutcome }) {
+  const b = { before, n: limit + 1 };
+  let w = 'j.started_at < :before';
+  if (from) { w += ' AND j.started_at >= :fromTs'; b.fromTs = from; }
+  if (to) { w += ' AND j.started_at < :toTs'; b.toTs = to; }
+  if (f.actor) { w += ' AND LOWER(u.name) = :actor'; b.actor = f.actor.toLowerCase(); }
+  if (f.outcome) { const sts = Object.keys(jobOutcome).filter((k) => jobOutcome[k] === f.outcome); w += ' AND j.status IN (' + sts.map((x, i) => { b['js' + i] = x; return ':js' + i; }).join(',') + ')'; }
+  if (f.action) { w += ' AND a.name = :actn'; b.actn = f.action; }
+  if (f.targetType) { w += ' AND j.target_type = :ttype'; b.ttype = f.targetType; }
+  if (f.targetId != null) { w += ' AND j.target_id = :tid'; b.tid = f.targetId; }
+  if (f.ip) { if (hasIp) { w += ' AND j.client_ip = :cip'; b.cip = f.ip; } else w += ' AND 1 = 0'; }
+  if (!includeReads) w += " AND a.lane = 'WRITE'";
+  if (q) { w += ` AND LOWER(NVL(a.name, '') || ' ' || NVL(u.name, '') || ' ' || NVL(s.hostname, '') || ' ' || NVL(d.db_name, '') || ' ' || NVL(DBMS_LOB.SUBSTR(j.parameters_used, 300, 1), '')) LIKE :q ESCAPE '\\'`; b.q = q; }
+  return { sql: `SELECT j.id, a.name, a.lane, j.action_version, j.target_type, j.target_id, j.status, j.actor_user_id, u.name, j.started_at, j.finished_at,
+                j.ticket_ref, DBMS_LOB.SUBSTR(j.parameters_used, 300, 1), ${hasIp ? 'j.client_ip' : 'CAST(NULL AS VARCHAR2(64))'},
+                CASE j.target_type WHEN 'SERVER' THEN s.hostname WHEN 'DATABASE' THEN d.db_name END
+         FROM dbops_admin.act_run_log j
+         LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id
+         LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id
+         LEFT JOIN dbops_admin.reg_servers s ON j.target_type = 'SERVER' AND s.id = j.target_id
+         LEFT JOIN dbops_admin.reg_databases d ON j.target_type = 'DATABASE' AND d.id = j.target_id
+         WHERE ${w} ORDER BY j.started_at DESC, j.id DESC FETCH FIRST :n ROWS ONLY`, binds: b };
+}
+
+// audit.js getEntry — one job with its full CLOBs (hasIp: ACT_RUN_LOG has CLIENT_IP, migration 026).
+export const selectJobEntry = (hasIp) => `SELECT j.id, a.name, a.lane, j.action_version, j.target_type, j.target_id, j.status, j.actor_user_id, u.name, j.started_at, j.dispatched_at, j.finished_at, j.ticket_ref,
+              j.parameters_used, j.output, j.before_state, j.after_state, ${hasIp ? 'j.client_ip' : 'CAST(NULL AS VARCHAR2(64))'},
+              CASE j.target_type WHEN 'SERVER' THEN s.hostname WHEN 'DATABASE' THEN d.db_name END
+       FROM dbops_admin.act_run_log j LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id
+       LEFT JOIN dbops_admin.reg_servers s ON j.target_type = 'SERVER' AND s.id = j.target_id LEFT JOIN dbops_admin.reg_databases d ON j.target_type = 'DATABASE' AND d.id = j.target_id
+       WHERE j.id = :id`;
+
+// audit.js facets / people — write jobs in the range (r2 = rangeWhere(…, 'j.started_at', …), from db/sql/audit.js).
+export const selectJobFacets = (r2) => `SELECT DISTINCT u.name, a.name FROM dbops_admin.act_run_log j LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id WHERE a.lane = 'WRITE'${r2} FETCH FIRST 2000 ROWS ONLY`;
+export const selectJobPeople = (r2) => `SELECT u.name, j.status, COUNT(*), MAX(j.started_at) FROM dbops_admin.act_run_log j JOIN dbops_admin.act_catalog a ON a.id = j.action_id LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id WHERE a.lane = 'WRITE'${r2} GROUP BY u.name, j.status`;
+
+// services/agentBus.js ipParts — the optional CLIENT_IP column of a new ACT_RUN_LOG row: ip = the caller's address,
+// or null when there is none or the column does not exist yet. { col, val, binds } go into the insert builders below.
+export const runLogIpParts = (ip) => (ip ? { col: ', client_ip', val: ', :cip', binds: { cip: String(ip).slice(0, 64) } } : { col: '', val: '', binds: {} });
+
+// New ACT_RUN_LOG rows (ipp = runLogIpParts(…)). Four texts because the call sites were written differently; they are
+// kept byte-identical here so Oracle sees the same statements as before (merging them would only change whitespace).
+// services/agentBus.js triggerAction — a queued action (PENDING)
+export const insertRunLogAction = (ipp) => `INSERT INTO dbops_admin.act_run_log
+         (actor_user_id, target_type, target_id, action_id, action_version,
+          parameters_used, status, started_at${ipp.col})
+       VALUES (:actor, :tt, :tid, :aid, :ver, :params, 'PENDING', SYSTIMESTAMP${ipp.val})
+       RETURNING id INTO :rid`;
+// services/reads.js runRead — a queued READ action (PENDING)
+export const insertRunLogRead = (ipp2) => `INSERT INTO dbops_admin.act_run_log
+           (actor_user_id, target_type, target_id, action_id, action_version,
+            parameters_used, status, started_at${ipp2.col})
+         VALUES (:actor, :tt, :tid, :aid, :ver, :pj, 'PENDING', SYSTIMESTAMP${ipp2.val})
+         RETURNING id INTO :rid`;
+// services/atpHub.js runReadAtp — an ATP read the hub runs itself (RUNNING)
+export const insertRunLogAtpRead = (ipp3) => `INSERT INTO dbops_admin.act_run_log (actor_user_id, target_type, target_id, action_id, action_version, parameters_used, status, started_at${ipp3.col})
+       VALUES (:actor, 'DATABASE', :tid, :aid, :ver, '{"via":"hub-atp"}', 'RUNNING', SYSTIMESTAMP${ipp3.val}) RETURNING id INTO :rid`;
+// services/atpHub.js readAtpBucket, readAtpBucketsAll, readAtpPack — an ATP bucket / pack read (RUNNING, parameters bound)
+export const insertRunLogAtpJob = (ipp) => `INSERT INTO dbops_admin.act_run_log (actor_user_id, target_type, target_id, action_id, action_version, parameters_used, status, started_at${ipp.col})
+         VALUES (:actor, 'DATABASE', :tid, :aid, :ver, :pj, 'RUNNING', SYSTIMESTAMP${ipp.val}) RETURNING id INTO :rid`;
+
+// services/agentBus.js sweepExpiredPending — PENDING jobs nobody claimed within ttlS seconds (a module constant, inlined).
+export const expirePendingJobs = (ttlS) => `UPDATE dbops_admin.act_run_log
+       SET status = 'TIMED_OUT', finished_at = SYSTIMESTAMP,
+           output = 'expired: no agent claimed this job within ${ttlS}s'
+       WHERE status = 'PENDING' AND started_at < SYSTIMESTAMP - ${ttlS}/86400`;
+
+// services/auditLog.js listAuditLog — the newest jobs, optionally for one database (byDb: bind :db).
+export const selectRunLogRecent = (byDb) => `SELECT j.id, a.name, j.action_version, j.target_type, j.target_id, j.status,
+              j.actor_user_id, u.name, j.started_at, j.dispatched_at, j.finished_at,
+              j.ticket_ref, j.parameters_used, j.output, j.before_state, j.after_state
+       FROM dbops_admin.act_run_log j
+       LEFT JOIN dbops_admin.act_catalog a ON a.id = j.action_id
+       LEFT JOIN dbops_admin.sec_users u ON u.id = j.actor_user_id` + (byDb ? ' WHERE j.target_id = :db' : '') + `
+       ORDER BY j.id DESC FETCH FIRST :n ROWS ONLY`;

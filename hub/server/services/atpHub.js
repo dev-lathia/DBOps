@@ -103,8 +103,7 @@ export async function runReadAtp(actionName, aid, ver, target, user, opts) {
     }
     const ipp3 = await ipParts(conn);
     const ins = await conn.execute(
-      `INSERT INTO dbops_admin.act_run_log (actor_user_id, target_type, target_id, action_id, action_version, parameters_used, status, started_at${ipp3.col})
-       VALUES (:actor, 'DATABASE', :tid, :aid, :ver, '{"via":"hub-atp"}', 'RUNNING', SYSTIMESTAMP${ipp3.val}) RETURNING id INTO :rid`,
+      ACT_SQL.insertRunLogAtpRead(ipp3),
       { actor: (user.userId != null ? user.userId : user.id), tid: target.id, aid, ver, ...ipp3.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
     jobId = Number(ins.outBinds.rid); await conn.commit();
     const r = await atp.runReadScript(actionName, target.id);
@@ -172,8 +171,7 @@ export async function readAtpBucket(dbId, bucketId, user, opts = {}) {
     try {
       const ipp = await ipParts(conn);
       const ins = await conn.execute(
-        `INSERT INTO dbops_admin.act_run_log (actor_user_id, target_type, target_id, action_id, action_version, parameters_used, status, started_at${ipp.col})
-         VALUES (:actor, 'DATABASE', :tid, :aid, :ver, :pj, 'RUNNING', SYSTIMESTAMP${ipp.val}) RETURNING id INTO :rid`,
+        ACT_SQL.insertRunLogAtpJob(ipp),
         { actor: (user.userId != null ? user.userId : user.id), tid: dbId, aid, ver, pj: JSON.stringify({ via: 'hub-atp', bucket_id: bucket.id, bucket: bucket.name, limit }), ...ipp.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
       jobId = Number(ins.outBinds.rid); await conn.commit();
       let data;
@@ -213,8 +211,7 @@ export async function readAtpBucketsAll(dbId, user) {
     try {
       const ipp = await ipParts(conn);
       const ins = await conn.execute(
-        `INSERT INTO dbops_admin.act_run_log (actor_user_id, target_type, target_id, action_id, action_version, parameters_used, status, started_at${ipp.col})
-         VALUES (:actor, 'DATABASE', :tid, :aid, :ver, :pj, 'RUNNING', SYSTIMESTAMP${ipp.val}) RETURNING id INTO :rid`,
+        ACT_SQL.insertRunLogAtpJob(ipp),
         { actor: (user.userId != null ? user.userId : user.id), tid: dbId, aid, ver, pj: JSON.stringify({ via: 'hub-atp', scope: 'all', buckets: buckets.map((b) => b.name), limit: BUCKET_ALL_MAX }), ...ipp.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
       const jobId = Number(ins.outBinds.rid); await conn.commit();
       const out = [];
@@ -259,8 +256,7 @@ export async function readAtpPack(dbId, pack, user) {
     try {
       const ipp = await ipParts(conn);
       const ins = await conn.execute(
-        `INSERT INTO dbops_admin.act_run_log (actor_user_id, target_type, target_id, action_id, action_version, parameters_used, status, started_at${ipp.col})
-         VALUES (:actor, 'DATABASE', :tid, :aid, :ver, :pj, 'RUNNING', SYSTIMESTAMP${ipp.val}) RETURNING id INTO :rid`,
+        ACT_SQL.insertRunLogAtpJob(ipp),
         { actor: (user.userId != null ? user.userId : user.id), tid: dbId, aid, ver, pj: JSON.stringify({ via: 'hub-atp', pack }), ...ipp.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
       const jobId = Number(ins.outBinds.rid); await conn.commit();
       let data;

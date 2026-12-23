@@ -89,11 +89,7 @@ export async function runRead(actionName, target, user, opts = {}) {
     else {
       const ipp2 = await ipParts(conn);
       const ins = await conn.execute(
-        `INSERT INTO dbops_admin.act_run_log
-           (actor_user_id, target_type, target_id, action_id, action_version,
-            parameters_used, status, started_at${ipp2.col})
-         VALUES (:actor, :tt, :tid, :aid, :ver, :pj, 'PENDING', SYSTIMESTAMP${ipp2.val})
-         RETURNING id INTO :rid`,
+        ACT_SQL.insertRunLogRead(ipp2),
         { actor: (user.userId != null ? user.userId : user.id), tt: target.type, tid: target.id,
           aid, ver, pj: paramsJson, ...ipp2.binds, rid: { type: oracledb.NUMBER, dir: oracledb.BIND_OUT } });
       jobId = Number(ins.outBinds.rid);

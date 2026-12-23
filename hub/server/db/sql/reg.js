@@ -4,6 +4,7 @@
 // Statements built at run time (variable WHERE clauses, IN lists, column lists) stay at their call sites for now (D3c2).
 // A new fixed statement for these tables goes HERE, not inline.
 // Tables: agt_credentials, agt_enrollment_tokens, cur_db_status, cur_server_status, reg_databases, reg_db_credential_meta, reg_db_logtables, reg_pdbs, reg_remove_database, reg_remove_server, reg_servers, sec_cred_rotations
+import { STALE_AGENT_SERVERS } from './agt.js';   // D3c2: shared fragment
 
 // auth.js listServers
 export const LIST_SERVERS_SELECT_SERVERS = `SELECT id, hostname, ip, os, is_oci, connection_ref, environment, created_at FROM dbops_admin.reg_servers ORDER BY id`;
@@ -338,3 +339,27 @@ export const REMOVE_SERVER_BEGIN_REMOVE_SERVER = `BEGIN dbops_admin.reg_remove_s
 
 // services/registry.js dbIdsForServer
 export const DB_IDS_FOR_SERVER_SELECT_DATABASES = `SELECT id FROM dbops_admin.reg_databases WHERE server_id = :s ORDER BY id`;
+
+// ---- Built at run time (D3c2, Batch 51), or fixed text assembled from parts. Each makes exactly the text (and binds) its
+// call site made before. Builders are lowerCamel; fixed statements are UPPER.
+
+// services/agentBus.js sweepOffline — VERIFIED servers whose agent went silent (bind :secs): list them, then flip them.
+export const SWEEP_OFFLINE_SELECT_SERVERS = `SELECT id, hostname, environment FROM dbops_admin.reg_servers WHERE verification_status = 'VERIFIED' AND id IN (` + STALE_AGENT_SERVERS + `)`;
+export const SWEEP_OFFLINE_UPDATE_SERVERS = `UPDATE dbops_admin.reg_servers SET verification_status = 'OFFLINE'
+       WHERE verification_status = 'VERIFIED' AND id IN (` + STALE_AGENT_SERVERS + `)`;
+
+// services/install.js serverSetupState — one server's set-up state. cols = the two newer columns (setup_done,
+// agent_hostname), or '1, NULL' on a schema that does not have them yet (the ORA-00904 fallback).
+export const serverSetupState = (cols) => `SELECT s.hostname, s.environment, ${cols}, s.ip, s.os, s.install_path, s.persistence_tier, s.verification_status, s.owner, s.tags,
+         (SELECT status FROM dbops_admin.agt_credentials c WHERE c.server_id = s.id ORDER BY c.id DESC FETCH FIRST 1 ROWS ONLY),
+         (SELECT reported_version FROM dbops_admin.agt_credentials c WHERE c.server_id = s.id ORDER BY c.id DESC FETCH FIRST 1 ROWS ONLY),
+         (SELECT MAX(t.expires_at) FROM dbops_admin.agt_enrollment_tokens t WHERE t.server_id = s.id AND t.used_at IS NULL AND t.expires_at > SYSTIMESTAMP)
+         FROM dbops_admin.reg_servers s WHERE s.id = :sid`;
+export const SERVER_SETUP_STATE_SELECT_SERVERS = serverSetupState('s.setup_done, s.agent_hostname');
+export const SERVER_SETUP_STATE_SELECT_SERVERS_OLD = serverSetupState('1, NULL');
+
+// services/ingest.js saveDbAccounts — drop the DBOPS accounts the database no longer has (seen is not empty). Returns { sql, binds }.
+export function deleteDbAccountsNotReported(did, seen) {
+  const b = { d: did }; seen.forEach((u, i) => { b['n' + i] = u; });
+  return { sql: `DELETE FROM dbops_admin.reg_db_credential_meta WHERE database_id = :d AND username NOT IN (${seen.map((_, i) => ':n' + i).join(', ')})`, binds: b };
+}
