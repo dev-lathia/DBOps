@@ -54,45 +54,6 @@ flowchart LR
 
 ---
 
-## Quick Start
-
-### 1. Prerequisites
-- **Node.js** 18+ (tested on v20+)
-- **Python** 3.10+
-- **Oracle Database** (19c or 26ai) for the Hub metadata PDB and monitored targets
-- **Oracle Instant Client** (optional, required for thick mode / ATP wallet connections)
-
-### 2. Configure Environment
-```bash
-cp .env.example .env
-```
-Edit `.env` with your Hub metadata PDB connection (`DBOPS_USER`, `DBOPS_PASSWORD`, `DBOPS_CONN`), a random `DBOPS_SECRET_KEY`, and mail/URL settings.
-
-### 3. Initialize the Database
-Run the ordered migrations in [`database/migrations/`](database/migrations/) against your DBOps metadata PDB using [`database/dbops_migrate.sh`](database/dbops_migrate.sh).
-
-### 4. Build & Start the Hub + Web UI
-```bash
-cd hub/server
-npm install
-
-cd ../web
-npm install
-npm run build
-
-cd ../server
-node index.js
-```
-The dashboard is served on `http://localhost:8091` (or your configured `PORT`).
-
-### 5. Start the Host Agent (on monitored Oracle servers)
-```bash
-export DBOPS_HUB="http://<your-hub-host>:8091"
-python3 agent/dbops_agent.py --hub "$DBOPS_HUB"
-```
-
----
-
 ## Roadmap & Future Scope
 
 - **DBOps 3.8 – 3.12 (Near-Term Phases):**
