@@ -19,19 +19,63 @@
 
 ## Architecture & Engineering Design
 
-DBOps is designed around a **three-tier hub-and-agent architecture** with strict security boundaries and data consistency guarantees:
+DBOps is designed around a **multi-engine, three-tier hub-and-agent architecture** with strict security boundaries, engine-native isolation, and single-source-of-truth data consistency:
 
 ```mermaid
-flowchart LR
-  UI["Web UI - React, Vite, Tailwind"] -->|HTTPS / REST| Hub["Hub Server - Node.js + oracledb"]
-  Hub -->|Metadata, Rollups, Audit| MetaDB[("Hub Metadata PDB")]
-  Hub -->|Wallet Connection - Read-Only| ATP[("OCI Autonomous DB")]
-  Hub -->|Cataloged Actions & Polling| Agent["Host Agent - Python 3"]
-  Agent -->|Oracle: CDB / PDB / Data Guard| OracleDB[("Oracle 19c / 26ai")]
-  Agent -.->|MySQL Roadmap: InnoDB / Repl / Binlog| MySQLDB[("MySQL 8.x Fleet")]
-  Hub -.->|AskDev AI & Broadcasts| AI["AI Ops & Team Collaboration"]
-  Agent -.->|Roadmap: ETL & Big Tools| Tools["Performance / SQL / Files / ETL"]
+flowchart TB
+  subgraph UI["Presentation Layer — React 18 · Vite · Tailwind"]
+    Shell["Unified Ops Shell & Engine Switcher"]
+    OracleUI["Oracle View (CDB/PDB · Data Guard · RMAN · ATP)"]
+    MySQLUI["MySQL View (Multi-Instance · InnoDB · Repl · Binlog)"]
+    CollabUI["AskDev AI & Team Broadcasts + Big Tools"]
+    Shell --> OracleUI
+    Shell --> MySQLUI
+    Shell --> CollabUI
+  end
+
+  subgraph Hub["Control Plane — Node.js Hub"]
+    API["REST API, RBAC & Env Scope"]
+    Alerts["Alert Lifecycle, Runbooks & Forecasts"]
+    Router["Dual-Lane Action Catalog (READ / WRITE)"]
+    MetaDB[("Hub Metadata PDB")]
+    API --> Alerts
+    API --> Router
+    API <--> MetaDB
+  end
+
+  subgraph Edge["Collection & Intelligence Layer"]
+    Agent["Python 3 Host Agent (Long-Poll + Telemetry)"]
+    ATPConn["Wallet Connector (Read-Only, Agentless)"]
+    AISvc["AskDev AI Service (Read-Only Context)"]
+  end
+
+  subgraph Targets["Monitored Engines & Infrastructure"]
+    OracleDB[("Oracle 19c / 26ai — CDB, PDB, Data Guard")]
+    ATPDB[("OCI Autonomous DB (ATP)")]
+    MySQLDB[("MySQL 8.x — Multi-Instance Fleet")]
+    HostSys["Host OS · Files · Cron · ETL (GoldenGate / Pentaho)"]
+  end
+
+  UI -->|HTTPS / REST| API
+  Router -->|Cataloged Jobs| Agent
+  API -->|Direct Wallet| ATPConn
+  API -.->|Context & RCA| AISvc
+  Agent -->|SYSDBA / Least-Priv| OracleDB
+  Agent -.->|InnoDB / Processlist / Repl| MySQLDB
+  Agent -->|OS Metrics / Files / ETL| HostSys
+  ATPConn -->|TLS Wallet| ATPDB
 ```
+
+### Engine-Native Architecture Matrix
+
+| Dimension | Oracle (19c / 26ai) | OCI Autonomous DB (ATP) | MySQL (8.x Fleet — Roadmap) |
+|---|---|---|---|
+| **Connection Path** | Python Host Agent (`sqlplus` / `oracledb`) | Agentless Hub-Direct TLS Wallet | Python Host Agent / Network Collector |
+| **Topology Model** | `Environment → Server → CDB → PDBs` | Cloud Node → ATP Services (`_high/_medium/_low`) | `Environment → Host → Multi-Instance` (Non-PDB) |
+| **Storage & Memory** | Tablespaces, FRA, SGA / PGA, UNDO | Storage Outlook, Auto-Scaling ECPU Timeline | InnoDB Buffer Pool, Redo/Binlog, Table Storage |
+| **High Availability** | Data Guard (Primary / Standby, Switchover) | Autonomous Managed HA + Service Routing | Source / Replica Replication Lag, GTID, I/O & SQL Threads |
+| **Backups & Recovery** | RMAN + Logical Backup Logs + Archivelog | OCI Object-Storage Bucket + Physical/Logical | Logical/Physical Backups + Binary Log Retention |
+| **Diagnostics & Ops** | Sessions, Alert Log, ORA Ignore Editor, Start/Stop | 6 ATP Packs + Nightly Sweep + Grant Checker | Threads / Processlist, Global Variables, Slow Query Log |
 
 ### Core Design Principles
 1. **Single Source of Truth per Fact:** Every UI view (sidebar tree, KPI tile, header, tab, alert, and chart) reads from the same discovery and collection pipeline—preventing drift between summary cards and detail views.
