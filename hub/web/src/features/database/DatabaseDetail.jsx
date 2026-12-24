@@ -36,6 +36,7 @@ import { RedoTab } from './tabs/RedoTab';
 import { ArchivelogTab } from './tabs/ArchivelogTab';
 import { isDemoEnabled } from '../../demo/mockFetch';
 import { DbPerfTab, DbSqlConsoleTab } from '../../demo/FutureViews';
+import { MysqlTabView } from '../../demo/MysqlViews';
 import { DataGuardTabLive } from './tabs/DataGuardTab';
 
 export function DbDownPanel({ c, db, info, canRun, canMaint = false, isAdmin = false, isPdbCtx, isAtp = false, onDone }) {
@@ -188,7 +189,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const T = (id, label) => ({ id, label });
   let tabs;
   if (dbDown || pdbClosed) tabs = [T('health', 'Status')];
-  else if (isMysql) tabs = [T('health', 'Health'), T('tablespaces', 'Schemas / InnoDB'), T('sessions', 'Threads'), T('objects', 'Tables'), T('users', 'Users'), T('backups', 'Backups'), T('parameters', 'Variables'), T('performance', 'Performance'), T('sql', 'SQL Console')];
+  else if (isMysql) tabs = [T('health', 'InnoDB & Health'), T('tablespaces', 'Schemas & Storage'), T('sessions', 'Threads'), T('replication', 'Replication'), T('binlogs', 'Binary Logs'), T('users', 'Users & Grants'), T('backups', 'Backups'), T('parameters', 'Variables'), T('performance', 'Performance'), T('sql', 'SQL Console')];
   else if (isAtp) tabs = [T('overview', 'Overview'), T('compute', 'Compute'), T('workload', 'Workload'), T('storage', 'Storage'), T('autonomous', 'Autonomous'), T('checks', 'Checks'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('backups', 'Backups'), T('bucket', 'Bucket'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];   // Batch 84: the ATP area replaces Health / Resources / Analysis; Tablespaces sits under Storage; tabs that cannot read are greyed out (atpCheck, Batch 66)
   else if (isPdb) tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('privileges', 'Privileges'), T('backups', 'Backups'), T('downtime', 'Downtime')];
   else if (mountedStandby) tabs = [T('dataguard', 'Data Guard'), T('status', 'Status'), T('instance', 'Instance'), T('parameters', 'Parameters')];
@@ -281,6 +282,10 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {/* Batch 45 (D1c): a tab that throws shows a contained error card; the hero and the tab strip stay usable */}
       <ErrorBoundary c={c} scope="tab" label={(tabs.find((t) => t.id === selTab) || {}).label || activeTab} resetKey={activeTab + ':' + dbId}>
+      {isMysql && isDemoEnabled() && !['performance', 'sql'].includes(activeTab) ? (
+        <MysqlTabView c={c} db={db} tab={activeTab} />
+      ) : (
+      <>
       {activeTab === 'pdbs' && !dbDown && <PdbsTab c={c} pdbs={pdbCur} loading={live.pdbCur.loading} cdbSizeGb={info ? info.db_size_gb : null} onOpenPdb={(id) => onNavigate && onNavigate(`pdb-${id}`)} onMap={mapOk ? ((p) => setMapFocus({ mode: 'database', pdbId: p.registered_id, label: p.name })) : null} />}
 
       {mapFocus && <ErrorBoundary c={c} scope="map" label={mapFocus.label} resetKey={JSON.stringify(mapFocus)} onClose={() => setMapFocus(null)}><RelationMapModal c={c} dbId={dbId} start={mapFocus} pdbs={(db && db.pdbs) || []} onClose={() => setMapFocus(null)} /></ErrorBoundary>}
@@ -327,6 +332,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
       {activeTab === 'downtime' && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
       {activeTab === 'performance' && isDemoEnabled() && <DbPerfTab c={c} db={db} />}
       {activeTab === 'sql' && isDemoEnabled() && <DbSqlConsoleTab c={c} db={db} />}
+      </>)}
       </ErrorBoundary>
       {isAtp && <AccessDialog c={c} dbId={dbId} open={accessOpen} onClose={() => { setAccessOpen(false); recheckAtp(false); }} canManage={canAdmin} />}
     </div>
