@@ -27,8 +27,10 @@ flowchart LR
   Hub -->|Metadata, Rollups, Audit| MetaDB[("Hub Metadata PDB")]
   Hub -->|Wallet Connection - Read-Only| ATP[("OCI Autonomous DB")]
   Hub -->|Cataloged Actions & Polling| Agent["Host Agent - Python 3"]
-  Agent -->|Least-Priv / SYSDBA Read| TargetDB[("Target DB - Oracle / Future: MySQL")]
-  Hub -.->|Roadmap: DBOps 4.0| AI["AI Service - Ask Dev"]
+  Agent -->|Oracle: CDB / PDB / Data Guard| OracleDB[("Oracle 19c / 26ai")]
+  Agent -.->|MySQL Roadmap: InnoDB / Repl / Binlog| MySQLDB[("MySQL 8.x Fleet")]
+  Hub -.->|AskDev AI & Broadcasts| AI["AI Ops & Team Collaboration"]
+  Agent -.->|Roadmap: ETL & Big Tools| Tools["Performance / SQL / Files / ETL"]
 ```
 
 ### Core Design Principles
@@ -37,7 +39,8 @@ flowchart LR
 3. **Fail-Soft Version Handling (19c & 26ai):** On Oracle 26ai where read-only accounts cannot query `V$PDBS`/`CDB_PDBS`, CDB/PDB discovery flows through the agent's SYSDBA bequeath read path, and restricted views degrade gracefully to calm informational states rather than hard errors.
 4. **Stale-While-Revalidate Caching:** Dashboard and detail views serve cached snapshots immediately on reopen while refreshing in the background (15-minute TTL, bypassed on manual refresh or after writes).
 5. **Alert Lifecycle & Runbook Memory:** Alerts transition through open, acknowledged, snoozed, and auto-resolved states, paired with per-kind runbooks and "what fixed it" resolution memory.
-6. **Multi-Engine Registry:** The database registry tracks an explicit `engine` field so future engines (such as MySQL) plug into the same monitoring, alerting, and UI shell.
+6. **Multi-Engine Registry & Native Isolation:** The database registry tracks an explicit `engine` field with engine-native UI switching—keeping Oracle (CDB/PDB, Data Guard, Archivelog, Redo) and MySQL (non-PDB multi-instance, InnoDB Buffer Pool, Replication, Threads, Binlog) cleanly separated even across large fleets.
+7. **Integrated AI & Team Collaboration:** Contextual diagnostics (**AskDev AI**) and **Team Broadcasts** share a unified launcher, while upcoming **Performance, Fleet Ops, SQL Console, Server Files, Scripts/Cron, and Real-Time ETL (GoldenGate/Pentaho)** modules plug directly into the same gated action catalog.
 
 ### Repository Layout
 
