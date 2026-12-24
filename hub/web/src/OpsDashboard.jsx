@@ -209,7 +209,7 @@ import { handoff } from './hooks/useHandoff';                           // Batch
 // onNotFound = a bookmarked database / server is no longer registered: App shows the 404 page for that address.
 export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, brandBuild = false }) {
   // theme = the user's choice ('dark' | 'light' | 'system'); mode = what is actually shown
-  const [theme, setThemeRaw] = useState(() => { try { return localStorage.getItem('dbops_theme_override') || 'dark'; } catch (_e) { return 'dark'; } });
+  const [theme, setThemeRaw] = useState(() => { try { return localStorage.getItem('dbops_theme_override') || (isDemoEnabled() ? 'light' : 'dark'); } catch (_e) { return isDemoEnabled() ? 'light' : 'dark'; } });
   const setTheme = (v) => { try { localStorage.setItem('dbops_theme_override', v); } catch (_e) {} setThemeRaw(v); };
   const sysDark = useSystemDark();
   const mode = theme === 'system' ? (sysDark ? 'dark' : 'light') : (theme === 'light' ? 'light' : 'dark');

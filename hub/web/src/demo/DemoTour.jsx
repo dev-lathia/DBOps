@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bot, Compass, Database, GitMerge, Layers, Server, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Bot, Compass, Database, GitMerge, Layers, Server, ShieldAlert, Sparkles, X } from 'lucide-react';
+import { getDemoEngine } from './mockFetch';
 import { useDemoTheme } from './RoadmapPreviewModal';
 
 const TOUR_KEY = 'dbops_demo_tour_done';
@@ -12,7 +13,7 @@ export const TOUR_STEPS = [
     icon: Sparkles,
     title: 'Welcome to DBOps (v3.7.0)',
     body: 'This guided tour walks you through every major capability in DBOps—from multi-engine Oracle & MySQL fleet monitoring to live ETL pipelines, server file tools, and AskDev AI.',
-    hint: 'Use Next / Back or arrow keys anytime. You can replay this guide from the Demo Guide button at the bottom right.',
+    hint: 'Use Next / Back or arrow keys anytime. Switch to "This Page Guide" above whenever you want an in-depth breakdown of the screen you are on.',
   },
   {
     id: 'fleet-strip',
@@ -83,16 +84,124 @@ export const TOUR_STEPS = [
     badge: 'Demo Controls',
     icon: Sparkles,
     title: 'Test Different Fleet Scenarios',
-    body: 'Switch between Healthy, Mixed Fleet, Critical Incident, and Maintenance scenarios to see how DBOps reacts—and click "Demo Guide" right next to it whenever you want to replay this walkthrough.',
+    body: 'Switch between Healthy, Mixed Fleet, Critical Incident, and Maintenance scenarios to see how DBOps reacts—and click "Demo Guide" right next to it whenever you want to replay this walkthrough or read the current page guide.',
     hint: 'You are all set! Explore freely.',
   },
 ];
 
+function getContextGuide() {
+  const path = (typeof window !== 'undefined' ? window.location.pathname : '/').toLowerCase();
+  const engine = getDemoEngine();
+
+  if (path.includes('/fleet')) {
+    return {
+      title: 'Fleet Rollup & Patch Compliance',
+      summary: 'Compare database versions, Release Updates (RU), configuration drift, and fleet-wide health across PROD, TEST, DEV, and R&D.',
+      items: [
+        ['Patch & RU Matrix', 'Spot unpatched instances or version mismatches across environments at a glance.'],
+        ['Configuration Drift', 'Compare init parameters and storage settings against baseline standards.'],
+        ['Fleet Health Rollup', 'Aggregate uptime, open alerts, and backup compliance by environment.'],
+      ],
+    };
+  }
+  if (path.includes('/etl')) {
+    return {
+      title: 'Real-Time ETL & GoldenGate Pipelines',
+      summary: 'Live animated data-movement monitor for Oracle GoldenGate Extract/Pump/Replicat and Pentaho Kettle workflows.',
+      items: [
+        ['Live Stream Topology', 'Animated flow lines show active source-to-target replication and throughput (rows/sec, MB/s).'],
+        ['Lag & Trail Status', 'Track apply lag, checkpoint health, and trail-file backlog in real time.'],
+        ['Pipeline Diagnostics', 'Click any pipeline node to inspect recent batch runs, errors, and latency trends.'],
+      ],
+    };
+  }
+  if (path.includes('/alerts')) {
+    return {
+      title: 'Alerts Inbox & Runbook Intelligence',
+      summary: 'Centralized incident queue with ownership, snoozing, maintenance windows, and resolution memory.',
+      items: [
+        ['"I\'m on it" & Ownership', 'Assign alerts to team members, add investigation notes, or snooze transient noise.'],
+        ['Runbooks & Fix Memory', 'View step-by-step remediation guides and "what fixed it last time" history.'],
+        ['Maintenance Windows', 'Alerts inside planned downtime windows are automatically muted without paging.'],
+      ],
+    };
+  }
+  if (path.includes('/capacity')) {
+    return {
+      title: 'Capacity & Growth Forecasting',
+      summary: 'Track storage consumption trends and "full in N days" projections across tablespaces, FRA, and host filesystems.',
+      items: [
+        ['Linear & Peak Forecasts', 'Highlights tablespaces or volumes approaching warning/critical thresholds.'],
+        ['Environment Filtering', 'Isolate PROD capacity risks from DEV/TEST sandboxes.'],
+      ],
+    };
+  }
+  if (path.includes('/servers') || path.includes('/server/')) {
+    return {
+      title: 'Server Host, File Explorer & Cron',
+      summary: 'Manage OS-level health, browse/edit server files, and inspect scheduled scripts on monitored Linux hosts.',
+      items: [
+        ['Host Performance', 'CPU, memory, load average, disk I/O, and filesystem mount utilization.'],
+        ['Server File Explorer', 'Safely inspect logs, configs, and scripts with a built-in editor and download controls.'],
+        ['Scripts & Schedules', 'View and run allowlisted cron jobs and maintenance scripts with live output.'],
+      ],
+    };
+  }
+  if (path.includes('/db/') || path.includes('/pdb/')) {
+    if (engine === 'mysql') {
+      return {
+        title: 'MySQL Instance Guide (Non-PDB Architecture)',
+        summary: 'Native MySQL 8.x observability—replacing Oracle-only concepts with InnoDB, Replication, Threads, and Binlogs.',
+        items: [
+          ['Health & InnoDB', 'Buffer pool hit ratio, dirty pages, row locks, and QPS/TPS throughput.'],
+          ['Replication', 'Source/Replica topology, GTID state, I/O & SQL thread status, and seconds behind source.'],
+          ['Threads & Processlist', 'Live active queries, lock waits, and connection pool breakdown.'],
+          ['Binlogs & Backups', 'Binary log retention, purge status, and logical/physical backup history.'],
+          ['Performance & SQL Console', 'Slow query insights and an interactive read-first Web SQL Console.'],
+        ],
+      };
+    }
+    return {
+      title: 'Oracle Database / PDB Guide',
+      summary: 'Deep single-source-of-truth monitoring and safe cataloged operations for Oracle 19c, 26ai, and OCI ATP.',
+      items: [
+        ['Health, Tablespaces & FRA', 'KPI gauges, capacity bars, UNDO, fragmentation, and reclaimable space.'],
+        ['Sessions & Performance', 'Active/blocking sessions with OS User/Login, wait events, and SQL diagnostics.'],
+        ['Data Guard, Archivelog & Redo', 'Primary/Standby sync, switchover readiness checks, and redo/archive actions.'],
+        ['Backups & ATP Bucket', 'RMAN + logical backup logs, or OCI Object-Storage bucket dump verification.'],
+        ['Objects, Maps & SQL Console', 'React Flow dependency maps (constraints/triggers/sequences) and gated Web SQL Console.'],
+        ['Instance Control & Alert Log', 'Grouped ORA events, ignore-list editor, downtime history, and guided Start/Stop.'],
+      ],
+    };
+  }
+  if (path.includes('/admin/')) {
+    return {
+      title: 'Admin & Governance Center',
+      summary: 'Configure RBAC users, database onboarding, collectors, 180-day credential rotation, thresholds, retention, and notifications.',
+      items: [
+        ['Thresholds & Retention', 'Set stricter alert rules for PROD vs. DEV/TEST and control raw/rollup retention days.'],
+        ['External Notifications', 'Configure Email & Google Chat webhooks, daily/weekly digests, and run reachability tests.'],
+        ['Runbooks & Credentials', 'Customize alert runbooks and manage least-privilege database accounts.'],
+      ],
+    };
+  }
+
+  return {
+    title: 'Overview Dashboard Guide',
+    summary: 'Your command center across all environments, servers, and database engines.',
+    items: [
+      ['KPI Summary & Alerts', 'Real-time fleet counts, critical/warning alerts, and planned maintenance this week.'],
+      ['Engine Switcher (Left)', 'Toggle seamlessly between Oracle + ATP and MySQL (v5.0) multi-instance fleets.'],
+      ['Quick Navigation', 'Click any server, CDB, PDB, or ATP card—or press Ctrl+K / Cmd+K to jump anywhere.'],
+    ],
+  };
+}
+
 function computeCardPos(rect, measuredH) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const cardW = Math.min(370, vw - 32);
-  const cardH = Math.max(measuredH || 330, 320);
+  const cardW = Math.min(390, vw - 32);
+  const cardH = Math.max(measuredH || 340, 320);
   const gap = 16;
 
   if (!rect) {
@@ -106,7 +215,6 @@ function computeCardPos(rect, measuredH) {
   let left = rect.right + gap;
   let top = rect.top;
 
-  // If element is on the right side or card overflows right, place to the left or below/above
   if (left + cardW > vw - 16) {
     if (rect.left - gap - cardW >= 16) {
       left = rect.left - gap - cardW;
@@ -142,9 +250,10 @@ export function markTourCompleted() {
 
 export function DemoTour({ open, onClose }) {
   const t = useDemoTheme();
+  const [mode, setMode] = useState('tour'); // 'tour' | 'page'
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState(null);
-  const [cardH, setCardH] = useState(330);
+  const [cardH, setCardH] = useState(340);
   const cardRef = (node) => {
     if (node) {
       const h = node.offsetHeight;
@@ -153,9 +262,13 @@ export function DemoTour({ open, onClose }) {
   };
 
   const step = TOUR_STEPS[stepIdx] || TOUR_STEPS[0];
+  const pageGuide = getContextGuide();
 
   const measure = useCallback(() => {
-    if (!open) return;
+    if (!open || mode === 'page') {
+      setRect(null);
+      return;
+    }
     if (!step.selector) {
       setRect(null);
       return;
@@ -178,16 +291,17 @@ export function DemoTour({ open, onClose }) {
       width: r.width,
       height: r.height,
     });
-  }, [open, step.selector]);
+  }, [open, mode, step.selector]);
 
   useEffect(() => {
     if (!open) return;
     setStepIdx(0);
+    setMode('tour');
   }, [open]);
 
   useLayoutEffect(() => {
     if (!open) return;
-    if (step.selector) {
+    if (mode === 'tour' && step.selector) {
       const el = document.querySelector(step.selector);
       if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -203,7 +317,7 @@ export function DemoTour({ open, onClose }) {
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
     };
-  }, [open, stepIdx, step.selector, measure]);
+  }, [open, mode, stepIdx, step.selector, measure]);
 
   const finish = useCallback(() => {
     markTourCompleted();
@@ -215,23 +329,23 @@ export function DemoTour({ open, onClose }) {
     const onKey = (e) => {
       if (e.key === 'Escape') {
         finish();
-      } else if (e.key === 'ArrowRight' || e.key === 'Enter') {
+      } else if (mode === 'tour' && (e.key === 'ArrowRight' || e.key === 'Enter')) {
         e.preventDefault();
         if (stepIdx < TOUR_STEPS.length - 1) setStepIdx((i) => i + 1);
         else finish();
-      } else if (e.key === 'ArrowLeft') {
+      } else if (mode === 'tour' && e.key === 'ArrowLeft') {
         e.preventDefault();
         setStepIdx((i) => Math.max(0, i - 1));
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, stepIdx, finish]);
+  }, [open, mode, stepIdx, finish]);
 
   if (!open) return null;
 
-  const Icon = step.icon || Sparkles;
-  const pos = computeCardPos(rect, cardH);
+  const Icon = mode === 'page' ? BookOpen : (step.icon || Sparkles);
+  const pos = computeCardPos(mode === 'page' ? null : rect, cardH);
   const pad = 6;
 
   return (
@@ -246,8 +360,7 @@ export function DemoTour({ open, onClose }) {
         fontFamily: "'Geist', 'Inter', system-ui, sans-serif",
       }}
     >
-      {/* Dim backdrop when centered (no target element) */}
-      {!rect && (
+      {(!rect || mode === 'page') && (
         <div
           onClick={finish}
           style={{
@@ -259,8 +372,7 @@ export function DemoTour({ open, onClose }) {
         />
       )}
 
-      {/* Spotlight ring + cutout shadow when target element is visible */}
-      {rect && (
+      {rect && mode === 'tour' && (
         <div
           style={{
             position: 'fixed',
@@ -277,7 +389,6 @@ export function DemoTour({ open, onClose }) {
         />
       )}
 
-      {/* Narration Card */}
       <div
         ref={cardRef}
         style={{
@@ -297,162 +408,256 @@ export function DemoTour({ open, onClose }) {
           zIndex: 81,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '3px 9px',
-              borderRadius: 999,
-              fontSize: 11,
-              fontWeight: 600,
-              background: t.accentBg,
-              border: `1px solid ${t.accentBorder}`,
-              color: t.accent,
-            }}
-          >
-            <Icon size={12} />
-            {step.badge}
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ fontSize: 11, color: t.muted, fontWeight: 500 }}>
-              {stepIdx + 1} / {TOUR_STEPS.length}
-            </span>
-            <button
-              type="button"
-              onClick={finish}
-              aria-label="Skip tour"
-              style={{
-                background: 'transparent',
-                border: 0,
-                color: t.muted,
-                cursor: 'pointer',
-                padding: 2,
-                display: 'inline-flex',
-              }}
-            >
-              <X size={15} />
-            </button>
+        {/* Mode switcher + close */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+          <div style={{ display: 'inline-flex', padding: 3, borderRadius: 9, background: t.surface, border: `1px solid ${t.border}` }}>
+            {[
+              ['tour', 'Overview Tour'],
+              ['page', 'This Page Guide'],
+            ].map(([id, label]) => {
+              const active = mode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setMode(id)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 7,
+                    border: 0,
+                    cursor: 'pointer',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    background: active ? t.accentBg : 'transparent',
+                    color: active ? t.accent : t.muted,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
-        </div>
-
-        <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 8px', color: t.text }}>
-          {step.title}
-        </h3>
-        <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: '0 0 10px', color: t.sub }}>
-          {step.body}
-        </p>
-        {step.hint && (
-          <div
-            style={{
-              fontSize: 11.5,
-              lineHeight: 1.45,
-              padding: '8px 10px',
-              borderRadius: 9,
-              background: t.surface,
-              border: `1px solid ${t.border}`,
-              color: t.muted,
-              marginBottom: 14,
-            }}
-          >
-            {step.hint}
-          </div>
-        )}
-
-        {/* Step dots */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 14 }}>
-          {TOUR_STEPS.map((s, idx) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setStepIdx(idx)}
-              aria-label={`Go to step ${idx + 1}: ${s.title}`}
-              style={{
-                height: 6,
-                width: idx === stepIdx ? 18 : 6,
-                borderRadius: 999,
-                border: 0,
-                padding: 0,
-                cursor: 'pointer',
-                background: idx === stepIdx ? t.accent : t.border,
-                transition: 'all 180ms ease',
-              }}
-            />
-          ))}
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <button
             type="button"
             onClick={finish}
+            aria-label="Close guide"
             style={{
               background: 'transparent',
               border: 0,
               color: t.muted,
-              fontSize: 12,
-              fontWeight: 500,
               cursor: 'pointer',
-              padding: '6px 4px',
+              padding: 2,
+              display: 'inline-flex',
             }}
           >
-            Skip guide
+            <X size={15} />
           </button>
+        </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {stepIdx > 0 && (
-              <button
-                type="button"
-                onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+        {mode === 'tour' ? (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <span
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 5,
-                  padding: '7px 12px',
-                  borderRadius: 8,
+                  gap: 6,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  background: t.accentBg,
+                  border: `1px solid ${t.accentBorder}`,
+                  color: t.accent,
+                }}
+              >
+                <Icon size={12} />
+                {step.badge}
+              </span>
+              <span style={{ fontSize: 11, color: t.muted, fontWeight: 500 }}>
+                {stepIdx + 1} / {TOUR_STEPS.length}
+              </span>
+            </div>
+
+            <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 8px', color: t.text }}>
+              {step.title}
+            </h3>
+            <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: '0 0 10px', color: t.sub }}>
+              {step.body}
+            </p>
+            {step.hint && (
+              <div
+                style={{
+                  fontSize: 11.5,
+                  lineHeight: 1.45,
+                  padding: '8px 10px',
+                  borderRadius: 9,
                   background: t.surface,
                   border: `1px solid ${t.border}`,
-                  color: t.text,
+                  color: t.muted,
+                  marginBottom: 14,
+                }}
+              >
+                {step.hint}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 14 }}>
+              {TOUR_STEPS.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStepIdx(idx)}
+                  aria-label={`Go to step ${idx + 1}: ${s.title}`}
+                  style={{
+                    height: 6,
+                    width: idx === stepIdx ? 18 : 6,
+                    borderRadius: 999,
+                    border: 0,
+                    padding: 0,
+                    cursor: 'pointer',
+                    background: idx === stepIdx ? t.accent : t.border,
+                    transition: 'all 180ms ease',
+                  }}
+                />
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <button
+                type="button"
+                onClick={finish}
+                style={{
+                  background: 'transparent',
+                  border: 0,
+                  color: t.muted,
                   fontSize: 12,
                   fontWeight: 500,
                   cursor: 'pointer',
+                  padding: '6px 4px',
                 }}
               >
-                <ArrowLeft size={13} />
-                Back
+                Skip guide
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (stepIdx < TOUR_STEPS.length - 1) setStepIdx((i) => i + 1);
-                else finish();
-              }}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                padding: '7px 14px',
-                borderRadius: 8,
-                background: t.accentBg,
-                border: `1px solid ${t.accentBorder}`,
-                color: t.accent,
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {stepIdx < TOUR_STEPS.length - 1 ? (
-                <>
-                  Next
-                  <ArrowRight size={13} />
-                </>
-              ) : (
-                'Finish Tour'
-              )}
-            </button>
-          </div>
-        </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {stepIdx > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '7px 12px',
+                      borderRadius: 8,
+                      background: t.surface,
+                      border: `1px solid ${t.border}`,
+                      color: t.text,
+                      fontSize: 12,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <ArrowLeft size={13} />
+                    Back
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (stepIdx < TOUR_STEPS.length - 1) setStepIdx((i) => i + 1);
+                    else finish();
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '7px 14px',
+                    borderRadius: 8,
+                    background: t.accentBg,
+                    border: `1px solid ${t.accentBorder}`,
+                    color: t.accent,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {stepIdx < TOUR_STEPS.length - 1 ? (
+                    <>
+                      Next
+                      <ArrowRight size={13} />
+                    </>
+                  ) : (
+                    'Finish Tour'
+                  )}
+                </button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '3px 9px',
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  background: t.accentBg,
+                  border: `1px solid ${t.accentBorder}`,
+                  color: t.accent,
+                }}
+              >
+                <BookOpen size={12} />
+                Current View Reference
+              </span>
+            </div>
+            <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 6px', color: t.text }}>
+              {pageGuide.title}
+            </h3>
+            <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 0 12px', color: t.sub }}>
+              {pageGuide.summary}
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+              {pageGuide.items.map(([heading, desc]) => (
+                <div
+                  key={heading}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 9,
+                    background: t.surface,
+                    border: `1px solid ${t.border}`,
+                  }}
+                >
+                  <div style={{ fontSize: 12, fontWeight: 600, color: t.accent, marginBottom: 2 }}>{heading}</div>
+                  <div style={{ fontSize: 11.5, lineHeight: 1.45, color: t.sub }}>{desc}</div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={finish}
+                style={{
+                  padding: '7px 14px',
+                  borderRadius: 8,
+                  background: t.accentBg,
+                  border: `1px solid ${t.accentBorder}`,
+                  color: t.accent,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Got it
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

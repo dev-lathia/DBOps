@@ -54,7 +54,7 @@ const BOOT_AFTER_MS = 400;
 const APP_START = typeof performance !== 'undefined' ? performance.now() : 0;      // counted from when the app's code starts, not the page request
 const lightTheme = () => {
   let pref = 'dark';
-  try { pref = localStorage.getItem('dbops_theme_override') || 'dark'; } catch (_e) { /* ignore */ }
+  try { pref = localStorage.getItem('dbops_theme_override') || (isDemoEnabled() ? 'light' : 'dark'); } catch (_e) { /* ignore */ }
   if (pref === 'system') { try { return !window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (_e) { return false; } }
   return pref === 'light';
 };

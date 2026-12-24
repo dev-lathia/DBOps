@@ -7,7 +7,7 @@ import {
 
 export function useDemoTheme() {
   let pref = 'dark';
-  try { pref = localStorage.getItem('dbops_theme_override') || 'dark'; } catch {}
+  try { pref = localStorage.getItem('dbops_theme_override') || 'light'; } catch {}
   const light = pref === 'light' || (pref === 'system' && typeof window !== 'undefined' && !window.matchMedia('(prefers-color-scheme: dark)').matches);
   return light
     ? {
