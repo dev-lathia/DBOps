@@ -241,11 +241,11 @@ function getContextGuide() {
   };
 }
 
-function computeCardPos(rect, measuredH) {
+function computeCardPos(rect, measuredH, isPageMode) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const cardW = Math.min(390, vw - 32);
-  const cardH = Math.max(measuredH || 340, 320);
+  const cardW = isPageMode ? Math.min(640, vw - 32) : Math.min(390, vw - 32);
+  const cardH = Math.min(measuredH || (isPageMode ? 380 : 340), vh - 32);
   const gap = 16;
 
   if (!rect) {
@@ -389,7 +389,7 @@ export function DemoTour({ open, onClose }) {
   if (!open) return null;
 
   const Icon = mode === 'page' ? BookOpen : (step.icon || Sparkles);
-  const pos = computeCardPos(mode === 'page' ? null : rect, cardH);
+  const pos = computeCardPos(mode === 'page' ? null : rect, cardH, mode === 'page');
   const pad = 6;
 
   return (
@@ -666,19 +666,26 @@ export function DemoTour({ open, onClose }) {
             <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 0 12px', color: t.sub }}>
               {pageGuide.summary}
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 14 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: pageGuide.items.length > 3 && pos.width >= 520 ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+                gap: 8,
+                marginBottom: 14,
+              }}
+            >
               {pageGuide.items.map(([heading, desc]) => (
                 <div
                   key={heading}
                   style={{
-                    padding: '8px 10px',
+                    padding: '9px 11px',
                     borderRadius: 9,
                     background: t.surface,
                     border: `1px solid ${t.border}`,
                   }}
                 >
                   <div style={{ fontSize: 12, fontWeight: 600, color: t.accent, marginBottom: 2 }}>{heading}</div>
-                  <div style={{ fontSize: 11.5, lineHeight: 1.45, color: t.sub }}>{desc}</div>
+                  <div style={{ fontSize: 11.5, lineHeight: 1.4, color: t.sub }}>{desc}</div>
                 </div>
               ))}
             </div>
