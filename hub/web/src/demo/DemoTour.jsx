@@ -29,8 +29,8 @@ export const TOUR_STEPS = [
     selector: '[data-tour="engine-switch"]',
     badge: 'Multi-Engine (v5.0)',
     icon: Database,
-    title: 'Switch Between Oracle + ATP & MySQL',
-    body: 'Here you can switch engines cleanly. Oracle + ATP shows CDBs, PDBs, Data Guard, Archivelogs, and RMAN; MySQL switches to a non-PDB multi-instance layout with InnoDB Buffer Pool, Replication, Threads, and Binlog tabs.',
+    title: 'Switch Between Oracle & MySQL',
+    body: 'Here you can switch engines cleanly. Oracle shows CDBs, PDBs, ATP, Data Guard, Archivelogs, and RMAN; MySQL switches to a non-PDB multi-instance layout with InnoDB Buffer Pool, Replication, Threads, and Binlog tabs.',
     hint: 'Keeping engines isolated prevents hundreds of MySQL instances from cluttering your Oracle fleet tree.',
   },
   {
@@ -235,7 +235,7 @@ function getContextGuide() {
     summary: 'Your command center across all environments, servers, and database engines.',
     items: [
       ['KPI Summary & Alerts', 'Real-time fleet counts, critical/warning alerts, and planned maintenance this week.'],
-      ['Engine Switcher (Left)', 'Toggle seamlessly between Oracle + ATP and MySQL (v5.0) multi-instance fleets.'],
+      ['Engine Switcher (Left)', 'Toggle seamlessly between Oracle and MySQL (v5.0) multi-instance fleets.'],
       ['Quick Navigation', 'Click any server, CDB, PDB, or ATP card—or press Ctrl+K / Cmd+K to jump anywhere.'],
     ],
   };

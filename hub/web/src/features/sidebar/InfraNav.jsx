@@ -199,7 +199,7 @@ export function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSele
         {isDemoEnabled() && (
           <div className="px-2 mb-2" data-tour="engine-switch">
             <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg" style={{ backgroundColor: c.void, border: `1px solid ${c.hairline}` }}>
-              {[['oracle', 'Oracle + ATP'], ['mysql', 'MySQL (v5.0)']].map(([id, lbl]) => {
+              {[['oracle', 'Oracle'], ['mysql', 'MySQL (v5.0)']].map(([id, lbl]) => {
                 const on = getDemoEngine() === id;
                 return (
                   <button key={id} type="button" onClick={() => { setDemoEngine(id); window.location.href = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/'; }}
