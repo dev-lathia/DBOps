@@ -102,8 +102,24 @@ python3 agent/dbops_agent.py --hub "$DBOPS_HUB"
 
 ---
 
+## Release History
+
+DBOps began development on **January 29, 2026** (`v1.0.0`) and has grown through 60+ incremental batches to **`v3.7.0`** (**December 24, 2026**). See the full [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
+
+| Version | Date | Milestone |
+| :--- | :--- | :--- |
+| **`v3.7.0`** | 2026-12-24 | Universal public release, GitHub Pages Demo Mode, Multi-Engine (Oracle & MySQL) & AI preview |
+| **`v3.6.0`** | 2026-12-12 | Alerts inbox, runbooks, maintenance windows, Email/Google Chat alerts, DB start/stop, broadcasts |
+| **`v3.5.0`** | 2026-11-30 | About DBOps, per-environment thresholds & retention, Data Guard switchover readiness, shortcuts |
+| **`v3.4.0`** | 2026-11-18 | Modular Python agent, React Flow topology maps, ATP Physical/Logical Backups & Bucket tab |
+| **`v3.2.0 – v3.3.0`** | 2026-10-24 – 2026-11-05 | Modular hub/web split, URL routing, tab error boundaries, self-resolving alerts |
+| **`v3.0.0 – v3.1.0`** | 2026-09-28 – 2026-10-12 | DBOps 3 visual overhaul, telemetry gauges, migration runner, 180-day credential rotation |
+| **`v2.0.0 – v2.11.1`** | 2026-02-18 – 2026-09-10 | Security foundation, DB tabs, ATP wallet, notifications, backups, Data Guard, TEST env |
+| **`v1.0.0`** | 2026-01-29 | Initial DBOps release: servers, databases, and core monitoring dashboard |
+
 ## Documentation
 
+- [Changelog & Release History](CHANGELOG.md)
 - [Architecture Overview (D5)](docs/D5-architecture.md)
 - [Security & Accounts (D4)](docs/D4-security-and-accounts.md)
 - [Database Maintenance](docs/DBOps-DB-MAINTENANCE.md)
