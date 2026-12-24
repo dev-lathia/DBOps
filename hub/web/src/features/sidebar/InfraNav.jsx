@@ -37,9 +37,9 @@ export function EnvBadge({ c, env: shown }) {
     </span>
   );
 }
-export function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone, right, title, indent = 0 }) {
+export function NavRow({ c, icon: Icon, label, active, onClick, badge, badgeTone, right, title, indent = 0, dataTour }) {
   return (
-    <button onClick={onClick} data-tip={title || label} aria-current={active ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2.5 h-8 rounded-lg text-left row-hover" style={{ paddingLeft: 10 + indent, paddingRight: 8, ...treeRow(c, active) }}>
+    <button onClick={onClick} data-tour={dataTour} data-tip={title || label} aria-current={active ? 'page' : undefined} className="focusable relative w-full flex items-center gap-2.5 h-8 rounded-lg text-left row-hover" style={{ paddingLeft: 10 + indent, paddingRight: 8, ...treeRow(c, active) }}>
       {active && <SelMark c={c} />}
       {Icon && <Icon size={15} strokeWidth={1.75} style={{ color: active ? c.textPrimary : c.textTertiary }} />}
       <span className="text-[13px] flex-1 truncate">{label}</span>
@@ -191,13 +191,13 @@ export function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSele
           <NavRow c={c} icon={Server} label="All servers" active={selectedId === 'servers-list'} onClick={() => onSelect({ id: 'servers-list', kind: 'nav' })} />
           {isDemoEnabled() && (
             <>
-              <NavRow c={c} icon={Layers} label="Fleet rollup" active={selectedId === 'fleet'} onClick={() => onSelect({ id: 'fleet', kind: 'nav' })} />
-              <NavRow c={c} icon={GitMerge} label="ETL & GoldenGate" active={selectedId === 'etl'} onClick={() => onSelect({ id: 'etl', kind: 'nav' })} />
+              <NavRow c={c} icon={Layers} label="Fleet rollup" dataTour="nav-fleet" active={selectedId === 'fleet'} onClick={() => onSelect({ id: 'fleet', kind: 'nav' })} />
+              <NavRow c={c} icon={GitMerge} label="ETL & GoldenGate" dataTour="nav-etl" active={selectedId === 'etl'} onClick={() => onSelect({ id: 'etl', kind: 'nav' })} />
             </>
           )}
         </div>
         {isDemoEnabled() && (
-          <div className="px-2 mb-2">
+          <div className="px-2 mb-2" data-tour="engine-switch">
             <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg" style={{ backgroundColor: c.void, border: `1px solid ${c.hairline}` }}>
               {[['oracle', 'Oracle + ATP'], ['mysql', 'MySQL (v5.0)']].map(([id, lbl]) => {
                 const on = getDemoEngine() === id;
@@ -215,12 +215,12 @@ export function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSele
           <p className="eyebrow" style={{ color: c.textTertiary }}>Infrastructure</p>
           <div className="flex items-center" role="toolbar" aria-label="Jump to an environment">{envs.map((e) => <EnvJump key={e.id} c={c} e={e} active={activeEnv === e.id} onJump={() => jump(e)} />)}</div>
         </div>
-        <nav aria-label="Infrastructure" className="flex flex-col gap-1 mt-0.5">
+        <nav aria-label="Infrastructure" data-tour="infra-tree" className="flex flex-col gap-1 mt-0.5">
           {shown.map((e) => <EnvContainer key={e.id} c={c} e={e} isOpen={isOpen} toggle={toggle} selectedId={selectedId} onSelect={onSelect} searching={searching} flash={flash === e.id} />)}
           {searching && shown.length === 0 && <p className="text-xs px-3 py-4 text-center" style={{ color: c.textTertiary }}>Nothing matches “{query}”.</p>}
         </nav>
       </div>
-      <div ref={dockRef} className="relative pt-1.5 px-0.5 grid gap-0.5" style={{ borderTop: `1px solid ${c.hairline}`, gridTemplateColumns: `repeat(${showAudit ? 4 : 3}, minmax(0, 1fr))` }}>
+      <div ref={dockRef} data-tour="sidebar-dock" className="relative pt-1.5 px-0.5 grid gap-0.5" style={{ borderTop: `1px solid ${c.hairline}`, gridTemplateColumns: `repeat(${showAudit ? 4 : 3}, minmax(0, 1fr))` }}>
         {adminMenu && (
           <div role="menu" aria-label="Admin" className="pop-in absolute left-0 right-0 bottom-full mb-2 p-1.5 rounded-xl flex flex-col gap-px z-20" style={{ backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>
             <p className="eyebrow px-2.5 pt-1 pb-1.5" style={{ color: c.textTertiary }}>Admin</p>

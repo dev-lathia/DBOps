@@ -450,7 +450,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
             <button onClick={onLogout} className="focusable h-8 w-8 flex items-center justify-center rounded-lg row-hover" style={{ color: c.textTertiary }} data-tip="Sign out" aria-label="Sign out"><LogOut size={15} /></button>
           </div>
         </header>
-        <FleetStrip c={c} fleet={fleet} onNavigate={navigateTo} />
+        <div data-tour="fleet-strip"><FleetStrip c={c} fleet={fleet} onNavigate={navigateTo} /></div>
         <div className="relative" style={{ height: 0 }}><HubLinkCard c={c} /></div>
         <ImportantBanner c={c} team={team} onOpenAll={(id) => { focusBroadcast(id); navigateTo('broadcasts'); }} />   {/* Batch 80 */}
         <Modal open={!!setupFor} onClose={() => setSetupFor(null)} title="Server connected — confirm its details" c={c} width={680}><div className="p-5">{setupFor && <PostConnectForm c={c} serverId={setupFor.id} onDone={async () => { setSetupFor(null); await reload(); }} />}</div></Modal>

@@ -15,7 +15,7 @@ export function TeamButton({ c, onClick, unseen = 0 }) {
   const [menu, setMenu] = useState(false);
   const demo = isDemoEnabled();
   return (
-    <div className="fixed z-40" style={{ right: 24, bottom: 24 }}>
+    <div className="fixed z-40" data-tour="team-fab" style={{ right: 24, bottom: 24 }}>
       {demo && menu && (
         <div className="pop-in absolute right-0 bottom-full mb-2.5 p-1.5 rounded-xl flex flex-col gap-1" style={{ width: 176, backgroundColor: c.surface, border: `1px solid ${c.hairline}`, boxShadow: c.shadowPop }}>
           <button type="button" onClick={() => { setMenu(false); onClick(); }} className="focusable flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-xs font-medium row-hover" style={{ color: c.textPrimary }}>
