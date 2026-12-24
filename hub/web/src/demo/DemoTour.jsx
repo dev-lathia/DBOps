@@ -21,7 +21,7 @@ export const TOUR_STEPS = [
     icon: ShieldAlert,
     title: 'Live Fleet Health Strip',
     body: 'Every segment represents a monitored database or instance, color-coded by health (healthy, warning, or critical). Click any segment to jump straight to that database.',
-    hint: 'Problemed databases stand out immediately on every screen.',
+    hint: 'Databases needing attention stand out immediately on every screen.',
   },
   {
     id: 'engine-switch',
@@ -88,11 +88,11 @@ export const TOUR_STEPS = [
   },
 ];
 
-function computeCardPos(rect) {
+function computeCardPos(rect, measuredH) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const cardW = Math.min(370, vw - 32);
-  const cardH = 250;
+  const cardH = Math.max(measuredH || 330, 320);
   const gap = 16;
 
   if (!rect) {
@@ -144,6 +144,13 @@ export function DemoTour({ open, onClose }) {
   const t = useDemoTheme();
   const [stepIdx, setStepIdx] = useState(0);
   const [rect, setRect] = useState(null);
+  const [cardH, setCardH] = useState(330);
+  const cardRef = (node) => {
+    if (node) {
+      const h = node.offsetHeight;
+      if (h && Math.abs(h - cardH) > 4) setCardH(h);
+    }
+  };
 
   const step = TOUR_STEPS[stepIdx] || TOUR_STEPS[0];
 
@@ -224,7 +231,7 @@ export function DemoTour({ open, onClose }) {
   if (!open) return null;
 
   const Icon = step.icon || Sparkles;
-  const pos = computeCardPos(rect);
+  const pos = computeCardPos(rect, cardH);
   const pad = 6;
 
   return (
@@ -272,11 +279,14 @@ export function DemoTour({ open, onClose }) {
 
       {/* Narration Card */}
       <div
+        ref={cardRef}
         style={{
           position: 'fixed',
           top: pos.top,
           left: pos.left,
           width: pos.width,
+          maxHeight: 'calc(100vh - 32px)',
+          overflowY: 'auto',
           background: t.bg,
           border: `1px solid ${t.accentBorder}`,
           borderRadius: 16,
