@@ -54,11 +54,11 @@ const PRESETS = [
 export function AskDevModal({ open, onClose }) {
   const t = useDemoTheme();
   const [target, setTarget] = useState('@Fleet');
-  const [input, setInput] = useState(PRESETS[0].prompt);
+  const [input, setInput] = useState('');
   const [running, setRunning] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
-  const [activePreset, setActivePreset] = useState(PRESETS[0]);
-  const [done, setDone] = useState(true);
+  const [activePreset, setActivePreset] = useState(null);
+  const [done, setDone] = useState(false);
   const [showTech, setShowTech] = useState(false);
   const timerRef = useRef(null);
 
@@ -127,7 +127,12 @@ export function AskDevModal({ open, onClose }) {
         </div>
 
         <div style={{ padding: '16px 18px', maxHeight: 330, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {running && (
+          {!running && !done && (
+            <div style={{ padding: '18px 14px', borderRadius: 12, background: t.surface, border: `1px dashed ${t.border}`, textAlign: 'center', fontSize: 12.5, color: t.sub }}>
+              Pick a scope above and click any starter question—or type your own—to watch Dev analyze the fleet.
+            </div>
+          )}
+          {running && activePreset && (
             <div style={{ fontSize: 12, color: t.sub, display: 'flex', flexDirection: 'column', gap: 4 }}>
               {activePreset.steps.slice(0, stepIdx).map((st, idx) => (
                 <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={13} style={{ color: t.accent }} /> {st}</div>
@@ -135,7 +140,7 @@ export function AskDevModal({ open, onClose }) {
             </div>
           )}
 
-          {done && (
+          {done && activePreset && (
             <>
               <div style={{ padding: 12, borderRadius: 12, background: t.surface, border: `1px solid ${t.border}`, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {activePreset.answer.map((line, i) => (

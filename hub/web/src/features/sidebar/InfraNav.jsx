@@ -1,6 +1,7 @@
 // features/sidebar/InfraNav.jsx — moved verbatim from OpsDashboard.jsx (Batch 44, code reform D1b). Only `export` was added.
 // The sidebar: environment / server / CDB / PDB tree, environment jump, dock.
-import { Archive, Bell, BookOpen, CheckCircle2, ChevronRight, Clock, Cloud, Database, FileText, Folder, GitBranch, HardDrive, Info, KeyRound, LayoutDashboard, List, Plus, RefreshCw, Server, Settings, ShieldCheck, TrendingUp, User, Users } from 'lucide-react';
+import { Archive, Bell, BookOpen, CheckCircle2, ChevronRight, Clock, Cloud, Database, FileText, Folder, GitBranch, GitMerge, HardDrive, Info, KeyRound, LayoutDashboard, Layers, List, Plus, RefreshCw, Server, Settings, ShieldCheck, TrendingUp, User, Users } from 'lucide-react';
+import { getDemoEngine, isDemoEnabled, setDemoEngine } from '../../demo/mockFetch';
 import { envHue, hexToRgba, prefersReducedMotion } from '../../design/tokens';
 import { Collapse, StatusDot } from '../../design/components/core';
 import { DbMark } from '../../design/components/motion';
@@ -188,7 +189,28 @@ export function InfraNav({ c, envs, query, collapsed, toggle, selectedId, onSele
         <div className="flex flex-col gap-px mb-2">
           <NavRow c={c} icon={LayoutDashboard} label="Overview" active={selectedId === 'overview'} onClick={() => onSelect({ id: 'overview', kind: 'overview' })} />
           <NavRow c={c} icon={Server} label="All servers" active={selectedId === 'servers-list'} onClick={() => onSelect({ id: 'servers-list', kind: 'nav' })} />
+          {isDemoEnabled() && (
+            <>
+              <NavRow c={c} icon={Layers} label="Fleet rollup" active={selectedId === 'fleet'} onClick={() => onSelect({ id: 'fleet', kind: 'nav' })} />
+              <NavRow c={c} icon={GitMerge} label="ETL & GoldenGate" active={selectedId === 'etl'} onClick={() => onSelect({ id: 'etl', kind: 'nav' })} />
+            </>
+          )}
         </div>
+        {isDemoEnabled() && (
+          <div className="px-2 mb-2">
+            <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg" style={{ backgroundColor: c.void, border: `1px solid ${c.hairline}` }}>
+              {[['oracle', 'Oracle + ATP'], ['mysql', 'MySQL (v5.0)']].map(([id, lbl]) => {
+                const on = getDemoEngine() === id;
+                return (
+                  <button key={id} type="button" onClick={() => { setDemoEngine(id); window.location.href = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL) || '/'; }}
+                    className="focusable py-1 rounded-md text-[11px] font-medium" style={{ backgroundColor: on ? c.raised : 'transparent', color: on ? c.signal : c.textTertiary }}>
+                    {lbl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div data-infra-head className="sticky top-0 z-[2] flex items-center justify-between pl-2 pr-0.5 py-1.5" style={{ backgroundColor: c.surface }}>
           <p className="eyebrow" style={{ color: c.textTertiary }}>Infrastructure</p>
           <div className="flex items-center" role="toolbar" aria-label="Jump to an environment">{envs.map((e) => <EnvJump key={e.id} c={c} e={e} active={activeEnv === e.id} onJump={() => jump(e)} />)}</div>

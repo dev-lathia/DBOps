@@ -9,7 +9,7 @@
 // Anything else the shell may select in future is kept reversible as /go/<id>.
 
 const STATIC = {
-  overview: '/', 'servers-list': '/servers', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about', maintenance: '/maintenance', reports: '/reports', broadcasts: '/broadcasts',   // about: Batch 67; maintenance: Batch 75; reports: Batch 77
+  overview: '/', 'servers-list': '/servers', fleet: '/fleet', etl: '/etl', capacity: '/capacity', alerts: '/alerts', audit: '/audit', profile: '/profile', about: '/about', maintenance: '/maintenance', reports: '/reports', broadcasts: '/broadcasts',   // about: Batch 67; maintenance: Batch 75; reports: Batch 77
   'admin-users': '/admin/users', 'admin-registry': '/admin/registry', 'admin-collectors': '/admin/collectors',
   'admin-credentials': '/admin/credentials', 'admin-settings': '/admin/settings', 'admin-notify': '/admin/notifications', 'admin-runbooks': '/admin/runbooks',   // admin-notify: Batch 76; admin-runbooks: Batch 79
 };
@@ -19,7 +19,7 @@ const TAB_RE = /^[a-z_]{2,24}$/;
 // When a new tab is added there, add its name here too (web/test/routes.test.mjs checks the two lists agree).
 export const DB_TABS = ['health', 'status', 'pdbs', 'tablespaces', 'sessions', 'objects', 'users', 'fragmentation', 'dataguard', 'archivelog', 'redo', 'backups',
   'bucket', 'privileges', 'instance', 'parameters', 'alertlog', 'downtime', 'resources', 'analysis',
-  'overview', 'compute', 'workload', 'storage', 'autonomous', 'checks'];   // Batch 84: the ATP area (resources / analysis kept so old links open the ATP's first tab)
+  'overview', 'compute', 'workload', 'storage', 'autonomous', 'checks', 'performance', 'sql'];   // Batch 84: the ATP area (resources / analysis kept so old links open the ATP's first tab)
 const ID_RE = /^[1-9]\d{0,9}$/;
 
 const BASE = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.BASE_URL ? import.meta.env.BASE_URL : '/').replace(/\/+$/, '');

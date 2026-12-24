@@ -1,5 +1,6 @@
 import { HubLinkCard } from './design/components/motion';
 import { isDemoEnabled } from './demo/mockFetch';
+import { EtlPipelinePage, FleetRollupPage, ServerToolsSection } from './demo/FutureViews';
 import { onReconnect } from './lib/hubLink';
 import { useState, useEffect, useRef, Fragment, useCallback, createContext, useContext, useMemo, cloneElement } from 'react';
 import {
@@ -373,6 +374,8 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedId === 'overview') content = (<div className="flex flex-col gap-5"><SetupBanner c={c} servers={servers} onOpen={setSetupFor} /><Overview c={c} fleet={fleet} onNavigate={navigateTo} /><PlannedThisWeek c={c} planned={fleet && fleet.data ? fleet.data.planned : null} servers={servers} onOpen={() => navigateTo('maintenance')} /></div>);
   else if (selectedId === 'maintenance') content = <MaintenancePage c={c} servers={servers} canManage={canMaint} />;   // Batch 75
   else if (selectedId === 'servers-list') content = <ServersListPage c={c} servers={servers} fleet={fleet} onNavigate={navigateTo} />;
+  else if (selectedId === 'fleet' && isDemoEnabled()) content = <FleetRollupPage c={c} />;
+  else if (selectedId === 'etl' && isDemoEnabled()) content = <EtlPipelinePage c={c} />;
   else if (selectedId === 'alerts') content = <AlertsPage c={c} onNavigate={navigateTo} canAct={(user && user.perms || []).includes('ack.alerts')} canMaint={canMaint} canRunbook={(user && user.perms || []).includes('manage.settings')} />;
   else if (selectedId === 'about') content = <AboutPage c={c} servers={servers} />;
   else if (selectedId === 'broadcasts') content = <BroadcastsPage c={c} team={team} canEdit={(user && user.perms || []).includes('manage.settings')} onNavigate={navigateTo} onCompose={() => setComposeOpen(true)} />;   // Batch 80
@@ -392,7 +395,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
   else if (selectedPdb) content = <DatabaseDetail db={selectedPdb} tab={dbTab} setTab={setDbTab} c={c} scope="pdb" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} />;
   else if (selectedDb) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="DATABASE" id={selectedDb.id} canManage={canMaint} /><DatabaseDetail db={selectedDb} tab={dbTab} setTab={setDbTab} c={c} scope="root" scrollRef={mainScrollRef} viewSearch={viewSearch} tick={tick} onNavigate={navigateTo} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} canRun={(user && user.perms || []).includes('run.actions')} canMaint={canMaint} isAdmin={((user && user.roles) || []).some((r) => String(r).toLowerCase() === 'admin')} /></div>);
   else if (selectedServer && selectedServer.connectionMethod === 'hub_direct') content = <AtpNodePage c={c} server={selectedServer} fleetDbs={fleet.data ? fleet.data.databases : null} onNavigate={navigateTo} canManage={(user && user.perms || []).includes('manage.settings')} />;   // Batch 84
-  else if (selectedServer) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="SERVER" id={selectedServer.id} canManage={canMaint} /><ServerDetail server={selectedServer} c={c} canRun={(user && user.perms || []).includes('run.actions')} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} onNavigate={navigateTo} /></div>);
+  else if (selectedServer) content = (<div className="flex flex-col gap-4"><MaintenanceBar c={c} scope="SERVER" id={selectedServer.id} canManage={canMaint} /><ServerDetail server={selectedServer} c={c} canRun={(user && user.perms || []).includes('run.actions')} canAdmin={(user && user.perms || []).includes('manage.settings')} onRegistryChanged={reload} onNavigate={navigateTo} />{isDemoEnabled() && <ServerToolsSection c={c} server={selectedServer} />}</div>);
   else content = <Overview c={c} fleet={fleet} onNavigate={navigateTo} />;
 
   const userPerms = (user && user.perms) || [];
@@ -460,7 +463,7 @@ export default function OpsConsoleV3({ user, onLogout, onProgress, onNotFound, b
         </ExportCtx.Provider>
       </main>
       {/* Batch 80: Tell the team — the page you are on goes with the message */}
-      {!isDemoEnabled() && <TeamButton c={c} onClick={() => setComposeOpen(true)} />}
+      <TeamButton c={c} onClick={() => setComposeOpen(true)} />
       <Composer c={c} open={composeOpen} onClose={() => { setComposeOpen(false); setComposeFor(null); }} onSent={() => team.reload()} draft={composeFor ? composeFor.draft : ''}
         view={composeFor && composeFor.view ? composeFor.view : { id: selectedId, label: path.map((x) => x.label).join(' › '), path: stateToPath(selectedId, dbTab),
           ...(String(selectedId).startsWith('db-') ? { entity_type: 'DATABASE', entity_id: Number(String(selectedId).slice(3)), environment: (servers.find((s) => (s.databases || []).some((d) => 'db-' + d.id === selectedId)) || {}).environment || null }

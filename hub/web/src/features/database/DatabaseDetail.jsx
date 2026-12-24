@@ -34,6 +34,8 @@ import { DowntimeTab } from './tabs/DowntimeTab';
 import { ErrorBoundary } from '../../design/components/ErrorBoundary';   // Batch 45 (D1c)
 import { RedoTab } from './tabs/RedoTab';
 import { ArchivelogTab } from './tabs/ArchivelogTab';
+import { isDemoEnabled } from '../../demo/mockFetch';
+import { DbPerfTab, DbSqlConsoleTab } from '../../demo/FutureViews';
 import { DataGuardTabLive } from './tabs/DataGuardTab';
 
 export function DbDownPanel({ c, db, info, canRun, canMaint = false, isAdmin = false, isPdbCtx, isAtp = false, onDone }) {
@@ -161,6 +163,7 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const mountedStandby = !isPdb && standby && !readable && /^MOUNTED$/i.test(String((info && (info.open_mode || info.instance_status)) || ''));   // 26c: a recovering physical standby — healthy, fixed views only
   const dgHidden = !!info && info.dg_configured === false && !standby && !isPdb;                                                                // 26c: only an explicit "not configured" hides the tab
   const isAtp = !isPdb && db.dbType === 'ATP';       // reached by the hub through a wallet: no OS, no agent, no instance lifecycle
+  const isMysql = !isPdb && (db.dbType === 'MYSQL' || db.engine === 'MYSQL');
   // Batch 66: on an ATP database, ask the hub once which tabs can really read (SELECT-only, cached 6 h on the hub); the others are greyed out with the reason.
   const [atpCheck, setAtpCheck] = useState(null);
   const [accessOpen, setAccessOpen] = useState(false);   // Batch 85
@@ -185,12 +188,16 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
   const T = (id, label) => ({ id, label });
   let tabs;
   if (dbDown || pdbClosed) tabs = [T('health', 'Status')];
+  else if (isMysql) tabs = [T('health', 'Health'), T('tablespaces', 'Schemas / InnoDB'), T('sessions', 'Threads'), T('objects', 'Tables'), T('users', 'Users'), T('backups', 'Backups'), T('parameters', 'Variables'), T('performance', 'Performance'), T('sql', 'SQL Console')];
   else if (isAtp) tabs = [T('overview', 'Overview'), T('compute', 'Compute'), T('workload', 'Workload'), T('storage', 'Storage'), T('autonomous', 'Autonomous'), T('checks', 'Checks'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('backups', 'Backups'), T('bucket', 'Bucket'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];   // Batch 84: the ATP area replaces Health / Resources / Analysis; Tablespaces sits under Storage; tabs that cannot read are greyed out (atpCheck, Batch 66)
   else if (isPdb) tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('privileges', 'Privileges'), T('backups', 'Backups'), T('downtime', 'Downtime')];
   else if (mountedStandby) tabs = [T('dataguard', 'Data Guard'), T('status', 'Status'), T('instance', 'Instance'), T('parameters', 'Parameters')];
   else if (standby) tabs = [T('health', 'Health'), ...(readable ? [T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('users', 'Users')] : []), T('dataguard', 'Data Guard'), ...(readable ? [T('archivelog', 'Archivelog'), T('redo', 'Redo')] : []), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log')];
   else if (isCdb) tabs = [T('health', 'Health'), T('pdbs', `PDBs${pdbList.length ? ' (' + pdbList.length + ')' : ''}`), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('users', 'Users'), T('dataguard', 'Data Guard'), T('archivelog', 'Archivelog'), T('redo', 'Redo'), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];
   else tabs = [T('health', 'Health'), T('tablespaces', 'Tablespaces'), T('sessions', 'Sessions'), T('objects', 'Objects'), T('users', 'Users'), T('fragmentation', 'Fragmentation'), T('dataguard', 'Data Guard'), T('archivelog', 'Archivelog'), T('redo', 'Redo'), T('backups', 'Backups'), T('privileges', 'Privileges'), T('instance', 'Instance'), T('parameters', 'Parameters'), T('alertlog', 'Alert log'), T('downtime', 'Downtime')];
+  if (isDemoEnabled() && !dbDown && !pdbClosed && !isMysql && !tabs.some((t) => t.id === 'performance')) {
+    tabs = [...tabs, T('performance', 'Performance'), T('sql', 'SQL Console')];
+  }
   if (dgHidden) tabs = tabs.filter((t) => t.id !== 'dataguard');
   if (isAtp && atpCheck) tabs = tabs.map((t) => (atpCheck[t.id] && atpCheck[t.id].available === false ? { ...t, disabled: true, why: atpCheck[t.id].why } : t));   // Batch 66 (option c)
   const selTab = tabs.find((t) => t.id === tab && !t.disabled) ? tab : tabs[0].id;   // the tab the user picked (drives the tab bar); a greyed tab is never selected
@@ -318,6 +325,8 @@ export function DatabaseDetail({ db, tab, setTab, c, scope = 'root', scrollRef, 
 
       {activeTab === 'alertlog' && !isPdb && <AlertLogTab c={c} dbId={dbId} dbName={db.name} canRun={canRun} />}
       {activeTab === 'downtime' && !standby && <DowntimeTab c={c} dbId={dbId} pdbId={pdbId} />}
+      {activeTab === 'performance' && isDemoEnabled() && <DbPerfTab c={c} db={db} />}
+      {activeTab === 'sql' && isDemoEnabled() && <DbSqlConsoleTab c={c} db={db} />}
       </ErrorBoundary>
       {isAtp && <AccessDialog c={c} dbId={dbId} open={accessOpen} onClose={() => { setAccessOpen(false); recheckAtp(false); }} canManage={canAdmin} />}
     </div>
