@@ -174,6 +174,50 @@ function getContextGuide() {
       ],
     };
   }
+  if (path.includes('/audit')) {
+    return {
+      title: 'Audit Trail & Action Log',
+      summary: 'Immutable before/after audit log of every user sign-in, READ query, WRITE action, and admin configuration change.',
+      items: [
+        ['Dual-Lane Action Audit', 'Every cataloged READ and WRITE operation records actor, target, timestamp, and outcome.'],
+        ['Environment & User Filters', 'Filter by user, action type, or environment for compliance reviews.'],
+      ],
+    };
+  }
+  if (path.includes('/broadcasts')) {
+    return {
+      title: 'Team Broadcasts & @Mentions',
+      summary: 'Collaborate with your DBA team directly in context—sharing live views, @mentions, and threaded replies.',
+      items: [
+        ['Page-Linked Messages', 'Broadcasts attach the exact database or server view you are inspecting.'],
+        ['Important Banners & Read Receipts', 'Critical team notices pin to the top until acknowledged.'],
+      ],
+    };
+  }
+  if (path.includes('/maintenance')) {
+    return {
+      title: 'Planned Downtime & Maintenance Windows',
+      summary: 'Schedule one-time or recurring maintenance windows per database or server.',
+      items: [
+        ['Quiet Paging During Maintenance', 'Alerts triggered inside an active window are marked "in maintenance" without waking on-call.'],
+        ['Command-Line Integration', 'Agents can also register maintenance windows automatically during patching.'],
+      ],
+    };
+  }
+  if (path.includes('/reports') || path.includes('/about') || path.includes('/profile')) {
+    return {
+      title: path.includes('/about') ? 'About DBOps & Version History' : path.includes('/profile') ? 'Profile & Preferences' : 'Health Reports & Digests',
+      summary: path.includes('/about')
+        ? 'Inspect current Hub, Web, Schema, and Agent versions alongside plain-language release notes.'
+        : path.includes('/profile')
+          ? 'Manage theme (Light/Dark/System), reduced-motion accessibility, and personal preferences.'
+          : 'Daily and weekly fleet health summaries delivered via Email and Google Chat.',
+      items: [
+        ['Version & Agent Parity', 'Verify agent versions across servers and review release milestones.'],
+        ['Accessibility & Theme', 'Switch Light/Dark mode or enable Reduce Motion anytime.'],
+      ],
+    };
+  }
   if (path.includes('/admin/')) {
     return {
       title: 'Admin & Governance Center',
@@ -296,7 +340,7 @@ export function DemoTour({ open, onClose }) {
   useEffect(() => {
     if (!open) return;
     setStepIdx(0);
-    setMode('tour');
+    setMode(isTourCompleted() ? 'page' : 'tour');
   }, [open]);
 
   useLayoutEffect(() => {
