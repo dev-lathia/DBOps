@@ -127,6 +127,7 @@ DBOps began development on **January 29, 2026** (`v1.0.0`) and has grown through
 
 ## Documentation
 
+- [Database Configuration, Connection Modes & Schema](docs/DBOps-DATABASE-AND-CONNECTIONS.md)
 - [Changelog & Release History](CHANGELOG.md)
 - [Architecture Overview (D5)](docs/D5-architecture.md)
 - [Security & Accounts (D4)](docs/D4-security-and-accounts.md)
